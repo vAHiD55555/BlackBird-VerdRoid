@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#fbfbfd">
+<meta name="google-client-id" content="__GOOGLE_CLIENT_ID__">
+<title>بلک‌برد — راهنمای جامع عملیات</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v=__ASSET_VERSION__">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 5 3.2 8.2 7 10 3.8-1.8 7-5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/><path d="m3 17.5 9 5 9-5"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13Z"/><path d="M4 17.5h16"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.8A8.6 8.6 0 0 1 9.2 3.5a8.6 8.6 0 1 0 11.3 11.3Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.2M12 19.8V22M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2 12h2.2M19.8 12H22M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6"/></symbol>
+</svg>
+
+<div class="shell">
+  <aside class="rail" aria-label="ناوبری اصلی">
+    <a class="brand" href="/dashboard" aria-label="بلک‌برد">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 14c4.5-1 6-4.5 7-8 1.4 2.6 3.4 3.6 5.5 3.2C17.8 8.7 20 10.2 21 13c-2.2-.4-3.6.4-4.6 2.2C15 18 12.2 19.6 8.6 19.2 6.2 19 4.2 17 3 14Z"/>
+          <path d="M9.2 15.6c1.2-1.8 2.4-3 4.8-3.7"/>
+        </svg>
+      </span>
+      <span>
+        <span class="brand-name">بلک‌برد</span>
+        <span class="brand-sub">راهنمای عملیات</span>
+      </span>
+    </a>
+
+    <nav class="rail-group" aria-label="داشبورد">
+      <p class="rail-label">عملیات</p>
+      <a class="rail-link" href="/dashboard#overview"><svg aria-hidden="true"><use href="#i-home"/></svg> نمای کلی</a>
+      <a class="rail-link" href="/dashboard#risk"><svg aria-hidden="true"><use href="#i-shield"/></svg> ریسک و انضباط</a>
+      <a class="rail-link" href="/dashboard#org"><svg aria-hidden="true"><use href="#i-layers"/></svg> سازمان</a>
+      <a class="rail-link" href="/dashboard#security"><svg aria-hidden="true"><use href="#i-lock"/></svg> امنیت</a>
+    </nav>
+
+    <nav class="rail-group" aria-label="راهنما">
+      <p class="rail-label">دانش</p>
+      <a class="rail-link" href="/guide" aria-current="page"><svg aria-hidden="true"><use href="#i-book"/></svg> راهنمای جامع</a>
+    </nav>
+
+    <div class="rail-foot">
+      <div class="user-card">
+        <span class="avatar" id="railAvatar" aria-hidden="true">—</span>
+        <span class="user-meta">
+          <span class="user-name" id="railName">کاربر سازمانی</span>
+          <span class="user-role" id="railRole">—</span>
+        </span>
+        <button class="icon-btn" id="logoutBtn" type="button" title="خروج" aria-label="خروج از حساب">
+          <svg aria-hidden="true"><use href="#i-logout"/></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="command">
+      <div>
+        <div class="crumbs"><span>بلک‌برد</span> / راهنما</div>
+        <h1 class="h2">راهنمای جامع</h1>
+      </div>
+      <a class="btn btn-primary ms-auto" href="/dashboard">بازگشت به داشبورد</a>
+      <button class="icon-btn theme-toggle" id="themeToggle" type="button" title="حالت تیره" aria-label="تغییر به حالت تیره" aria-pressed="false">
+        <svg aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+    </header>
+
+    <section class="section guide-hero" id="start">
+      <p class="eyebrow">راهنما، هم‌وزن داشبورد</p>
+      <h2 class="display">همه‌چیز قابل بازکردن است.</h2>
+      <p class="body measure">
+        این راهنما همان قواعد و همان داده‌های داشبورد را نشان می‌دهد؛ نه یک صفحهٔ
+        تزئینی. هر بخش را باز کنید، عدد زندهٔ همان لحظه را ببینید و از همان‌جا
+        به بخش مرتبط داشبورد بروید. دسترسی، ریسک، چرخهٔ تصمیم و عیب‌یابی، همه
+        در یک سطح از اهمیت.
+      </p>
+      <div class="strip" role="status" aria-live="polite">
+        <span class="pill pill-blue" id="gUser">کاربر —</span>
+        <span class="pill" id="gEquity">سرمایه: —</span>
+        <span class="pill" id="gDay">ضرر روز: —</span>
+        <span class="pill" id="gTrades">معاملات: —</span>
+        <span class="pill" id="gJournal">ژورنال: —</span>
+        <span class="pill" id="gUpdated">آخرین به‌روزرسانی: —</span>
+      </div>
+      <nav class="toc-inline" aria-label="فهرست راهنما">
+        <a href="#start" class="is-active">شروع سریع</a>
+        <a href="#access">ورود و دسترسی</a>
+        <a href="#architecture">معماری</a>
+        <a href="#risk">حدود ریسک</a>
+        <a href="#daily">عملیات روزانه</a>
+        <a href="#security">امنیت</a>
+        <a href="#troubleshoot">عیب‌یابی</a>
+        <a href="#glossary">واژه‌نامه</a>
+      </nav>
+
+      <div class="guide-grid">
+        <div class="guide-card">
+          <h4>۱. وارد شوید</h4>
+          <p>با حساب گوگل سازمانی. حساب شخصیِ خارج از سازمان فقط دموی کهکشان را می‌بیند.</p>
+        </div>
+        <div class="guide-card">
+          <h4>۲. وضعیت را بخوانید</h4>
+          <p>سرمایه، ضرر روز، دراوداون و وضعیت موتور، بالای داشبورد و همیشه در دسترس‌اند.</p>
+        </div>
+        <div class="guide-card">
+          <h4>۳. یک چرخه اجرا کنید</h4>
+          <p>«اجرای چرخه» یک تصمیم کامل می‌گیرد: پیشنهاد، شورا، وتو، تصمیم و سفارش.</p>
+        </div>
+        <div class="guide-card">
+          <h4>۴. در صورت خطر</h4>
+          <p>مدیر سیستم می‌تواند «توقف اضطراری» را بزند؛ ادامه فقط با بررسی مجدد.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="access" aria-labelledby="accessTitle">
+      <div class="section-head">
+        <div class="copy">
+          <p class="eyebrow">دسترسی</p>
+          <h2 class="h1" id="accessTitle">فقط اعضای سازمان.</h2>
+          <p class="body">احراز هویت واقعی گوگل + فهرست عضویت. هیچ حساب گوگلی به‌تنهایی مجاز نیست.</p>
+        </div>
+      </div>
+
+      <details class="acc" open>
+        <summary><span class="step-no">۱</span> ورود با گوگل چگونه کار می‌کند؟ <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p>دکمهٔ ورود، توکن <span class="mono">ID</span> گوگل را برمی‌گرداند. سرور امضای <span class="mono">RS256</span> را با کلیدهای عمومی گوگل بررسی می‌کند و سپس <em>همهٔ</em> این شرط‌ها را می‌سنجد: صادرکننده، مخاطب، زمان انقضا، تأیید ایمیل و شناسهٔ کاربر.</p>
+          <p>پس از تأیید امضا، عضویت سازمانی جداگانه بررسی می‌شود. اگر ایمیل یا دامنه در فهرست مجاز نباشد، حتی با حساب گوگلِ معتبر هم فقط دمو نمایش داده می‌شود.</p>
+          <div class="callout">نشست در کوکی <span class="mono">HttpOnly</span> با <span class="mono">SameSite=Strict</span> نگه‌داری می‌شود؛ هیچ توکنی در <span class="mono">localStorage</span> یا JavaScript نیست.</div>
+        </div>
+      </details>
+
+      <details class="acc">
+        <summary><span class="step-no">۲</span> نقش‌ها و اختیارات <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <div class="table-wrap">
+            <table class="data">
+              <thead><tr><th>نقش</th><th>دسترسی</th></tr></thead>
+              <tbody>
+                <tr><td>کاربر سازمانی</td><td>مشاهدهٔ داشبورد، اجرای چرخه، بانک استراتژی</td></tr>
+                <tr><td>کارفرما</td><td>همان دسترسی کاربر + گزارش‌های سازمانی</td></tr>
+                <tr><td>مدیر سیستم</td><td>توقف/ادامه، تغییر پیکربندی، مشاهدهٔ وضعیت امنیتی و نشست‌ها</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>نقش‌ها از متغیر محیطی خوانده می‌شوند؛ نه از سمت مرورگر. تغییر نقش در سمت کاربر هیچ اثری ندارد.</p>
+        </div>
+      </details>
+
+      <details class="acc">
+        <summary><span class="step-no">۳</span> پیکربندی ورود (برای مدیر سیستم) <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p>در Google Cloud Console یک <strong>OAuth Client ID</strong> از نوع Web بسازید و مبدأهای مجاز را ثبت کنید. سپس این متغیرها را روی سرور تنظیم کنید:</p>
+          <pre class="code">GOOGLE_CLIENT_ID=xxxxx.apps.googleusercontent.com
+GOOGLE_ALLOWED_DOMAINS=blackbird.ir
+GOOGLE_AUTHORIZED_EMAILS=owner@blackbird.ir:admin,ops@blackbird.ir:user
+BLACKBIRD_OWNER_EMAIL=owner@blackbird.ir</pre>
+          <p>اگر <span class="mono">GOOGLE_CLIENT_ID</span> تنظیم نشده باشد، ورود غیرفعال می‌ماند و همه فقط دمو را می‌بینند — این حالت امن است، نه خطا.</p>
+          <div class="callout warn">هیچ کلید یا رمزی را در فایل‌های مخزن قرار ندهید. متغیرها را در محیط اجرا تنظیم کنید.</div>
+        </div>
+      </details>
+    </section>
+
+    <section class="section" id="architecture" aria-labelledby="archTitle">
+      <div class="section-head">
+        <div class="copy">
+          <p class="eyebrow">معماری</p>
+          <h2 class="h1" id="archTitle">حلقه‌های عملیاتی، بسته‌شده.</h2>
+          <p class="body">هر پیشنهاد تا سفارش، مسیر مشخصی دارد و هر حلقه قابل ممیزی است.</p>
+        </div>
+      </div>
+
+      <div class="flow">
+        <div class="flow-step"><span class="n">۰۱</span><div><strong>مشاهده</strong><br><span class="small">دادهٔ بازار + بررسی تازگی. دادهٔ کهنه = بدون ورود.</span></div></div>
+        <div class="flow-step"><span class="n">۰۲</span><div><strong>پیشنهاد</strong><br><span class="small">کاشف‌ها پیشنهاد می‌دهند؛ دلیل (rationale) اجباری است.</span></div></div>
+        <div class="flow-step"><span class="n">۰۳</span><div><strong>مباحثه و وتو</strong><br><span class="small">شورا رأی می‌دهد، دلفین می‌تواند وتو کند، JEV ریسک را فقط کم می‌کند.</span></div></div>
+        <div class="flow-step"><span class="n">۰۴</span><div><strong>تصمیم و اندازه</strong><br><span class="small">فرمانده تأیید می‌کند؛ حجم از ریسک هر معامله و فاصلهٔ استاپ می‌آید.</span></div></div>
+        <div class="flow-step"><span class="n">۰۵</span><div><strong>ممیزی</strong><br><span class="small">حسابرس و وکیل، سفارش را پیش از ثبت می‌سنجند.</span></div></div>
+        <div class="flow-step"><span class="n">۰۶</span><div><strong>یادگیری</strong><br><span class="small">نتیجه به بایاس کاشف و زنجیرهٔ باخت برمی‌گردد.</span></div></div>
+      </div>
+
+      <div class="callout mt-14">
+        دادهٔ این نمونه <strong>شبیه‌سازی‌شده (Paper)</strong> است. هیچ عدد بازاری جعل نمی‌شود؛
+        برچسب منبع داده در همان کارت بازار و در نوار وضعیت دیده می‌شود.
+      </div>
+    </section>
+
+    <section class="section" id="risk" aria-labelledby="riskGuideTitle">
+      <div class="section-head">
+        <div class="copy">
+          <p class="eyebrow">حدود سخت</p>
+          <h2 class="h1" id="riskGuideTitle">قانون، بالاتر از استراتژی.</h2>
+          <p class="body">این اعداد از قانون اساسی خوانده می‌شوند و در هر چرخه اعمال می‌شوند.</p>
+        </div>
+      </div>
+
+      <div class="card card-pad-lg">
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>حد</th><th>مقدار</th><th>معنا</th></tr></thead>
+            <tbody>
+              <tr><td>ضرر روزانه</td><td class="num">۴٪</td><td>عبور از آن، ورودهای روز را متوقف می‌کند</td></tr>
+              <tr><td>دراوداون کشنده</td><td class="num">۱۲٪</td><td>Kill Switch؛ ادامه نیازمند بررسی مدیر</td></tr>
+              <tr><td>ریسک هر معامله</td><td class="num">۰.۵٪</td><td>بودجهٔ ریسک تا استاپ</td></tr>
+              <tr><td>سقف هر پوزیشن</td><td class="num">۲۰٪</td><td>از سرمایهٔ جاری</td></tr>
+              <tr><td>سقف هر نماد</td><td class="num">۲۵٪</td><td>تمرکز روی یک نماد</td></tr>
+              <tr><td>سقف خالص</td><td class="num">۷۰٪</td><td>مجموع مواجههٔ جهت‌دار</td></tr>
+              <tr><td>حداکثر پوزیشن باز</td><td class="num">۸</td><td>سقف هم‌زمان</td></tr>
+              <tr><td>معاملات روز</td><td class="num">۳۰</td><td>ضدِ over-trading</td></tr>
+              <tr><td>باخت متوالی</td><td class="num">۴</td><td>سپس کول‌داون ۶۰۰ ثانیه</td></tr>
+              <tr><td>حداقل سفارش</td><td class="num">۱۵ دلار</td><td>حذف سفارش‌های نویزی</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <details class="acc mt-14">
+        <summary>کدام حدود در مسیر Paper داشبورد اعمال می‌شوند؟ <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p>ضرر روزانه، دراوداون، تازگی داده، سقف معاملات روز، زنجیرهٔ باخت و کول‌داون، حداقل نوشنال و سقف هر سفارش، در همین مسیر اعمال و تست می‌شوند.</p>
+          <p>سقف <em>تعداد پوزیشن باز</em> و <em>مواجههٔ خالص</em> به سبد پوزیشن نیاز دارند؛ سبد در مسیر اجرای زندهٔ <span class="mono">run_live</span> نگه‌داری می‌شود. این تفکیک در گزارش پلن هم آمده است.</p>
+        </div>
+      </details>
+    </section>
+
+    <section class="section" id="daily" aria-labelledby="dailyTitle">
+      <div class="section-head">
+        <div class="copy">
+          <p class="eyebrow">عملیات</p>
+          <h2 class="h1" id="dailyTitle">کار روزانه در چهار حرکت.</h2>
+        </div>
+      </div>
+
+      <details class="acc" open>
+        <summary>اجرای چرخه <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p>دکمهٔ «اجرای چرخه» یک تصمیم کامل می‌گیرد و ژورنال را به‌روز می‌کند. اگر موتور متوقف، در کول‌داون، یا داده کهنه باشد، چرخه صادقانه «بدون سفارش» برمی‌گردد.</p>
+          <a class="link-arrow" href="/dashboard#overview">دیدن کارت چرخه <svg aria-hidden="true"><use href="#i-left"/></svg></a>
+        </div>
+      </details>
+      <details class="acc">
+        <summary>توقف و ادامه <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p>توقف اضطراری فوری است و به سرمایه وصل است. ادامه فقط اگر دراوداون زیر حد کشنده باشد پذیرفته می‌شود؛ در غیر این صورت، سیستم با پیام روشن رد می‌کند.</p>
+          <p>این عملیات فقط برای نقش <strong>مدیر سیستم</strong> فعال است.</p>
+        </div>
+      </details>
+      <details class="acc">
+        <summary>خواندن ژورنال <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p>هر رویداد یک هش دارد و زنجیرهٔ هش، دست‌نخورده بودن سابقه را نشان می‌دهد. روی هر ردیف کلیک کنید تا دادهٔ خام همان رویداد را ببینید.</p>
+          <a class="link-arrow" href="/dashboard#risk">رفتن به ژورنال <svg aria-hidden="true"><use href="#i-left"/></svg></a>
+        </div>
+      </details>
+      <details class="acc">
+        <summary>بانک استراتژی <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p>استراتژی داده است، نه کد. افزودن و بازنشستگی، رکورد جدید می‌سازد و سابقه را ویرایش نمی‌کند؛ بنابراین قابل ممیزی است.</p>
+        </div>
+      </details>
+    </section>
+
+    <section class="section" id="security" aria-labelledby="secGuideTitle">
+      <div class="section-head">
+        <div class="copy">
+          <p class="eyebrow">امنیت</p>
+          <h2 class="h1" id="secGuideTitle">پیش‌فرض: بسته.</h2>
+          <p class="body">هر مسیر تازه، تا وقتی صریحاً عمومی نشود، نیازمند جلسهٔ سازمانی است.</p>
+        </div>
+      </div>
+      <div class="grid grid-2">
+        <div class="card">
+          <h3 class="card-title">لایه‌های فعال</h3>
+          <div class="kv">
+            <div class="kv-row"><span class="kv-key">تأیید امضای توکن گوگل</span><span class="kv-val">RS256، بدون استثنا</span></div>
+            <div class="kv-row"><span class="kv-key">نشست</span><span class="kv-val">کوکی HttpOnly + SameSite</span></div>
+            <div class="kv-row"><span class="kv-key">CSRF</span><span class="kv-val">بررسی هم‌مبدأ بودن</span></div>
+            <div class="kv-row"><span class="kv-key">فایل ایستا</span><span class="kv-val">مسیر resolve‌شده و محدود</span></div>
+            <div class="kv-row"><span class="kv-key">نرخ ورود</span><span class="kv-val">قفل پس از تلاش‌های ناموفق</span></div>
+            <div class="kv-row"><span class="kv-key">پاک‌سازی ورودی خبر</span><span class="kv-val">فعال</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3 class="card-title">چه چیزی هرگز نمایش داده نمی‌شود؟</h3>
+          <p class="body small">
+            کلید API، توکن، رمز و هر مقدار حساس در فهرست متغیرها ماسک می‌شود.
+            فهرست ایمیل‌های مجاز هم به مرورگر فرستاده نمی‌شود.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="troubleshoot" aria-labelledby="tsTitle">
+      <div class="section-head">
+        <div class="copy">
+          <p class="eyebrow">عیب‌یابی</p>
+          <h2 class="h1" id="tsTitle">اگر چیزی باز نشد.</h2>
+        </div>
+      </div>
+
+      <details class="acc">
+        <summary>فقط دموی کهکشان را می‌بینم <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p>یعنی یا وارد نشده‌اید، یا حساب گوگل شما در فهرست اعضای سازمان نیست. با حساب سازمانی وارد شوید. اگر تازه‌عضو شده‌اید، مدیر باید ایمیل/دامنهٔ شما را در متغیرهای محیطی اضافه کند و سرور را دوباره راه‌اندازی کند.</p>
+        </div>
+      </details>
+      <details class="acc">
+        <summary>دکمهٔ ورود گوگل نمی‌آید <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p><span class="mono">GOOGLE_CLIENT_ID</span> تنظیم نشده است. این حالت امن است: ورود غیرفعال می‌ماند. مبدأ سایت را در Google Cloud Console به‌عنوان Authorized JavaScript origin ثبت کنید.</p>
+        </div>
+      </details>
+      <details class="acc">
+        <summary>نشست منقضی شد <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p>نشست ۸ ساعت لغزشی و حداکثر ۲۴ ساعت است. با انقضا به دمو برمی‌گردید؛ دوباره وارد شوید.</p>
+        </div>
+      </details>
+      <details class="acc">
+        <summary>عدد یا بخشی بارگذاری نشد <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p>در نوار وضعیت، نشان «هشدار بخش‌ها» ظاهر می‌شود. روی آن بزنید تا فهرست بخش‌های ناقص را ببینید. بقیهٔ داشبورد سالم می‌ماند؛ یک بخش خراب، کل صفحه را از کار نمی‌اندازد.</p>
+        </div>
+      </details>
+      <details class="acc">
+        <summary>داده «کهنه» است <span class="plus">+</span></summary>
+        <div class="acc-body">
+          <p>موتور با قیمت کهنه وارد معامله نمی‌شود. این یک محافظ است، نه خطا. با تازه‌شدن داده، چرخهٔ بعدی عادی ادامه می‌یابد.</p>
+        </div>
+      </details>
+    </section>
+
+    <section class="section" id="glossary" aria-labelledby="glossTitle">
+      <div class="section-head">
+        <div class="copy">
+          <p class="eyebrow">واژه‌نامه</p>
+          <h2 class="h1" id="glossTitle">زبان مشترک.</h2>
+        </div>
+      </div>
+      <div class="guide-grid">
+        <div class="guide-card"><h4>Kill Switch</h4><p>توقف قطعی موتور هنگام عبور دراوداون از ۱۲٪.</p></div>
+        <div class="guide-card"><h4>کول‌داون</h4><p>استراحت اجباری ۶۰۰ ثانیه‌ای پس از چهار باخت متوالی.</p></div>
+        <div class="guide-card"><h4>نوشنال</h4><p>ارزش دلاری سفارش؛ حداقل ۱۵ دلار.</p></div>
+        <div class="guide-card"><h4>VWAP</h4><p>میانگین وزنی قیمت؛ مرجع سنجش روند در داده.</p></div>
+        <div class="guide-card"><h4>وتو</h4><p>رد پیشنهاد پیش از رسیدن به فرمانده.</p></div>
+        <div class="guide-card"><h4>Paper</h4><p>اجرای شبیه‌سازی‌شده بدون پول واقعی.</p></div>
+      </div>
+    </section>
+
+    <footer class="statusbar">
+      <span>بلک‌برد ۳.۱</span>
+      <span>راهنمای عملیات</span>
+      <span class="spacer"></span>
+      <span>هر بخش را باز کنید · دادهٔ زنده در بالای صفحه</span>
+    </footer>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/static/theme.js?v=__ASSET_VERSION__" defer></script>
+<script src="/static/guide.js?v=__ASSET_VERSION__" defer></script>
+</body>
+</html>

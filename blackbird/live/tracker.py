@@ -1,0 +1,156 @@
+"""مدیریت پوزیشن (Tracker) — نردبان خروج + trailing.
+
+اولویت خروج (port از trader.js):
+  ۱. halted / kill switch → خروج در بازار
+  ۲. حد ضرر (stop)       → خروج در بازار (باید بیرون بیاییم)
+  ۳. حد سود (target)     → خروج لیمیت (maker می‌مانیم)
+  ۴. توقف زمانی           → خروج در بازار
+  ۵. فاندینگ             → در هر مرز ۸ساعته محاسبه و در بستن تسویه
+
+نردبان trailing (port از exits.js):
+  gain < 1R          → استاپ ساختاری ثابت
+  gain >= 1R (beAtR) → استاپ به نقطهٔ ورود (breakeven)
+  gain >= 2R (lockAtR) → استاپ به +1R (سود واقعی قفل می‌شود)
+  بعد از 1R          → استاپ ۱.۵ ATR پشت بهترین قیمت
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Optional
+
+from ..models import Side
+from .config import LiveConfig
+from .feeds import Candle
+from .state import ClosedTrade, Store
+
+
+class Tracker:
+    def __init__(self, cfg: LiveConfig, store: Store, broker,
+                 max_hold_bars: int = 12,
+                 be_at_r: float = 1.0, lock_at_r: float = 2.0,
+                 trail_atr: float = 1.5) -> None:
+        self.cfg = cfg
+        self.store = store
+        self.broker = broker
+        self.max_hold_bars = max_hold_bars
+        self.be_at_r = be_at_r
+        self.lock_at_r = lock_at_r
+        self.trail_atr = trail_atr
+
+    # ---------- باز کردن ----------
+    def register(self, proposal, order, trade_id: str,
+                 strategy_id: Optional[str] = None) -> None:
+        self.store.set_open({
+            "id": trade_id,
+            "symbol": proposal.symbol,
+            "side": proposal.side.value,
+            "qty": order.quantity,
+            "entry": order.price,
+            "stop": proposal.stop,
+            "target": proposal.target,
+            "opened": time.time(),
+            "bars": 0,
+            "strategy": strategy_id,
+            "risk": abs(proposal.entry - proposal.stop) * order.quantity,
+            "risk_unit": abs(proposal.entry - proposal.stop),
+            "best": order.price,
+        })
+
+    # ---------- نردبان trailing ----------
+    def _update_stop(self, pos: dict, price: float, atr: float) -> Optional[float]:
+        """استاپ را بر اساس نردبان به‌روز می‌کند. استاپ جدید را برمی‌گرداند."""
+        R = float(pos.get("risk_unit", 0.0))
+        entry = float(pos["entry"])
+        is_buy = pos["side"] == Side.BUY.value
+        direction = 1.0 if is_buy else -1.0
+        if R <= 0 or price <= 0:
+            return None
+
+        gain = (price - entry) * direction
+        if gain < self.be_at_r * R:
+            return None
+
+        old_stop = float(pos["stop"])
+        candidates = [old_stop, entry]          # breakeven حداقل
+        if gain >= self.lock_at_r * R:
+            candidates.append(entry + direction * R)   # قفل سود
+        if atr > 0:
+            candidates.append(price - direction * self.trail_atr * atr)
+
+        if is_buy:
+            new_stop = max(candidates)
+            if new_stop > old_stop + 1e-9:
+                pos["stop"] = new_stop
+                return new_stop
+        else:
+            new_stop = min(candidates)
+            if new_stop < old_stop - 1e-9:
+                pos["stop"] = new_stop
+                return new_stop
+        return None
+
+    # ---------- بررسی خروج ----------
+    def check(self, candle: Optional[Candle], mark: float,
+              halted: bool = False) -> Optional[ClosedTrade]:
+        pos = self.store._open
+        if not pos:
+            return None
+        pos["bars"] = int(pos.get("bars", 0)) + 1
+        is_buy = pos["side"] == Side.BUY.value
+        exit_price: Optional[float] = None
+        reason = ""
+
+        # ۱. Kill switch → خروج فوری در بازار
+        if halted:
+            exit_price, reason = mark, "halt"
+
+        # ۲. حد ضرر → بازار
+        if exit_price is None and candle is not None:
+            if is_buy:
+                if candle.low <= pos["stop"]:
+                    exit_price, reason = pos["stop"], "stop"
+            else:
+                if candle.high >= pos["stop"]:
+                    exit_price, reason = pos["stop"], "stop"
+
+        # ۳. حد سود → لیمیت (maker)
+        if exit_price is None and candle is not None:
+            if is_buy:
+                if candle.high >= pos["target"]:
+                    exit_price, reason = pos["target"], "target"
+            else:
+                if candle.low <= pos["target"]:
+                    exit_price, reason = pos["target"], "target"
+
+        # ۴. توقف زمانی → بازار
+        if exit_price is None and pos["bars"] >= self.max_hold_bars:
+            exit_price, reason = mark, "time"
+
+        # به‌روزرسانی trailing (اگر هنوز باز است)
+        if exit_price is None and candle is not None:
+            atr_val = getattr(candle, "atr", 0.0) or 0.0
+            self._update_stop(pos, mark, atr_val)
+            self.store.set_open(pos)
+            return None
+
+        if exit_price is None:
+            self.store.set_open(pos)
+            return None
+
+        qty = float(pos["qty"])
+        pnl = self.broker.close(qty, exit_price, reason)
+        if pnl == 0.0:
+            pnl = (exit_price - pos["entry"]) * qty * (1 if is_buy else -1)
+        risk = max(1e-9, float(pos.get("risk", 0.0)))
+        trade = ClosedTrade(
+            id=str(pos["id"]), symbol=str(pos["symbol"]), side=str(pos["side"]),
+            qty=qty, entry=float(pos["entry"]), exit=float(exit_price),
+            stop=float(pos["stop"]), target=float(pos["target"]),
+            opened=float(pos["opened"]), closed=time.time(),
+            r_multiple=round(pnl / risk, 4), pnl=round(pnl, 6),
+            fee=0.0, reason=reason,
+        )
+        self.store.add_closed(trade)
+        self.store.set_open(None)
+        return trade

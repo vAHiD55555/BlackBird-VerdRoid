@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>بلک‌برد — ذهن باز (Open Mind)</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v=__ASSET_VERSION__">
+<link rel="stylesheet" href="/static/openmind.css?v=__ASSET_VERSION__">
+<script src="/static/theme.js" defer></script>
+<script src="/static/openmind.js?v=__ASSET_VERSION__" defer></script>
+</head>
+<body class="om-body">
+<main class="om-shell">
+  <header class="command om-top">
+    <div>
+      <div class="crumbs"><a href="/dashboard">بلک‌برد</a> / <span>ذهن باز</span></div>
+      <h1 class="h2">قانون اساسی · Open Mind</h1>
+      <p class="caption">قواعد داده‌اند، نه کد. فقط کاغذی (paper). هر تغییر نسخه می‌گیرد.</p>
+    </div>
+    <div class="om-pills">
+      <span class="pill" id="omMode">حالت: —</span>
+      <span class="pill" id="omEnabled">موتور: —</span>
+      <span class="pill" id="omProofPill">شاهد: —</span>
+    </div>
+  </header>
+
+  <p class="om-error" id="omError" role="alert" hidden></p>
+
+  <section class="section" aria-labelledby="studioTitle">
+    <div class="card-head">
+      <div>
+        <p class="eyebrow">۱ — استودیوی قاعده</p>
+        <h2 class="h3" id="studioTitle">۹ مقاله، پارامترهای محدود</h2>
+      </div>
+      <div class="om-actions">
+        <button class="btn btn-quiet" id="omDryrun" type="button">اجرای dry-run</button>
+        <button class="btn btn-primary" id="omSave" type="button" disabled>ثبت نسخه</button>
+      </div>
+    </div>
+    <div id="omArticles" class="om-articles"></div>
+
+    <article class="card card-pad-lg mt-14" id="omDryCard" hidden>
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">نتیجهٔ dry-run</h3>
+          <p class="card-sub" id="omDrySub">روی تاریخچهٔ ذخیره‌شده، بدون فعال‌سازی</p>
+        </div>
+        <span class="pill" id="omDryPill">—</span>
+      </div>
+      <div class="kv" id="omDryBody"></div>
+    </article>
+
+    <article class="card card-pad-lg mt-14">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">کلید فعال‌سازی</h3>
+          <p class="card-sub" id="omEnableReason">—</p>
+        </div>
+        <button class="btn" id="omEnable" type="button" disabled>فعال‌سازی</button>
+        <button class="btn btn-quiet" id="omDisable" type="button" hidden>غیرفعال‌سازی</button>
+      </div>
+    </article>
+  </section>
+
+  <section class="section" aria-labelledby="ledgerTitle">
+    <div class="card-head">
+      <div>
+        <p class="eyebrow">۲ — دفتر شاهد</p>
+        <h2 class="h3" id="ledgerTitle">بدون آزمون سبز، فعال‌سازی ممنوع</h2>
+      </div>
+      <button class="btn btn-quiet" id="omRunProofs" type="button">اجرای شاهد</button>
+    </div>
+    <div class="card card-pad-lg">
+      <ul class="om-ledger" id="omLedger"></ul>
+      <ul class="om-ledger om-ledger-sub" id="omClauseLedger"></ul>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="monitorTitle">
+    <div class="card-head">
+      <div>
+        <p class="eyebrow">۳ — پایش</p>
+        <h2 class="h3" id="monitorTitle">وضعیت موتور، ریسک و رانش</h2>
+      </div>
+      <span class="caption" id="omMonitorAt">—</span>
+    </div>
+    <div class="grid grid-2" id="omMonitor"></div>
+  </section>
+
+  <section class="section" aria-labelledby="historyTitle">
+    <div class="card-head">
+      <div>
+        <p class="eyebrow">تاریخچه</p>
+        <h2 class="h3" id="historyTitle">نسخه‌ها (فقط افزودنی)</h2>
+      </div>
+    </div>
+    <div class="card card-pad-lg">
+      <ul class="om-history" id="omHistory"></ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>

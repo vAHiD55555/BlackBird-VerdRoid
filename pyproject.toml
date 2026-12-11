@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "blackbird"
+version = "3.3.3"
+description = "BlackBird — paper-trading dashboard"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["blackbird"]
+
+[tool.vercel]
+entrypoint = "blackbird.server:Handler"

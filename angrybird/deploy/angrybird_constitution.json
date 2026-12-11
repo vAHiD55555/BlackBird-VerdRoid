@@ -1,0 +1,86 @@
+{
+  "version": "1.0.0",
+  "service": "blackbird-sentinel",
+  "articles": [
+    {
+      "id": "A1",
+      "title": "برتری هزینه",
+      "statement": "وارد نمی‌شویم مگر لبهٔ قیمتی دست‌کم ۱.۵ برابر هزینهٔ واقعی رفت‌وبرگشت باشد.",
+      "params": {"min_edge_mult": {"type": "number", "default": 1.5, "min": 1.0, "max": 10.0}},
+      "enforcement": "signal",
+      "clause": "edge_bp >= min_edge_mult * cost_bp"
+    },
+    {
+      "id": "A2",
+      "title": "کف نوسان",
+      "statement": "اگر ATR کوچک‌تر از ۱.۲ برابر هزینه باشد، حد ضرر نویز را می‌خورد و معامله رد می‌شود.",
+      "params": {"min_atr_mult": {"type": "number", "default": 1.2, "min": 0.5, "max": 5.0}},
+      "enforcement": "signal",
+      "clause": "atr_bp >= min_atr_mult * cost_bp"
+    },
+    {
+      "id": "A3",
+      "title": "هم‌سویی جهت",
+      "statement": "جهت معامله باید با شیب میانگین‌ها و موقعیت قیمت هم‌سو باشد؛ معاملهٔ خلاف روند ممنوع.",
+      "params": {},
+      "enforcement": "signal",
+      "clause": "trend_agrees == true"
+    },
+    {
+      "id": "A4",
+      "title": "خروج از پیش تعریف‌شده",
+      "statement": "هیچ پوزیشنی بدون حد ضرر و هدف باز نمی‌ماند.",
+      "params": {"min_rr": {"type": "number", "default": 2.0, "min": 1.0, "max": 10.0}},
+      "enforcement": "exit",
+      "clause": "stop_price and target_price and rr >= min_rr"
+    },
+    {
+      "id": "A5",
+      "title": "سقف آهنگ معامله",
+      "statement": "تعداد معامله در روز و فاصلهٔ زمانی بین معامله‌ها محدود است.",
+      "params": {"max_trades_day": {"type": "integer", "default": 6, "min": 1, "max": 100},
+                 "cooldown_ok": {"type": "boolean", "default": true}},
+      "enforcement": "risk",
+      "clause": "trades_today <= max_trades_day and cooldown_ok"
+    },
+    {
+      "id": "A6",
+      "title": "سقف زیان",
+      "statement": "دراوداون نباید از سقف اعلام‌شده بگذرد؛ گذشتن یعنی توقف.",
+      "params": {"max_drawdown_pct": {"type": "number", "default": 12.0, "min": 1.0, "max": 90.0}},
+      "enforcement": "risk",
+      "clause": "drawdown_pct <= max_drawdown_pct"
+    },
+    {
+      "id": "A7",
+      "title": "اقتدار کلید توقف",
+      "statement": "وقتی کلید توقف فعال است هیچ ورودی تازه‌ای مجاز نیست.",
+      "params": {},
+      "enforcement": "ops",
+      "clause": "not kill_switch or not entry_in_last_cycle"
+    },
+    {
+      "id": "A8",
+      "title": "تازگی قلب",
+      "statement": "اگر فید یا موتور از حد تعیین‌شده قدیمی‌تر شود، وضعیت ناسالم است.",
+      "params": {"stale_seconds": {"type": "integer", "default": 180, "min": 10, "max": 3600}},
+      "enforcement": "ops",
+      "clause": "age_seconds <= stale_seconds"
+    },
+    {
+      "id": "A9",
+      "title": "معاملهٔ نکردن هم برد است",
+      "statement": "روزی که معامله‌ای انجام نمی‌شود شکست نیست؛ هیچ قاعده‌ای نباید برای معامله‌کردن فشار بیاورد.",
+      "params": {},
+      "enforcement": "ops",
+      "clause": "trades_today >= 0"
+    }
+  ],
+  "charter": [
+    "هر قاعده باید آزمون داشته باشد؛ قاعدهٔ بدون آزمون روشن نمی‌شود.",
+    "هیچ راز، توکن یا کلیدی در لاگ و گزارش نوشته نمی‌شود.",
+    "هر تغییر قاعده با نسخه، نویسنده و نتیجهٔ اجرای آزمایشی ثبت می‌شود.",
+    "تغییر مسیر حساس فقط با نقش مدیر.",
+    "پول واقعی تا وقتی آزمون‌ها سبز نیستند وارد نمی‌شود."
+  ]
+}

@@ -1,0 +1,330 @@
+# قانون اساسی بلک‌برد — Open Mind Edition
+# تنها منبع حقیقت برای قواعدی که موتور اجرا می‌کند.
+# هر مقاله باید: شناسه، عنوان، بیان یک‌جمله‌ای، پارامترهای محدودشده، نقطهٔ اجرا و شاهد داشته باشد.
+# تغییر این فایل بدون نسخه‌بندی در constitution/history/ مجاز نیست.
+
+version: 1
+mode: paper
+edition: open-mind
+
+articles:
+  - id: A1
+    title: "اصل هزینه"
+    statement: "هیچ سیگنالی معامله نمی‌شود مگر فاصلهٔ لبهٔ قیمتی از هزینهٔ واقعی رفت‌وبرگشت دست‌کم ۱.۵ برابر باشد."
+    enforcement:
+      module: blackbird/live/rulebook.py
+      stage: signal
+    parameters:
+      - name: min_edge_mult
+        type: float
+        default: 1.5
+        min: 0.5
+        max: 5.0
+      - name: maker_fee
+        type: float
+        default: 0.0002
+        min: 0.0
+        max: 0.002
+      - name: taker_fee
+        type: float
+        default: 0.0006
+        min: 0.0
+        max: 0.002
+      - name: slip_buffer
+        type: float
+        default: 0.0005
+        min: 0.0
+        max: 0.005
+    proof:
+      status: proven
+      test: tests/test_rules_parity.py
+      note: "مدل هزینه ۰.۲۲٪ = taker+taker+۲×slip؛ ورود limit با maker محاسبه می‌شود"
+    clauses:
+      - id: A1.c1
+        text: "هزینهٔ رفت‌وبرگشت برای ورود market: تیکر + تیکر + ۲×اسلیپیج (۰.۲۲٪ با پیش‌فرض‌ها)."
+        enforcement: { module: blackbird/live/config.py, stage: sizing }
+        proof:
+          status: proven
+          test: tests/test_cost_model.py
+      - id: A1.c2
+        text: "هزینهٔ رفت‌وبرگشت برای ورود limit (maker): maker + taker + ۲×اسلیپیج (۰.۱۸٪)."
+        enforcement: { module: blackbird/live/config.py, stage: sizing }
+        proof:
+          status: proven
+          test: tests/test_cost_model.py
+      - id: A1.c3
+        text: "کارمزد خروج همیشه taker است؛ حتی وقتی ورود maker بوده."
+        enforcement: { module: blackbird/live/rulebook.py, stage: exit }
+        proof:
+          status: proven
+          test: tests/test_cost_model.py
+
+  - id: A2
+    title: "کیفیت رژیم"
+    statement: "فقط در روند هم‌سو با شیب EMA و با نوسانی که از هزینه بزرگ‌تر است وارد می‌شویم."
+    enforcement:
+      module: blackbird/live/rulebook.py
+      stage: signal
+    parameters:
+      - name: ema_fast
+        type: int
+        default: 12
+        min: 3
+        max: 60
+      - name: ema_slow
+        type: int
+        default: 48
+        min: 10
+        max: 300
+      - name: slope_lookback
+        type: int
+        default: 3
+        min: 1
+        max: 20
+      - name: atr_period
+        type: int
+        default: 14
+        min: 5
+        max: 50
+      - name: min_atr_mult
+        type: float
+        default: 1.2
+        min: 0.5
+        max: 5.0
+    proof:
+      status: proven
+      test: tests/test_rules_parity.py
+
+  - id: A3
+    title: "هندسهٔ ریسک"
+    statement: "هر معامله با حد ضرر مبتنی بر ATR و نسبت پاداش به ریسک ثابت باز می‌شود؛ بدون حد ضرر هیچ ورودی وجود ندارد."
+    enforcement:
+      module: blackbird/live/rulebook.py
+      stage: signal
+    parameters:
+      - name: atr_mult
+        type: float
+        default: 1.5
+        min: 0.5
+        max: 6.0
+      - name: rr
+        type: float
+        default: 2.0
+        min: 1.0
+        max: 6.0
+    proof:
+      status: proven
+      test: tests/test_rules_parity.py
+    clauses:
+      - id: A3.c1
+        text: "پوزیشن پس از ۱۲ کندل (max_hold_bars) بسته می‌شود؛ خروج زمانی."
+        enforcement: { module: blackbird/live/tracker.py, stage: exit }
+        proof:
+          status: unproven
+          test: ""
+          note: "آزمون اختصاصی خروج زمانی وجود ندارد؛ عدد در tracker/backtest سخت‌کد است"
+
+  - id: A4
+    title: "اندازهٔ پوزیشن"
+    statement: "ریسک هر معامله از ۰.۵٪ سرمایه و اندازهٔ پوزیشن از ۲۰٪ سرمایه فراتر نمی‌رود."
+    enforcement:
+      module: blackbird/core/engine.py
+      stage: sizing
+    parameters:
+      - name: risk_per_trade
+        type: float
+        default: 0.005
+        min: 0.0005
+        max: 0.02
+      - name: max_position_fraction
+        type: float
+        default: 0.2
+        min: 0.01
+        max: 1.0
+    proof:
+      status: proven
+      test: tests/test_risk_wiring.py
+      note: "test_engine_caps_position_at_twenty_percent"
+
+  - id: A5
+    title: "حد ضرر روزانه"
+    statement: "اگر افت سرمایهٔ روزانه به ۴٪ برسد، معاملهٔ آن روز متوقف می‌شود."
+    enforcement:
+      module: blackbird/core/killswitch.py
+      stage: risk
+    parameters:
+      - name: daily_loss_limit
+        type: float
+        default: 0.04
+        min: 0.005
+        max: 0.2
+    proof:
+      status: proven
+      test: tests/test_risk_wiring.py
+      note: "test_daily_loss_halts_cycle"
+
+  - id: A6
+    title: "کشندهٔ دراوداون"
+    statement: "با افت ۱۲٪ از اوج سرمایه، کلید کشنده فعال می‌شود و تا بازگشت زیر حد، ادامهٔ کار ممنوع است."
+    enforcement:
+      module: blackbird/core/killswitch.py
+      stage: risk
+    parameters:
+      - name: total_loss_limit
+        type: float
+        default: 0.12
+        min: 0.02
+        max: 0.5
+    proof:
+      status: proven
+      test: tests/test_risk_wiring.py
+      note: "test_drawdown_triggers_kill_switch و test_resume_refused_during_drawdown"
+
+  - id: A7
+    title: "آهنگ معامله"
+    statement: "بین دو معامله فاصلهٔ خنک‌شدن رعایت می‌شود و تعداد معاملات روز از سقف اعلام‌شده نمی‌گذرد."
+    enforcement:
+      module: blackbird/live/rulebook.py
+      stage: entry
+    parameters:
+      - name: cooldown_sec
+        type: float
+        default: 600.0
+        min: 0.0
+        max: 86400.0
+      - name: max_trades_day
+        type: int
+        default: 30
+        min: 1
+        max: 500
+    proof:
+      status: proven
+      test: tests/test_risk_wiring.py
+      note: "test_daily_trade_cap"
+
+  - id: A8
+    title: "دسترسی و پاکی راز"
+    statement: "هیچ مسیری پیش‌فرض باز نیست، نقش‌ها سلسله‌مراتبی‌اند و رازها هرگز در پاسخ، لاگ یا آدرس ظاهر نمی‌شوند."
+    enforcement:
+      module: blackbird/security/access.py
+      stage: ops
+    parameters:
+      - name: session_ttl_sec
+        type: float
+        default: 28800.0
+        min: 300.0
+        max: 86400.0
+      - name: session_absolute_ttl_sec
+        type: float
+        default: 86400.0
+        min: 600.0
+        max: 172800.0
+    proof:
+      status: proven
+      test: tests/test_security_hardening.py
+
+  - id: A9
+    title: "معامله نکردن یک برد است"
+    statement: "در نبود سیگنال معتبر، موتور هیچ معامله‌ای نمی‌کند و این نتیجهٔ درست است، نه خطا؛ در شک هم بسته می‌ماند."
+    enforcement:
+      module: blackbird/live/rulebook.py
+      stage: signal
+    parameters:
+      - name: allow_zero_trade_day
+        type: bool
+        default: true
+        min: 0
+        max: 1
+    proof:
+      status: proven
+      test: tests/test_rules_parity.py
+      note: "fail-closed: هیچ شاخه‌ای بدون حد ضرر یا بدون تصمیم بتا/گاما وارد نمی‌شود"
+    clauses:
+      - id: A9.c1
+        text: "اجماع استراتژی برای ارتقا به سوداگر: دست‌کم ۷۷٪ آرا."
+        enforcement: { module: blackbird/ministry, stage: ops }
+        proof:
+          status: unproven
+          test: ""
+          note: "در کد به‌صورت آستانه وجود دارد اما آزمون اختصاصی ندارد"
+      - id: A9.c2
+        text: "گزارش هر معامله و هر روز مالی به تلگرام و رونوشت به شورا."
+        enforcement: { module: blackbird/notify, stage: ops }
+        proof:
+          status: unproven
+          test: ""
+          note: "فقط در متن مستندات آمده؛ آزمون ندارد"
+
+clauses:
+  - id: C1
+    article: A8
+    text: "نقش‌ها: user < employer < admin؛ مسیرهای ops و تغییر پیکربندی فقط admin."
+    enforcement: { module: blackbird/security/access.py, stage: ops }
+    proof:
+      status: proven
+      test: tests/test_security_hardening.py
+  - id: C2
+    article: A6
+    text: "resume فقط زیر حد دراوداون پذیرفته می‌شود و خط پایهٔ روزانه را بازنشانی می‌کند."
+    enforcement: { module: blackbird/core/killswitch.py, stage: risk }
+    proof:
+      status: proven
+      test: tests/test_risk_wiring.py
+  - id: C3
+    article: A9
+    text: "استراتژی‌ها داده‌اند (JSON)، نه کد؛ ویرایش فایل روی سرور مجاز نیست."
+    enforcement: { module: blackbird/live/bank.py, stage: ops }
+    proof:
+      status: proven
+      test: tests/test_bank.py
+  - id: C4
+    article: A8
+    text: "هیچ رازی در لاگ، پاسخ HTTP یا آدرس ظاهر نمی‌شود؛ redact پیش از هر نوشتن."
+    enforcement: { module: blackbird/security/redact.py, stage: ops }
+    proof:
+      status: proven
+      test: tests/test_redact.py
+  - id: C5
+    article: A5
+    text: "چهار ضرر پیاپی، خنک‌شدن را فعال می‌کند؛ یک برد زنجیرهٔ ضرر را صفر می‌کند."
+    enforcement: { module: blackbird/core/killswitch.py, stage: risk }
+    proof:
+      status: proven
+      test: tests/test_risk_wiring.py
+  - id: C6
+    article: A2
+    text: "قیمت کهنه (stale) اجازهٔ ورود نمی‌دهد."
+    enforcement: { module: blackbird/core/engine.py, stage: entry }
+    proof:
+      status: proven
+      test: tests/test_risk_wiring.py
+  - id: C7
+    article: A9
+    text: "نسخهٔ Open Mind فقط paper است؛ هیچ سفارش واقعی و هیچ کلید زنده‌ای در این مسیر بارگذاری نمی‌شود."
+    enforcement: { module: blackbird/rules/engine.py, stage: ops }
+    proof:
+      status: proven
+      test: tests/test_constitution_schema.py
+  - id: C8
+    article: A1
+    text: "هزینهٔ نگهداری (funding) برای هر تسویهٔ ۸ ساعتی که پوزیشن باز است اعمال می‌شود."
+    enforcement: { module: scripts/m3_lab.py, stage: sizing }
+    proof:
+      status: proven
+      test: scripts/h2_prereg.py
+      note: "در موتور پژوهشی؛ در مسیر زنده فعلاً پیاده نشده — برای همین در OPEN_MIND.md «سخت‌کدشده» شمرده شده"
+  - id: C9
+    article: A9
+    text: "وکیل‌مدافع باید عدم تناقض هر معامله را تأیید کند."
+    enforcement: { module: blackbird/legal, stage: ops }
+    proof:
+      status: unproven
+      test: ""
+      note: "ماژول وجود دارد؛ الزام اجرایی در چرخه اثبات نشده"
+  - id: C10
+    article: A7
+    text: "هر تغییر قاعده باید قبل از فعال‌شدن، dry-run و آزمون شاهد داشته باشد."
+    enforcement: { module: blackbird/rules/ops.py, stage: ops }
+    proof:
+      status: proven
+      test: tests/test_constitution_schema.py

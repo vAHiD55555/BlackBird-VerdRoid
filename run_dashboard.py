@@ -1,0 +1,95 @@
+"""server launcher: buffy gate in front, blackbird dashboard behind, engine + cloudflared tunnel."""
+import os, subprocess, sys, time, urllib.request
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+PUBLIC_PORT = os.environ.get("PORT", "20089")
+INTERNAL_PORT = "20091"
+INTERNAL_URL = "http://127.0.0.1:" + INTERNAL_PORT
+TOKEN_FILE = os.path.join(ROOT, ".cloudflared_token")
+
+
+def spawn(script, env_extra):
+    path = os.path.join(ROOT, script)
+    if not os.path.exists(path):
+        print("[boot] missing " + script, flush=True)
+        return None
+    env = dict(os.environ)
+    env.pop("PORT", None)
+    env.update(env_extra)
+    print("[boot] starting " + script + " -> " + str(env_extra), flush=True)
+    return subprocess.Popen([sys.executable, path], cwd=ROOT, env=env)
+
+
+def start_gate():
+    return spawn("angrybird_main.py", {"ANGRYBIRD_PORT": PUBLIC_PORT, "PROXY_TO": INTERNAL_URL})
+
+
+def start_engine():
+    return spawn("bb_engine.py", {"INGEST_URL": "http://127.0.0.1:" + PUBLIC_PORT + "/ingest", "PROXY_TO": INTERNAL_URL})
+
+
+def tunnel_token():
+    tok = (os.environ.get("CLOUDFLARE_TUNNEL_TOKEN") or os.environ.get("CLOUDFLARED_TOKEN") or "").strip()
+    if tok:
+        return tok
+    try:
+        with open(TOKEN_FILE, "r", encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def ensure_cloudflared():
+    path = os.path.join(ROOT, "cloudflared")
+    if os.path.exists(path):
+        return path
+    url = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
+    part = path + ".part"
+    print("[boot] downloading cloudflared", flush=True)
+    urllib.request.urlretrieve(url, part)
+    os.replace(part, path)
+    os.chmod(path, 0o755)
+    print("[boot] cloudflared ready", flush=True)
+    return path
+
+
+def start_tunnel():
+    tok = tunnel_token()
+    if not tok:
+        print("[boot] no cloudflared token; tunnel off", flush=True)
+        return None
+    try:
+        exe = ensure_cloudflared()
+    except Exception as exc:
+        print("[boot] cloudflared download failed: " + str(exc), flush=True)
+        return None
+    print("[boot] starting cloudflared tunnel", flush=True)
+    return subprocess.Popen([exe, "tunnel", "--no-autoupdate", "run", "--token", tok], cwd=ROOT)
+
+
+dashboard = spawn("run_dashboard_orig.py", {"PORT": INTERNAL_PORT})
+gate = start_gate()
+engine = start_engine()
+tunnel = start_tunnel()
+
+if not dashboard and not gate:
+    sys.exit(1)
+
+while True:
+    if dashboard is not None:
+        code = dashboard.poll()
+        if code is not None:
+            print("[boot] dashboard exited " + str(code), flush=True)
+            break
+    if gate is not None and gate.poll() is not None:
+        print("[boot] gate exited; restarting it", flush=True)
+        gate = start_gate()
+    if engine is not None and engine.poll() is not None:
+        print("[boot] engine exited; restarting it", flush=True)
+        engine = start_engine()
+    if tunnel is not None and tunnel.poll() is not None:
+        print("[boot] tunnel exited; restarting it", flush=True)
+        time.sleep(5)
+        tunnel = start_tunnel()
+    time.sleep(3)
+sys.exit(1)

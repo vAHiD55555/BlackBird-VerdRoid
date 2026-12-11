@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="google-client-id" content="__GOOGLE_CLIENT_ID__">
+<title>BlackBird — Mobile</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/mobile.css?v=__ASSET_VERSION__">
+</head>
+<body>
+<div class="phone">
+
+  <!-- Auth Screen -->
+  <div id="v-auth" class="view active">
+    <div class="auth-screen">
+      <div class="logo"><img src="/static/logo.svg" alt="BlackBird"></div>
+      <h2>BlackBird — Mobile</h2>
+      <p>پلتفرم ترید الگوریتمیک پیپر · دسترسی فقط با حساب سازمانی</p>
+      <div id="gsiWrap" aria-label="ورود با گوگل"></div>
+      <button class="btn btn-primary" id="gsiFallback" type="button" hidden>ورود گوگل پیکربندی نشده</button>
+      <button class="btn mt12" id="cfBtn" type="button">ادامه با Cloudflare Access</button>
+      <p class="small mt16">ورود = کوکی HttpOnly · فقط مبدأ هم‌مبدأ · بدون حساب سازمانی فقط دمو در دسترس است</p>
+    </div>
+  </div>
+
+  <!-- Main App -->
+  <div id="v-home" class="view">
+    <header>
+      <div class="logo" id="appLogo" title="BlackBird"><img src="/static/logo.svg" alt="BlackBird"></div>
+      <div class="brand"><h1><b>BLACK</b>BIRD</h1><p>Trading OS · <span id="roleLabel">—</span></p></div>
+      <div class="spacer"></div>
+      <div class="status"><span class="dot"></span><span>پیپر</span></div>
+      <button class="kill hidden" id="killBtn" type="button" title="Kill-Switch">⛔</button>
+    </header>
+
+    <div class="card">
+      <div class="lbl">سرمایه جاری (USDT)</div>
+      <div class="equity"><span class="big latin" id="equity">—</span><span class="chg latin" id="chg">—</span></div>
+      <canvas id="chart"></canvas>
+      <div class="minis">
+        <div class="mini"><div class="k">سود امروز</div><div class="v latin" id="dayPnl">—</div></div>
+        <div class="mini"><div class="k">شارپ</div><div class="v latin" id="sharpe">—</div></div>
+        <div class="mini"><div class="k">ماکزیمم افت</div><div class="v neg latin" id="maxDD">—</div></div>
+      </div>
+    </div>
+
+    <div class="sec-head"><h3>تحلیل</h3></div>
+    <div class="card agent">
+      <div class="t" id="techName">—</div>
+      <div class="d" id="techDesc">—</div>
+      <div class="d mt6" id="techSource"></div>
+    </div>
+
+    <div class="sec-head"><h3>پوزیشن‌ها <span class="latin" id="posCount">0</span></h3></div>
+    <div id="posList"></div>
+
+    <div class="sec-head"><h3>ریسک</h3></div>
+    <div class="card">
+      <div class="gauge"><div class="row"><span>ریسک هر معامله</span><b class="latin" id="riskPct">—</b></div><div class="gbar"><i id="riskBar"></i></div></div>
+      <div class="gauge"><div class="row"><span>زیان امروز</span><b class="latin" id="dayLoss">—</b></div><div class="gbar"><i id="dayLossBar"></i></div></div>
+      <div class="gauge"><div class="row"><span>افت از سقف</span><b class="latin" id="ddPct">—</b></div><div class="gbar"><i id="ddBar"></i></div></div>
+    </div>
+  </div>
+
+  <div id="v-tech" class="view">
+    <div class="sec-head"><h3>تکنیک‌ها</h3></div>
+    <div class="card">
+      <p class="small" id="techGuidance">گزینه‌های امن بانک تکنیک؛ انتخاب تکنیک و پذیرش پیامد آن با کاربر است. هیچ گزینه‌ای نباید به سلامت سیستم آسیب بزند. مسیر اجرا فقط Paper است.</p>
+    </div>
+    <div id="techList"></div>
+  </div>
+
+  <div id="v-pos" class="view">
+    <div class="sec-head"><h3>همه پوزیشن‌ها</h3></div>
+    <div id="allPosList"></div>
+  </div>
+
+  <div id="v-report" class="view">
+    <div class="sec-head"><h3>گزارش</h3></div>
+    <div class="card"><div id="reportContent"></div></div>
+    <button class="btn w100" id="logoutBtn" type="button">خروج از حساب</button>
+  </div>
+
+  <div id="v-dev" class="view">
+    <div class="sec-head"><h3>توسعه‌دهنده</h3></div>
+    <div class="card">
+      <div class="lbl mb8">دسترسی شما</div>
+      <div id="devRole"></div>
+    </div>
+    <div class="card">
+      <div class="lbl mb8">کارنامهٔ مدل‌ها (۴۸ ساعت)</div>
+      <div id="devModels"></div>
+    </div>
+    <div class="card">
+      <div class="lbl mb8">عملیات</div>
+      <div id="devOps"></div>
+      <div class="rowbtns">
+        <button class="btn" id="upCheckBtn" type="button">بررسی آپدیت</button>
+        <button class="btn" id="logFlushBtn" type="button">فلش بک‌آپ لاگ</button>
+      </div>
+      <div class="rowbtns">
+        <button class="btn btn-primary" id="upApplyBtn" type="button">اعمال آپدیت</button>
+      </div>
+      <p class="small mt10" id="devOpsResult"></p>
+    </div>
+    <div class="card hidden" id="hiddenAdmin">
+      <div class="lbl mb8">پنل مخفی مدیر — وایت‌لیست</div>
+      <div id="wlBody"></div>
+      <div class="field field-gap"><label>ایمیل جدید</label><input id="wlEmail" type="email" placeholder="email@example.com"></div>
+      <div class="field"><label>نقش</label><select id="wlRole"><option value="admin">admin</option><option value="employer">employer</option><option value="user" selected>user</option></select></div>
+      <button class="btn btn-primary w100" id="wlAddBtn" type="button">افزودن / به‌روزرسانی</button>
+      <div class="lbl env-head">متغیرهای محیطی درجهٔ ۲</div>
+      <div id="envBody"></div>
+      <div class="field field-gap"><label>کلید</label><input id="envKey" type="text" placeholder="KEY"></div>
+      <div class="field"><label>مقدار</label><input id="envVal" type="text" placeholder="value"></div>
+      <button class="btn btn-primary w100" id="envSetBtn" type="button">تنظیم متغیر</button>
+    </div>
+  </div>
+
+  <nav id="mainNav" class="hidden">
+    <button data-v="home" class="on" type="button">خانه</button>
+    <button data-v="tech" type="button">تکنیک‌ها</button>
+    <button data-v="pos" type="button">پوزیشن‌ها</button>
+    <button data-v="report" type="button">گزارش</button>
+    <button data-v="dev" type="button" id="devNavBtn" class="hidden">توسعه‌دهنده</button>
+  </nav>
+  <div id="toast"></div>
+</div>
+
+<script src="/static/mobile.js?v=__ASSET_VERSION__" defer></script>
+</body>
+</html>

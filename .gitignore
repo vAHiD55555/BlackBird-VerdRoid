@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+reference/
+
+# Secrets / local env — examples stay committed
+.env
+.env.*
+!.env.example
+!.env.botkeep.example
+.cloudflared_token
+cloudflared
+cloudflared.exe
+
+# Runtime artifacts (not source)
+var/
+reports/*.json
+reports/*.jsonl
+artifacts/
+*.log

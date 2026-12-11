@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070c">
+<meta name="google-client-id" content="__GOOGLE_CLIENT_ID__">
+<meta name="robots" content="noindex">
+<title>بلک‌برد — دموی کهکشان</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v=__ASSET_VERSION__">
+</head>
+<body class="demo-body">
+<canvas id="galaxy" aria-hidden="true"></canvas>
+
+<div class="demo-shell">
+  <header class="demo-top">
+    <a class="demo-brand" href="/" aria-label="بلک‌برد">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 14c4.5-1 6-4.5 7-8 1.4 2.6 3.4 3.6 5.5 3.2C17.8 8.7 20 10.2 21 13c-2.2-.4-3.6.4-4.6 2.2C15 18 12.2 19.6 8.6 19.2 6.2 19 4.2 17 3 14Z"/>
+          <path d="M9.2 15.6c1.2-1.8 2.4-3 4.8-3.7"/>
+        </svg>
+      </span>
+      <span>
+        <span class="brand-name">بلک‌برد</span>
+        <span class="brand-sub">Interactive demo</span>
+      </span>
+    </a>
+    <span class="pill" id="demoVersion">نسخه ۳.۱ · Paper</span>
+  </header>
+
+  <main class="demo-center">
+    <p class="demo-eyebrow">BLACKBIRD · ORGANIZATIONAL ACCESS</p>
+    <h1 class="demo-title">کهکشان تصمیم‌ها.</h1>
+    <p class="demo-lede">
+      هر نقطه یک تصمیم است؛ هزاران تصمیم که حول یک مرکز می‌چرخند.
+      این یک دموی تعاملی و لوپ‌شده است — داده‌ای نمایش داده نمی‌شود.
+    </p>
+    <div class="demo-actions">
+      <span class="pill" id="accessPill">ورود امن سازمانی · Google / Cloudflare Access</span>
+      <div class="gsi-wrap" id="gsiWrap" aria-label="ورود با گوگل"></div>
+      <button class="gsi-fallback" id="gsiFallback" type="button" hidden>ورود گوگل پیکربندی نشده</button>
+    </div>
+    <p class="demo-note" id="demoNote" hidden></p>
+  </main>
+
+  <footer class="demo-foot">
+    <span>دسترسی فقط برای اعضای سازمان بلک‌برد</span>
+    <span class="spacer"></span>
+    <span>بدون داده واقعی · Paper</span>
+  </footer>
+</div>
+
+<script src="/static/galaxy.js?v=__ASSET_VERSION__" defer></script>
+</body>
+</html>
