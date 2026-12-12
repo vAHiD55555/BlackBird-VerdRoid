@@ -7,7 +7,7 @@
 ### سرور (`blackbird/server.py`)
 - [x] **بگ خواندن دوبارهٔ بدنه (`_body`)** —防止 Hang/خالی‌شدن در اندپوینت‌های ادمین (ورس‌تون از `rfile`).
 - [x] **ASSET_VERSION → 3.3.0** — بامپ کش برای CSS/JS جدید.
-- [x] **حذف ایمیل شخصی هاردکد** از `_access_email` (`vahid.ghazinour@gmail.com`) — بدون `CLOUDFLARE_ACCESS_ALLOWED_EMAILS` هیچ ایمیلی مجاز نیست (fail-closed).
+- [x] **حذف ایمیل شخصی هاردکد** از `_access_email` (ایمیل شخصی هاردکد) — بدون `CLOUDFLARE_ACCESS_ALLOWED_EMAILS` هیچ ایمیلی مجاز نیست (fail-closed).
 - [x] ** سیم‌کشی سازمان‌ها در `overview`**: `research_org` (پژوهش/بازسازی/نوآوری Paper)، `planning_org` (برنامه و بودجه، سقف ۱۰ دلار، specialized forgekeys)، `tax_audit_org` (حسابرسی/ماليت شبیه‌سازی، فقط‌خواندنی).
 - [x] **بانک تکنیک در `overview`** (قسمت `techniques`): فهرست T01–T14 از `Vision/BlackBird_Technique_Bank.md` + راهنمای مسئولیت کاربر + Paper-only.
 - [x] **پنل ادمین مخفی**: `/api/admin/logo-tap` (۶ ضربه روی لوگو)، `/api/admin/whitelist` (GET/POST وایت‌لیست نقش admin/employer/user)، `/api/admin/env` (متغیرهای محیطی درجهٔ ۲)، flush لاگ، بررسی/اعمال آپدیت.

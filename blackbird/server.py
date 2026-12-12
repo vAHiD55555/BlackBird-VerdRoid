@@ -58,7 +58,7 @@ COOKIE_NAME = "bb_session"
 MAX_BODY = 64 * 1024
 # نسخهٔ دارایی‌های استاتیک؛ با هر تغییر CSS/JS یکی بالا برود تا کش مرورگر
 # بلافاصله کنار برود (به‌همراه Cache-Control: no-cache برای بازاعتبارسنجی).
-ASSET_VERSION = "3.2.2"
+ASSET_VERSION = "3.3.0"
 # عکس بازار برای همهٔ صفحه‌ها مشترک است تا برچسب «آخرین به‌روزرسانی»
 # در داشبورد و راهنما یک عدد باشد، نه زمان هر درخواست.
 DATA_TTL_SEC = 10.0
@@ -581,8 +581,8 @@ class Handler(BaseHTTPRequestHandler):
         email = (self.headers.get("Cf-Access-Authenticated-User-Email") or "").strip().lower()
         if not email or "@" not in email:
             return ""
-        raw = os.environ.get("CLOUDFLARE_ACCESS_ALLOWED_EMAILS", "vahid.ghazinour@gmail.com")
-        allowed = {e.strip().lower() for e in raw.split(",") if e.strip()}
+        raw = os.environ.get("CLOUDFLARE_ACCESS_ALLOWED_EMAILS", "")
+        allowed = {e.strip().lower().split(":")[0] for e in raw.split(",") if e.strip()}
         return email if email in allowed else ""
 
     def _access_login(self, token: str) -> str:
@@ -1497,7 +1497,6 @@ def serve(host: str | None = None, port: int | None = None) -> None:
 # همهٔ اصلاح‌ها یک‌جا و قابل‌ممیزی باشند. هنگام import اجرا می‌شود، پیش از
 # فراخوانی serve() توسط رانر.
 
-ASSET_VERSION = "3.3.0"  # بامپ نسخهٔ دارایی‌ها برای کش CSS/JS جدید
 
 from .orgs import PlanningBudgetOrg, ResearchRebuildInnovationOrg, TaxAssetsAuditOrg
 
@@ -1530,19 +1529,6 @@ Handler._body = _cached_body
 
 # ۲) حذف ایمیل شخصیِ هاردکد از پیش‌فرض Cloudflare Access: بدون تنظیم env
 #    هیچ ایمیلی مجاز نیست (fail-closed). قالب env: email یا email:role.
-def _access_email_fixed(self) -> str:
-    email = (self.headers.get("Cf-Access-Authenticated-User-Email") or "").strip().lower()
-    if not email or "@" not in email:
-        return ""
-    raw = os.environ.get("CLOUDFLARE_ACCESS_ALLOWED_EMAILS", "")
-    allowed = {
-        e.strip().lower().split(":")[0]
-        for e in raw.split(",") if e.strip()
-    }
-    return email if email in allowed else ""
-
-
-Handler._access_email = _access_email_fixed
 
 # ۳) بارگذار سطح‌ماژول بانک تکنیک (مصرف مشترک اندپوینت و overview).
 def _load_techniques() -> list:
