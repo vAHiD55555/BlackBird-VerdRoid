@@ -23,6 +23,7 @@ from typing import Optional
 
 from .cloudflare import CloudflareInfo, CloudflareShield
 from .cloudflare_access import CloudflareAccessAuth, CloudflareAccessResult
+from .github_auth import GitHubAuth
 from .google_auth import GoogleAuth, GoogleAuthResult
 from .ids import IntrusionDetector
 
@@ -85,6 +86,135 @@ class AccessDecision:
     is_member: bool = True
 
 
+# ──────────────────────────────────────────────────────────────────────────────
+# Confirmation Queue (تایید دستی درخواست‌های ردشده)
+# ──────────────────────────────────────────────────────────────────────────────
+
+@dataclass
+class ConfirmationRequest:
+    """یک درخواست ردشده که در انتظار تأیید ادمین است."""
+    id: str
+    created_at: float
+    ip: str
+    path: str
+    method: str
+    reason: str
+    status_code: int
+    email: str = ""           # اگر قابل استخراج باشد (مثلاً از توکن گوگل)
+    user_agent: str = ""
+    cf_info: Optional[CloudflareInfo] = None
+    body_preview: str = ""    # پیش‌نمای بدنهٔ درخواست (محدود)
+    # وضعیت تأیید
+    status: str = "pending"   # pending | approved | rejected | auto_whitelisted
+    decided_at: float = 0.0
+    decided_by: str = ""      # ایمیل ادمینی که تصمیم گرفت
+    decision_note: str = ""
+
+
+class ConfirmationQueue:
+    """صف تأیید دستی برای درخواست‌های ردشده.
+    
+    ادمین می‌تواند درخواست‌های ردشده را ببیند، تأیید کند (به وایت‌لیست اضافه کند)
+    یا رد کند. این سیستم مانع از مسدود شدن کاربران مشروع در اثر تنظیمات سخت‌گیرانه می‌شود.
+    """
+
+    MAX_QUEUE = 500
+    MAX_BODY_PREVIEW = 200
+
+    def __init__(self) -> None:
+        self._queue: dict[str, ConfirmationRequest] = {}
+        self._lock = threading.RLock()
+
+    def _make_id(self) -> str:
+        return secrets.token_urlsafe(12)
+
+    def _trim(self) -> None:
+        if len(self._queue) <= self.MAX_QUEUE:
+            return
+        # قدیمی‌ترین‌ها را حذف کن
+        items = sorted(self._queue.values(), key=lambda x: x.created_at)
+        for item in items[:len(items) - self.MAX_QUEUE]:
+            self._queue.pop(item.id, None)
+
+    def add(self, ip: str, path: str, method: str, reason: str, status_code: int,
+            email: str = "", user_agent: str = "", cf_info: Optional[CloudflareInfo] = None,
+            body: str = "") -> ConfirmationRequest:
+        """اضافه کردن یک درخواست ردشده به صف تأیید."""
+        cid = self._make_id()
+        body_preview = (body or "")[:self.MAX_BODY_PREVIEW]
+        req = ConfirmationRequest(
+            id=cid,
+            created_at=time.time(),
+            ip=ip,
+            path=path,
+            method=method,
+            reason=reason,
+            status_code=status_code,
+            email=email,
+            user_agent=user_agent,
+            cf_info=cf_info,
+            body_preview=body_preview,
+        )
+        with self._lock:
+            self._queue[cid] = req
+            self._trim()
+        return req
+
+    def get(self, cid: str) -> Optional[ConfirmationRequest]:
+        with self._lock:
+            return self._queue.get(cid)
+
+    def list(self, status: str = "pending", limit: int = 100) -> list[ConfirmationRequest]:
+        """فهرست درخواست‌ها (فقط pending به‌صورت پیش‌فرض)."""
+        with self._lock:
+            items = [r for r in self._queue.values() if r.status == status]
+            items.sort(key=lambda x: x.created_at, reverse=True)
+            return items[:limit]
+
+    def all(self, limit: int = 200) -> list[ConfirmationRequest]:
+        with self._lock:
+            items = list(self._queue.values())
+            items.sort(key=lambda x: x.created_at, reverse=True)
+            return items[:limit]
+
+    def decide(self, cid: str, admin_email: str, approved: bool, note: str = "") -> tuple[bool, str]:
+        """تأیید یا رد یک درخواست توسط ادمین."""
+        with self._lock:
+            req = self._queue.get(cid)
+            if not req:
+                return False, "درخواست یافت نشد"
+            if req.status != "pending":
+                return False, f"درخواست قبلاً {req.status} شده است"
+            req.status = "approved" if approved else "rejected"
+            req.decided_at = time.time()
+            req.decided_by = admin_email
+            req.decision_note = note
+            return True, f"درخواست {'تأیید' if approved else 'رد'} شد"
+
+    def cleanup_old(self, max_age_sec: float = 7 * 86400) -> int:
+        """حذف درخواست‌های قدیمی (پیش‌فرض ۷ روز)."""
+        now = time.time()
+        removed = 0
+        with self._lock:
+            for cid, req in list(self._queue.items()):
+                if now - req.created_at > max_age_sec:
+                    self._queue.pop(cid, None)
+                    removed += 1
+        return removed
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            pending = sum(1 for r in self._queue.values() if r.status == "pending")
+            approved = sum(1 for r in self._queue.values() if r.status == "approved")
+            rejected = sum(1 for r in self._queue.values() if r.status == "rejected")
+            return {
+                "total": len(self._queue),
+                "pending": pending,
+                "approved": approved,
+                "rejected": rejected,
+            }
+
+
 class AuthThrottle:
     """محدودیت نرخ ورود — ضدحملهٔ brute-force روی توکن/حساب."""
 
@@ -132,7 +262,10 @@ class AccessControl:
         "/readyz",
         "/api/public/status",
         "/api/auth/google",
-        "/api/session",
+        "/api/auth/login",
+        "/api/auth/token",
+        "/api/auth/github",
+        "/api/auth/github/callback",
         "/favicon.ico",
     })
     PUBLIC_PREFIXES: tuple[str, ...] = ("/static/",)
@@ -152,10 +285,12 @@ class AccessControl:
         "/api/weekly/run",
         "/api/admin/whitelist",
         "/api/admin/env",
+        "/api/admin/confirmations",   # ← جدید: صف تأیید
     })
 
     def __init__(self) -> None:
         self.google = GoogleAuth()
+        self.github = GitHubAuth()
         self.cloudflare = CloudflareShield()
         self.cf_access = CloudflareAccessAuth()
         self.ids = IntrusionDetector(window=60.0, max_requests=240)
@@ -174,9 +309,13 @@ class AccessControl:
         if owner:
             self.email_roles.setdefault(owner, Role.ADMIN)
         self.stats = {"requests": 0, "blocked": 0, "authed": 0, "cf_verified": 0,
-                      "nonmember": 0, "denied_role": 0, "cf_access_nonmember": 0}
+                      "nonmember": 0, "denied_role": 0, "cf_access_nonmember": 0,
+                      "github_nonmember": 0, "simple_failed": 0, "token_failed": 0,
+                      "confirmations_pending": 0}
         # لوگو تپ برای پنل ادمین مخفی
         self._logo_taps: dict[str, list[float]] = {}
+        # صف تأیید دستی
+        self.confirmations = ConfirmationQueue()
 
     # ---------- عضویت ----------
     @staticmethod
@@ -268,6 +407,73 @@ class AccessControl:
         for token in [t for t, s in self.sessions.items() if s.is_expired()]:
             self.sessions.pop(token, None)
 
+    # ---------- ورود ساده (یوزر/پسورد + توکن ادمین) ----------
+    def _simple_auth_enabled(self) -> bool:
+        try:
+            from ..simple_auth import users_configured
+            return users_configured()
+        except Exception:
+            return False
+
+    def _admin_token_enabled(self) -> bool:
+        try:
+            from ..simple_auth import admin_token_configured
+            return admin_token_configured()
+        except Exception:
+            return False
+
+    def _members_configured(self) -> int:
+        total = len(self.email_roles) + len(self.allowed_domains)
+        try:
+            total += self.github.authorized_logins_count()
+        except Exception:
+            pass
+        try:
+            from ..simple_auth import simple_users_count
+            total += simple_users_count()
+        except Exception:
+            pass
+        return total
+
+    def authenticate_simple(self, username: str, password: str, ip: str = "") -> tuple[Optional[str], str]:
+        """(نقش، "") در موفقیت؛ (None، دلیل) در شکست — با throttle."""
+        if self.throttle.blocked(ip):
+            return None, "تلاش‌های ناموفق زیاد؛ چند دقیقه بعد تلاش کنید"
+        from ..simple_auth import verify_password
+
+        role = verify_password(str(username or ""), str(password or ""))
+        if role is None:
+            self.throttle.fail(ip)
+            self.stats["simple_failed"] += 1
+            return None, "نام کاربری یا رمز عبور نادرست است"
+        self.throttle.reset(ip)
+        return role, ""
+
+    def authenticate_admin_token(self, token: str, ip: str = "") -> tuple[Optional[str], str]:
+        """(admin، "") اگر ADMIN_TOKEN درست باشد؛ وگرنه (None، دلیل)."""
+        if self.throttle.blocked(ip):
+            return None, "تلاش‌های ناموفق زیاد؛ چند دقیقه بعد تلاش کنید"
+        from ..simple_auth import verify_admin_token
+
+        if not verify_admin_token(str(token or "")):
+            self.throttle.fail(ip)
+            self.stats["token_failed"] += 1
+            return None, "توکن مدیر نادرست است"
+        self.throttle.reset(ip)
+        return Role.ADMIN, ""
+
+    def authenticate_github_login(self, login: str, ip: str = "") -> tuple[Optional[str], str]:
+        """نقش کاربر GitHub تأییدشده؛ کد خطا: blocked | not_member | "" """
+        if self.throttle.blocked(ip):
+            return None, "blocked"
+        role = self.github.role_for_login(login)
+        if role is None:
+            self.stats["github_nonmember"] += 1
+            self.throttle.reset(ip)
+            return None, "not_member"
+        self.throttle.reset(ip)
+        return role, ""
+
     # ---------- ورود گوگل ----------
     def authenticate_google(self, id_token: str, ip: str = "", user_agent: str = "") -> tuple[GoogleAuthResult, Optional[str]]:
         """تأیید توکن؛ بازگرداندن (نتیجه، نقش). نقش None = غیرعضو."""
@@ -310,6 +516,35 @@ class AccessControl:
     def _is_admin_only(self, base: str) -> bool:
         return base in self.ADMIN_EXACT or any(base.startswith(p) for p in self.ADMIN_PREFIXES)
 
+    def _extract_email_from_token(self, token: str) -> str:
+        """تلاش برای استخراج ایمیل از توکن (برای لاگ.confirmation)."""
+        if not token:
+            return ""
+        # توکن جلسه: می‌توانیم از sessions بگیریم
+        sess = self.get_session(token)
+        if sess:
+            return sess.email
+        return ""
+
+    def _log_confirmation(self, remote_addr: str, headers, path: str, method: str,
+                          body: str, reason: str, status_code: int,
+                          cf_info: Optional[CloudflareInfo], token: str) -> None:
+        """ثبت درخواست ردشده در صف تأیید."""
+        email = self._extract_email_from_token(token)
+        ua = headers.get("User-Agent", "") if headers else ""
+        self.confirmations.add(
+            ip=remote_addr,
+            path=path,
+            method=method,
+            reason=reason,
+            status_code=status_code,
+            email=email,
+            user_agent=ua,
+            cf_info=cf_info,
+            body=body,
+        )
+        self.stats["confirmations_pending"] = self.confirmations.snapshot()["pending"]
+
     def decide(self, remote_addr: str, headers, path: str, body: str = "",
                token: str = "") -> AccessDecision:
         self.stats["requests"] += 1
@@ -319,13 +554,16 @@ class AccessControl:
             self.stats["cf_verified"] += 1
         real_ip = cf_info.real_ip or remote_addr
 
-        # IDS: فقط مسیر و User-Agent — بدنهٔ JSON دادهٔ کاربر است و نباید
+        # IDS: فقط مسیر و User-Agent — بدنه JSON دادهٔ کاربر است و نباید
         # باعث قرنطینهٔ مدیر شود (باگ self-DoS در نسخهٔ قبل).
         ev = self.ids.inspect(real_ip, path, headers.get("User-Agent", ""))
         if ev is not None and ev.severity in ("high", "medium"):
             self.stats["blocked"] += 1
-            return AccessDecision(allowed=False, reason="درخواست مسدود شد (IDS)",
-                                  cf_info=cf_info, status_code=403)
+            decision = AccessDecision(allowed=False, reason="درخواست مسدود شد (IDS)",
+                                      cf_info=cf_info, status_code=403)
+            self._log_confirmation(real_ip, headers, path, "GET", body, decision.reason,
+                                   decision.status_code, cf_info, token)
+            return decision
 
         base = path.split("?")[0]
         if self._is_public(base):
@@ -339,13 +577,19 @@ class AccessControl:
         session = self.get_session(token)
         if session is None:
             self.stats["blocked"] += 1
-            return AccessDecision(allowed=False, reason="احراز هویت سازمانی لازم است",
-                                  cf_info=cf_info, status_code=401)
+            decision = AccessDecision(allowed=False, reason="احراز هویت سازمانی لازم است",
+                                      cf_info=cf_info, status_code=401)
+            self._log_confirmation(real_ip, headers, path, "GET", body, decision.reason,
+                                   decision.status_code, cf_info, token)
+            return decision
 
         if self._is_admin_only(base) and not session.has_role(Role.ADMIN):
             self.stats["denied_role"] += 1
-            return AccessDecision(allowed=False, reason="این عملیات فقط برای مدیر سیستم است",
-                                  user=session, cf_info=cf_info, status_code=403)
+            decision = AccessDecision(allowed=False, reason="این عملیات فقط برای مدیر سیستم است",
+                                      user=session, cf_info=cf_info, status_code=403)
+            self._log_confirmation(real_ip, headers, path, "GET", body, decision.reason,
+                                   decision.status_code, cf_info, token)
+            return decision
 
         self.stats["authed"] += 1
         return AccessDecision(allowed=True, user=session, cf_info=cf_info)
@@ -414,6 +658,58 @@ class AccessControl:
         with self._lock:
             return [{"email": e, "role": r, "label": Role.label_fa(r)} for e, r in self.email_roles.items()]
 
+    # ---------- مدیریت صف تأیید (فقط ادمین) ----------
+    def list_confirmations(self, status: str = "pending", limit: int = 100) -> list[dict]:
+        """فهرست درخواست‌های در انتظار تأیید."""
+        items = self.confirmations.list(status=status, limit=limit)
+        return [self._confirmation_to_dict(r) for r in items]
+
+    def get_confirmation(self, cid: str) -> Optional[dict]:
+        req = self.confirmations.get(cid)
+        return self._confirmation_to_dict(req) if req else None
+
+    def approve_confirmation(self, cid: str, admin_email: str, note: str = "") -> tuple[bool, str]:
+        """تأیید درخواست و افزودن به وایت‌لیست (اگر ایمیل داشته باشد)."""
+        ok, msg = self.confirmations.decide(cid, admin_email, True, note)
+        if ok:
+            req = self.confirmations.get(cid)
+            if req and req.email and req.status == "approved":
+                # خودکار به وایت‌لیست اضافه کن (نقش پیش‌فرض user)
+                added, add_msg = self.add_whitelist_entry(req.email, Role.USER, admin_email)
+                if added:
+                    req.status = "auto_whitelisted"
+                    msg += f" | {add_msg}"
+        self.stats["confirmations_pending"] = self.confirmations.snapshot()["pending"]
+        return ok, msg
+
+    def reject_confirmation(self, cid: str, admin_email: str, note: str = "") -> tuple[bool, str]:
+        """رد درخواست تأیید."""
+        ok, msg = self.confirmations.decide(cid, admin_email, False, note)
+        self.stats["confirmations_pending"] = self.confirmations.snapshot()["pending"]
+        return ok, msg
+
+    def _confirmation_to_dict(self, req: ConfirmationRequest) -> dict:
+        cf = req.cf_info
+        return {
+            "id": req.id,
+            "created_at": req.created_at,
+            "created_at_fa": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(req.created_at)),
+            "ip": req.ip,
+            "path": req.path,
+            "method": req.method,
+            "reason": req.reason,
+            "status_code": req.status_code,
+            "email": req.email,
+            "user_agent": req.user_agent,
+            "cf_verified": cf.verified if cf else False,
+            "cf_country": cf.country if cf else "",
+            "body_preview": req.body_preview,
+            "status": req.status,
+            "decided_at": req.decided_at,
+            "decided_by": req.decided_by,
+            "decision_note": req.decision_note,
+        }
+
     # ---------- متغیرهای محیطی درجه ۲ (فقط ادمین از پنل مخفی) ----------
     TIER2_KEYS = frozenset({
         "GOOGLE_CLIENT_ID",
@@ -426,6 +722,12 @@ class AccessControl:
         "CLOUDFLARE_TUNNEL_TOKEN",
         "CLOUDFLARE_TURNSTILE_SECRET",
         "ADMIN_TOKEN",
+        "BLACKBIRD_USERS",
+        "GITHUB_CLIENT_ID",
+        "GITHUB_CLIENT_SECRET",
+        "GITHUB_AUTHORIZED_LOGINS",
+        "GITHUB_OWNER_LOGIN",
+        "GITHUB_ALLOWED_ORGS",
         "BLACKBIRD_MODE",
         "BLACKBIRD_FEED",
         "BLACKBIRD_BROKER",
@@ -488,19 +790,27 @@ class AccessControl:
             "google_enabled": self.google.enabled,
             "cloudflare_enabled": self.cloudflare.enabled,
             "cloudflare_access_enabled": self.cf_access.enabled,
-            "members_configured": len(self.email_roles) + len(self.allowed_domains),
+            "github_enabled": self.github.enabled,
+            "simple_auth_enabled": self._simple_auth_enabled(),
+            "admin_token_enabled": self._admin_token_enabled(),
+            "members_configured": self._members_configured(),
             "stats": dict(self.stats),
             "active_sessions": active,
             "quarantined_ips": self.ids.snapshot().get("quarantined_ips", []),
             "google": self.google.snapshot(),
+            "github": self.github.snapshot(),
             "cloudflare_access": self.cf_access.snapshot(),
+            "confirmations": self.confirmations.snapshot(),
         }
 
     def auth_snapshot(self) -> dict:
         return {
             "google_enabled": self.google.enabled,
+            "github_enabled": self.github.enabled,
+            "simple_auth_enabled": self._simple_auth_enabled(),
+            "admin_token_enabled": self._admin_token_enabled(),
             "cloudflare_access_enabled": self.cf_access.enabled,
-            "members_configured": len(self.email_roles) + len(self.allowed_domains),
+            "members_configured": self._members_configured(),
             "throttled": False,
         }
 

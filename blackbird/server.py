@@ -1147,7 +1147,31 @@ class Handler(BaseHTTPRequestHandler):
             if not self._require_admin(session):
                 self._json({"ok": False, "error": "فقط برای مدیر سیستم"}, 403)
                 return
-            self._json(ACCESS.record_logo_tap(token))
+        if path == "/api/admin/confirmations":
+            if not self._require_admin(session):
+                self._json({"ok": False, "error": "فقط برای مدیر سیستم"}, 403)
+                return
+            parsed_q = urlparse(self.path)
+            q = parse_qs(parsed_q.query)
+            status = q.get("status", ["pending"])[0]
+            try:
+                limit = int(q.get("limit", ["100"])[0])
+            except (ValueError, TypeError):
+                limit = 100
+            self._json({"ok": True, "confirmations": ACCESS.list_confirmations(status, limit),
+                        "summary": ACCESS.confirmations.snapshot()})
+            return
+        if path.startswith("/api/admin/confirmations/") and path.count("/") == 4:
+            # GET /api/admin/confirmations/<id>
+            if not self._require_admin(session):
+                self._json({"ok": False, "error": "فقط برای مدیر سیستم"}, 403)
+                return
+            cid = path.split("/")[-1]
+            conf = ACCESS.get_confirmation(cid)
+            if not conf:
+                self._json({"ok": False, "error": "درخواست تأیید یافت نشد"}, 404)
+                return
+            self._json({"ok": True, "confirmation": conf})
             return
         if path == "/api/logs/backup":
             if not self._require_admin(session):
@@ -1528,7 +1552,25 @@ class Handler(BaseHTTPRequestHandler):
             if not self._require_admin(session):
                 self._json({"ok": False, "error": "فقط برای مدیر سیستم"}, 403)
                 return
-            self._json(ACCESS.record_logo_tap(token))
+        if path == "/api/admin/confirmations/approve":
+            if not self._require_admin(session):
+                self._json({"ok": False, "error": "فقط برای مدیر سیستم"}, 403)
+                return
+            body = self._body()
+            cid = str(body.get("id") or "")
+            note = str(body.get("note") or "")
+            ok, msg = ACCESS.approve_confirmation(cid, session.email, note)
+            self._json({"ok": ok, "message": msg})
+            return
+        if path == "/api/admin/confirmations/reject":
+            if not self._require_admin(session):
+                self._json({"ok": False, "error": "فقط برای مدیر سیستم"}, 403)
+                return
+            body = self._body()
+            cid = str(body.get("id") or "")
+            note = str(body.get("note") or "")
+            ok, msg = ACCESS.reject_confirmation(cid, session.email, note)
+            self._json({"ok": ok, "message": msg})
             return
         if path == "/api/logs/backup/flush":
             if not self._require_admin(session):
