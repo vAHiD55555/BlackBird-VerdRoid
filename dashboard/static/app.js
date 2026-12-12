@@ -312,7 +312,7 @@
       ["قیمت", fa(market.price) + " USDT"],
       ["VWAP", fa(market.vwap) + " USDT"],
       ["روند", market.trend === "up" ? "صعودی" : market.trend === "down" ? "نزولی" : "رِنج"],
-      ["منبع", market.source === "synthetic-paper" ? "شبیه‌سازی (Paper)" : String(market.source || "—")]
+      ["منبع", market.source === "synthetic-paper" ? "شبیه‌سازی (Paper)" : (market.source === "live-public" ? "زندهٔ عمومی (Paper)" : String(market.source || "—"))]
     ]);
     setText("marketSub", "داده‌ی شبیه‌سازی‌شده — ادعای بازار زنده نیست");
     var stale = $("marketStale");

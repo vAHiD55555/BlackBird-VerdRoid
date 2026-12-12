@@ -40,6 +40,7 @@ from .live.bank import StrategyBank
 from .live.config import LiveConfig
 from .live.strategy import Strategy
 from .market import MarketHub, SyntheticProvider
+from .vercel_feed import VercelFeedProvider, is_vercel_environment
 from .live.engine_state import read_engine_state as _read_engine_state
 from .models import Account
 
@@ -58,7 +59,7 @@ COOKIE_NAME = "bb_session"
 MAX_BODY = 64 * 1024
 # نسخهٔ دارایی‌های استاتیک؛ با هر تغییر CSS/JS یکی بالا برود تا کش مرورگر
 # بلافاصله کنار برود (به‌همراه Cache-Control: no-cache برای بازاعتبارسنجی).
-ASSET_VERSION = "3.3.0"
+ASSET_VERSION = "3.3.1"
 # عکس بازار برای همهٔ صفحه‌ها مشترک است تا برچسب «آخرین به‌روزرسانی»
 # در داشبورد و راهنما یک عدد باشد، نه زمان هر درخواست.
 DATA_TTL_SEC = 10.0
@@ -86,9 +87,27 @@ LOCK = threading.RLock()
 
 # ── وضعیت سرور (در حافظه) ──
 CFG = LiveConfig.from_env()
+
+
+def _initial_market_provider():
+    """انتخاب منبع داده در بارگذاری ماژول.
+
+    روی Vercel (بدون موتور دائمی) فید عمومی زندهٔ بدون کلید استفاده می‌شود؛
+    در غیر این صورت رفتار قبلی حفظ می‌شود (Synthetic برای دموی محلی روی داشبورد،
+    و مسیر موتور برای دادهٔ واقعی). ``synthetic`` صریح همیشه سنتتیک می‌ماند.
+    """
+    feed_mode = str(getattr(CFG, "feed", "auto") or "auto").strip().lower()
+    if feed_mode != "synthetic" and is_vercel_environment():
+        return VercelFeedProvider(
+            mode=feed_mode,
+            interval=str(getattr(CFG, "interval", "5") or "5"),
+        )
+    return SyntheticProvider(seed=11)
+
+
 STATE = {
     "bird": BlackBird(Account(CFG.balance, CFG.balance, CFG.balance)),
-    "hub": MarketHub(SyntheticProvider(seed=11)),
+    "hub": MarketHub(_initial_market_provider()),
     "last": None,
     "data": None,
     "data_at": 0.0,
@@ -106,7 +125,7 @@ def market_snapshot():
     slot = int(time.time() // DATA_TTL_SEC)
     with LOCK:
         if STATE.get("data") is None or STATE.get("data_slot") != slot:
-            data = STATE["hub"].snapshot()
+            data = STATE["hub"].snapshot(getattr(CFG, "symbol", "BTCUSDT") or "BTCUSDT")
             STATE["data"] = data
             STATE["data_at"] = float(data.timestamp or time.time())
             STATE["data_slot"] = slot
@@ -181,9 +200,48 @@ def build_snapshot(bird: BlackBird | None = None, cycle=None, data=None) -> dict
 
 def _analysis(engine=None) -> dict:
     """تحلیل صادقانه: هیچ عدد بازاری جعل نمی‌شود."""
+    _provider = getattr(STATE.get("hub"), "provider", None)
+    live_provider = isinstance(_provider, VercelFeedProvider)
+    detail = ("هیچ عدد بازاری جعل نشده است. این داشبورد با SyntheticProvider "
+              "کار می‌کند؛ مسیر اجرای زنده (Bybit/Binance) در run_live است.")
+    supplementary = [
+        "داده: SyntheticProvider (Paper)",
+        "برای داده واقعی، مسیر run_live با فید bybit/binance",
+        "در حالت live، کلید API الزامی است",
+    ]
     if engine and engine.get("available"):
         data_source = "engine:" + str(engine.get("feed") or "unknown")
         summary = "دادهٔ بازار از موتور مهندسی (فید: %s) است." % (engine.get("feed") or "نامشخص")
+        if engine.get("_live_public"):
+            summary = "دادهٔ بازار زندهٔ عمومی بدون کلید است (فید: %s)؛ حساب فقط Paper است." % (engine.get("feed") or "نامشخص")
+            detail = ("قیمت از منبع عمومی واقعی خوانده شده (بدون کلید API)؛ "
+                      "هیچ عددی جعل نشده و اجرای معامله فقط Paper است.")
+            supplementary = [
+                "داده: فید عمومی زنده (بدون کلید API)",
+                "حساب و چرخه‌ها فقط Paper هستند؛ معاملهٔ زنده انجام نمی‌شود",
+            ]
+    elif engine and engine.get("_live_attempted"):
+        data_source = "no-data"
+        summary = "فید عمومی زنده در دسترس نیست؛ هیچ عدد بازاری جعل نشده است."
+        detail = "همهٔ منابع عمومی فید شکست خوردند یا نماد پشتیبانی نمی‌شود؛ داشبورد به‌جای دادهٔ ساختگی، no-data نشان می‌دهد."
+        supplementary = ["داده: در دسترس نیست (no-data)"]
+    elif live_provider and not (engine and engine.get("status_file_exists")):
+        try:
+            market_snapshot()
+            _src = getattr(_provider, "last_source", None) or "public"
+            data_source = "engine:" + str(_src)
+            summary = "دادهٔ بازار زندهٔ عمومی بدون کلید است (فید: %s)؛ حساب فقط Paper است." % _src
+            detail = ("قیمت از منبع عمومی واقعی خوانده شده (بدون کلید API)؛ "
+                      "هیچ عددی جعل نشده و اجرای معامله فقط Paper است.")
+            supplementary = [
+                "داده: فید عمومی زنده (بدون کلید API)",
+                "حساب و چرخه‌ها فقط Paper هستند؛ معاملهٔ زنده انجام نمی‌شود",
+            ]
+        except Exception:
+            data_source = "no-data"
+            summary = "فید عمومی زنده در دسترس نیست؛ هیچ عدد بازاری جعل نشده است."
+            detail = "همهٔ منابع عمومی فید شکست خوردند؛ داشبورد به‌جای دادهٔ ساختگی، no-data نشان می‌دهد."
+            supplementary = ["داده: در دسترس نیست (no-data)"]
     elif engine and engine.get("status_file_exists"):
         data_source = "no-data"
         summary = "فایل وضعیت موتور موجود اما نامعتبر یا خالی است."
@@ -198,15 +256,10 @@ def _analysis(engine=None) -> dict:
             "id": "analysis_provenance",
             "source": "سیستم تحلیل",
             "summary": summary,
-            "detail": ("هیچ عدد بازاری جعل نشده است. این داشبورد با SyntheticProvider "
-                       "کار می‌کند؛ مسیر اجرای زنده (Bybit/Binance) در run_live است."),
+            "detail": detail,
             "correctness": 0.0,
             "confidence": "ندارد",
-            "supplementary": [
-                "داده: SyntheticProvider (Paper)",
-                "برای داده واقعی، مسیر run_live با فید bybit/binance",
-                "در حالت live، کلید API الزامی است",
-            ],
+            "supplementary": supplementary,
         }],
     }
 
@@ -255,13 +308,35 @@ def build_overview(user=None) -> dict:
     engine = read_engine_state(cfg=CFG)
     engine_file_exists = bool(engine.get("status_file_exists"))
     botkeep_mode = os.environ.get("BOTKEEP_MODE") == "1"
-    synthetic_fallback = (not engine_file_exists) and (not botkeep_mode)
+    _hub = STATE.get("hub")
+    _provider = getattr(_hub, "provider", None)
+    live_public = isinstance(_provider, VercelFeedProvider)
+    # روی Vercel موتور دائمی/فایل وضعیت وجود ندارد؛ فید عمومی زنده جای آن می‌نشیند.
+    # اگر فایل موتور واقعاً موجود باشد (اجرای محلی)، مسیر موتور اولویت دارد.
+    use_live_public = live_public and not engine_file_exists
+    synthetic_fallback = (not engine_file_exists) and (not botkeep_mode) and not live_public
+    engine_for_analysis = dict(engine)
+    live_data = None
+    live_error = None
+    if use_live_public:
+        try:
+            live_data = market_snapshot()
+        except Exception as exc:  # همهٔ منابع عمومی شکست خوردند؛ عدد جعل نمی‌شود
+            live_error = f"{type(exc).__name__}: {exc}"
+            errors.append({"section": "live_feed", "error": type(exc).__name__})
+            engine_for_analysis["_live_attempted"] = True
+        else:
+            engine_for_analysis.update({
+                "available": True,
+                "_live_public": True,
+                "feed": getattr(_provider, "last_source", None) or "public",
+            })
 
     with LOCK:
         bird: BlackBird = STATE["bird"]
-        data = market_snapshot() if synthetic_fallback else None
-        cycle = STATE["last"] if synthetic_fallback else None
-        snap = build_snapshot(bird, cycle, data) if synthetic_fallback else None
+        data = market_snapshot() if synthetic_fallback else live_data
+        cycle = STATE["last"] if (synthetic_fallback or use_live_public) else None
+        snap = build_snapshot(bird, cycle, data) if (synthetic_fallback or (use_live_public and live_data is not None)) else None
 
         if synthetic_fallback:
             account = {
@@ -290,6 +365,38 @@ def build_overview(user=None) -> dict:
                 "counts": snap.get("counts", {}) if snap else {},
                 "recent": recent,
                 "source": "synthetic-paper",
+            }
+            biases = bird.biases()
+            angry = snap.get("angrybird", {}) if snap else {}
+            strategies = BANK.snapshot()
+        elif use_live_public and live_data is not None:
+            _feed_name = getattr(_provider, "last_source", None) or engine_for_analysis.get("feed") or "public"
+            account = {
+                "equity": bird.account.equity,
+                "peak": bird.account.peak_equity,
+                "start_of_day": bird.account.start_of_day_equity,
+                "halted": bird.account.halted,
+                "day_key": bird.account.day_key,
+                "source": "live-public-paper",
+            }
+            risk = _risk_view(bird)
+            market = {
+                "symbol": live_data.symbol,
+                "price": live_data.price,
+                "vwap": live_data.vwap,
+                "trend": live_data.trend,
+                "timestamp": live_data.timestamp,
+                "stale": (time.time() - live_data.timestamp) * 1000 > bird.risk_limits.stale_price_ms,
+                "source": "live-public",
+                "feed": _feed_name,
+            }
+            recent = bird.recent_entries(40)
+            journal = {
+                "entries": len(bird.journal.entries),
+                "ok": bird.journal.verify(),
+                "counts": snap.get("counts", {}) if snap else {},
+                "recent": recent,
+                "source": "live-public",
             }
             biases = bird.biases()
             angry = snap.get("angrybird", {}) if snap else {}
@@ -384,6 +491,7 @@ def build_overview(user=None) -> dict:
             market = {
                 "symbol": CFG.symbol, "price": None, "vwap": None, "trend": None,
                 "timestamp": None, "stale": True, "source": "no-data", "feed": None,
+                "feed_error": live_error,
             }
             journal = {"entries": 0, "ok": None, "counts": {}, "recent": [], "source": "no-data"}
             biases = []
@@ -392,7 +500,7 @@ def build_overview(user=None) -> dict:
             cycle = None
 
     is_admin = bool(user and user.has_role(Role.ADMIN))
-    now = float(STATE.get("data_at") or time.time()) if synthetic_fallback else time.time()
+    now = float(STATE.get("data_at") or time.time()) if (synthetic_fallback or live_data is not None) else time.time()
 
     sections = {
         "security": _safe(lambda: {
@@ -423,14 +531,14 @@ def build_overview(user=None) -> dict:
         }, errors, "cores"),
         "config_guard": _safe(lambda: CONFIG_GUARD.snapshot(), errors, "config_guard"),
         "telegram": _safe(lambda: TELEGRAM_BOT.snapshot(), errors, "telegram"),
-        "analysis": _safe(lambda: _analysis(engine), errors, "analysis"),
+        "analysis": _safe(lambda: _analysis(engine_for_analysis), errors, "analysis"),
         "access": _safe(lambda: ACCESS.snapshot(), errors, "access") if is_admin else None,
     }
 
     market_source = market.get("source", "no-data")
     provenance_market = market_source
-    if market_source == "engine" and market.get("feed"):
-        provenance_market = "engine:" + str(market.get("feed"))
+    if market_source in ("engine", "live-public") and market.get("feed"):
+        provenance_market = market_source + ":" + str(market.get("feed"))
 
     return {
         "generated_at": now,
@@ -440,9 +548,11 @@ def build_overview(user=None) -> dict:
             "engine": "deterministic-rules",
             "note": (
                 "دادهٔ بازار از موتور مهندسی است." if market_source == "engine"
-                else ("دادهٔ بازار شبیه‌سازی‌شده است؛ این داشبورد ادعای معاملهٔ زنده ندارد."
-                      if market_source == "synthetic-paper"
-                      else "دادهٔ موتور هنوز موجود نیست.")
+                else ("دادهٔ بازار زندهٔ عمومی بدون کلید است؛ حساب فقط Paper است و معاملهٔ زنده انجام نمی‌شود."
+                      if market_source == "live-public"
+                      else ("دادهٔ بازار شبیه‌سازی‌شده است؛ این داشبورد ادعای معاملهٔ زنده ندارد."
+                            if market_source == "synthetic-paper"
+                            else "دادهٔ موتور هنوز موجود نیست."))
             ),
         },
         "user": ({
@@ -750,6 +860,19 @@ class Handler(BaseHTTPRequestHandler):
                 "feed_last_error": None, "feed_stale": None,
                 "feed_configured": CFG.feed,
             }
+            _live_provider = getattr(STATE["hub"], "provider", None)
+            if isinstance(_live_provider, VercelFeedProvider):
+                _st = _live_provider.status_snapshot(getattr(CFG, "symbol", "BTCUSDT"))
+                body.update({
+                    "feed_provider": "vercel-live-public",
+                    "feed": _st.get("source"),
+                    "feed_live": _st.get("live"),
+                    "feed_last_tick_at": _st.get("last_tick_at"),
+                    "feed_last_error": _st.get("last_error"),
+                    "feed_stale": _st.get("stale"),
+                    "feed_source": _st.get("source"),
+                    "feed_sources": _st.get("sources"),
+                })
             # وضعیت فید از حالتِ نوشته‌شدهٔ موتور خوانده می‌شود؛ هیچ عددی جعل نمی‌شود.
             try:
                 es = read_engine_state(cfg=CFG)
@@ -852,6 +975,21 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/config/public":
             _es = read_engine_state(cfg=CFG)
+            _live_provider = getattr(STATE["hub"], "provider", None)
+            _is_live_public = isinstance(_live_provider, VercelFeedProvider)
+            _live_source = getattr(_live_provider, "last_source", None) if _is_live_public else None
+            if _es.get("available"):
+                _marker = "engine:" + str(_es.get("feed"))
+            elif _is_live_public:
+                try:
+                    market_snapshot()
+                    _live_source = getattr(_live_provider, "last_source", None) or _live_source
+                    _marker = "live-public:" + str(_live_source or "public")
+                except Exception:
+                    _marker = "no-data"
+            else:
+                _marker = ("synthetic-paper" if os.environ.get("BOTKEEP_MODE") != "1"
+                           else "no-data")
             self._json({
                 "mode": _es.get("mode", CFG.mode) if _es.get("available") else CFG.mode,
                 "symbol": _es.get("symbol", CFG.symbol) if _es.get("available") else CFG.symbol,
@@ -859,10 +997,10 @@ class Handler(BaseHTTPRequestHandler):
                 "broker": CFG.broker,
                 "port": int(os.environ.get("PORT", "20089")),
                 "host": os.environ.get("HOST", "0.0.0.0"),
-                "marker": ("engine:" + str(_es.get("feed"))) if _es.get("available")
-                          else ("synthetic-paper" if os.environ.get("BOTKEEP_MODE") != "1"
-                                else "no-data"),
+                "marker": _marker,
                 "engine_available": bool(_es.get("available")),
+                "live_public_feed": bool(_is_live_public),
+                "live_public_source": _live_source,
             })
             return
         if path == "/api/vars/list":

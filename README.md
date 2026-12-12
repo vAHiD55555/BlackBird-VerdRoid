@@ -113,3 +113,16 @@ dashboard/            index.html (داشبورد)، guide.html، demo.html
 dashboard/static/     app.css، app.js، guide.js، galaxy.js، فونت
 tests/                تست‌های واحد و امنیتی
 ```
+
+## استقرار روی Vercel
+
+- متغیرها را در Vercel → Settings → Environment Variables بگذارید (نه در مخزن):
+  `BLACKBIRD_FEED=auto`، `GOOGLE_CLIENT_ID`، `GOOGLE_AUTHORIZED_EMAILS` (مثلاً `you@example.com:admin`)
+  و در صورت نیاز `CLOUDFLARE_ACCESS_ALLOWED_EMAILS`.
+- روی Vercel موتور دائمی نیست؛ فید عمومی زندهٔ بدون کلید (Bybit → OKX → Bitget → MEXC؛
+  فارکس: Frankfurter) در هر درخواست خوانده می‌شود و منشأ داده در داشبورد
+  (`live-public:<source>`) نمایش داده می‌شود.
+- اگر همهٔ منابع شکست بخورند داشبورد صادقانه `no-data` نشان می‌دهد؛ عدد ساختگی ساخته نمی‌شود.
+  اجرا فقط Paper است و کلید صرافی لازم نیست.
+- وضعیت نشست/حساب درون‌حافظهٔ تابع است؛ Vercel برای مشاهدهٔ زنده و دمو مناسب است و اجرای
+  موتور دائمی روی سرور (VPS) انجام می‌شود.
