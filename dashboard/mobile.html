@@ -193,3 +193,53 @@ mark.style.display='none';dock.style.visibility='visible';dock.classList.add('ar
 }
 window.__bbBoot.then(function(u){if(u){enter(u.role,u.label);if(typeof loadNews==='function')loadNews();}else{showView('login');runIntro();}}).catch(function(){showView('login');runIntro();});
 </script></body></html>
+<script>
+(function () {
+  "use strict";
+  function getJSON(path) {
+    return fetch(path, { cache: "no-store", credentials: "same-origin", headers: { "Accept": "application/json" } })
+      .then(function (r) { if (!r.ok) return null; return r.json(); })
+      .catch(function () { return null; });
+  }
+  function money(n) { return Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function loadOverview() {
+    getJSON("/api/overview").then(function (d) {
+      if (!d) return;
+      var acct = d.account || {}, mkt = d.market || {}, risk = d.risk || {};
+      var bal = document.querySelector(".balance.latin");
+      if (bal && acct.equity != null) bal.innerHTML = "$" + money(acct.equity);
+      var gv = document.querySelector(".growth.latin");
+      if (gv && acct.equity != null && acct.start_of_day != null) {
+        var ch = ((acct.equity - acct.start_of_day) / Math.max(1e-9, acct.start_of_day)) * 100;
+        gv.textContent = (ch >= 0 ? "\u25b2 " : "\u25bc ") + ch.toFixed(2) + "%";
+        gv.className = "growth latin " + (ch >= 0 ? "positive" : "negative");
+      }
+      if (bal && acct.equity != null) {
+        var pl = document.getElementById("bbPriceLine");
+        if (!pl) { pl = document.createElement("div"); pl.id = "bbPriceLine"; pl.className = "muted latin"; bal.parentNode.insertBefore(pl, bal.nextSibling); }
+        pl.textContent = "\u0642\u06cc\u0645\u062a: " + money(mkt.price) + " \u00b7 \u0645\u0646\u0628\u0639: " + (mkt.feed || "\u2014") + (mkt.stale ? " \u062a\u06cc \u0643\u0647\u0646\u0647" : "");
+      }
+      var rs = document.querySelectorAll(".risk-row .risk strong");
+      if (rs[0] && risk.usage && risk.usage.risk_per_trade != null) rs[0].textContent = risk.usage.risk_per_trade + "%";
+      if (rs[1] && risk.usage && risk.usage.drawdown_pct != null) rs[1].textContent = risk.usage.drawdown_pct.toFixed(2) + "%";
+    });
+  }
+  function loadPositions() {
+    getJSON("/api/overview").then(function (d) {
+      if (!d) return;
+      var recents = (d.journal && d.journal.recent) || [];
+      var list = document.getElementById("positionList");
+      if (!list) return;
+      var rows = recents.filter(function (e) { return e && e.symbol; }).slice(0, 4).map(function (e) {
+        var pnl = Number(e.pnl || e.profit || 0);
+        return '<div class="glass position-card"><div class="position-head"><div><div class="symbol latin">' + (e.symbol || "\u2014") + '</div><div class="muted">' + (e.side || "\u2014") + '</div></div><b class="' + (pnl >= 0 ? "positive" : "negative") + ' latin">' + (pnl >= 0 ? "+" : "") + "$" + money(pnl) + '</b></div></div>';
+      });
+      if (rows.length) list.innerHTML = rows.join("");
+    });
+  }
+  loadOverview();
+  loadPositions();
+  setInterval(loadOverview, 10000);
+  setInterval(loadPositions, 60000);
+})();
+</script>
