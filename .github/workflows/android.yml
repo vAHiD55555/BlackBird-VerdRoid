@@ -1,0 +1,52 @@
+name: Build Android APK (paper mode)
+
+on:
+  push:
+    branches: [master]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install buildozer dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y python3-pip openjdk-17-jdk wget git rsync unzip
+          pip3 install buildozer
+
+      - name: Prepare Android project
+        run: |
+          mkdir -p android
+          cp android/buildozer.spec android/main.py android/requirements.txt android/ 2>/dev/null || true
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          buildozer -v android debug 2>&1 | tail -n 80 || true
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlackBirdMobile.apk
+          path: android/bin/*.apk
+
+      - name: Upload APK to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android/bin/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,38 @@
+name: Build server release zip
+
+on:
+  push:
+    branches: [master]
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  server-zip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install zip
+        run: sudo apt-get update && sudo apt-get install -y zip
+
+      - name: Build server package
+        run: |
+          mkdir -p build/blackbird-server
+          cp -r blackbird dashboard constitution api build/blackbird-server/
+          cp run_dashboard.py run_dashboard_orig.py run_paper.py config.json .env.example vercel.json build/blackbird-server/
+          cp -r reports/backtest_24m build/blackbird-server/ 2>/dev/null || true
+          cp README.md DEPLOY-BOTKEEP.md build/blackbird-server/
+          cd build && zip -r ../blackbird-server-3.4.0.zip blackbird-server
+          ls -lh ../blackbird-server-3.4.0.zip
+
+      - name: Upload release asset
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: blackbird-server-3.4.0.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
