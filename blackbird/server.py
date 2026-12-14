@@ -91,18 +91,27 @@ CFG = LiveConfig.from_env()
 
 
 def _initial_market_provider():
-    """공개 시장 피드(Bybit→OKX→Bitget→MEXC)로 Paper 대시보드를 공급.
+    """Selects the public market feed for the Paper dashboard.
 
-    synthetic이 명시적으로 설정된 경우에만 SyntheticProvider를 쓰고,
-    그 외(auto/live/직접 소스) AutoFeed를 반환해 실제 공개 피드를 쓴다.
-    실제 네트워크 요청은 MarketHub.snapshot() 호출 시점에 지연 수행된다.
+    - ``BLACKBIRD_FEED=synthetic`` → SyntheticProvider (explicit synthetic, safe for tests/demo).
+    - Vercel(serverless) → VercelFeedProvider (public feed, no key needed).
+    - ``BLACKBIRD_FEED=auto`` or any explicit live source
+      (bybit/okx/bitget/mexc/binance/frankfurter) → AutoFeed: real public feed
+      (Bybit → OKX → Bitget → MEXC; on total failure raises LiveError, never
+      silently falls back to synthetic). Paper path only.
+    - Any other/unknown value → AutoFeed as well, so operational paper mode never
+      silently uses synthetic prices.
     """
     feed_mode = str(getattr(CFG, "feed", "auto") or "auto").strip().lower()
     if feed_mode == "synthetic":
         return SyntheticProvider(seed=11)
+    if is_vercel_environment():
+        return VercelFeedProvider(
+            mode=feed_mode,
+            interval=str(getattr(CFG, "interval", "5") or "5"),
+        )
     from .live.feeds import AutoFeed
-    mode = feed_mode if feed_mode in ("auto","live","bybit","okx","bitget","mexc","binance","frankfurter") else "auto"
-    return AutoFeed(mode=mode,
+    return AutoFeed(mode=feed_mode,
                     interval=str(getattr(CFG, "interval", "5") or "5"))
 
 
