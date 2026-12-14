@@ -116,7 +116,7 @@ class LocalSecurityWatch:
         )
 
     def _check_config_guard(self) -> CheckItem:
-        from .governance.config_guard import ConfigGuard
+        from ..governance.config_guard import ConfigGuard
         cg = ConfigGuard(self.cfg)
         pending = sum(
             1 for r in cg.requests.values()

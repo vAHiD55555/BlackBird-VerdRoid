@@ -132,7 +132,7 @@ class GitHubAuth:
         body = None
         headers = {
             "Accept": "application/json",
-            "User-Agent": "BlackBird/3.2",
+            "User-Agent": "BlackBird/3.4",
         }
         if token:
             headers["Authorization"] = f"Bearer {token}"

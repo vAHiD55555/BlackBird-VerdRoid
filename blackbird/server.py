@@ -91,19 +91,19 @@ CFG = LiveConfig.from_env()
 
 
 def _initial_market_provider():
-    """انتخاب منبع داده در بارگذاری ماژول.
+    """공개 시장 피드(Bybit→OKX→Bitget→MEXC)로 Paper 대시보드를 공급.
 
-    روی Vercel (بدون موتور دائمی) فید عمومی زندهٔ بدون کلید استفاده می‌شود؛
-    در غیر این صورت رفتار قبلی حفظ می‌شود (Synthetic برای دموی محلی روی داشبورد،
-    و مسیر موتور برای دادهٔ واقعی). ``synthetic`` صریح همیشه سنتتیک می‌ماند.
+    synthetic이 명시적으로 설정된 경우에만 SyntheticProvider를 쓰고,
+    그 외(auto/live/직접 소스) AutoFeed를 반환해 실제 공개 피드를 쓴다.
+    실제 네트워크 요청은 MarketHub.snapshot() 호출 시점에 지연 수행된다.
     """
     feed_mode = str(getattr(CFG, "feed", "auto") or "auto").strip().lower()
-    if feed_mode != "synthetic" and is_vercel_environment():
-        return VercelFeedProvider(
-            mode=feed_mode,
-            interval=str(getattr(CFG, "interval", "5") or "5"),
-        )
-    return SyntheticProvider(seed=11)
+    if feed_mode == "synthetic":
+        return SyntheticProvider(seed=11)
+    from .live.feeds import AutoFeed
+    mode = feed_mode if feed_mode in ("auto","live","bybit","okx","bitget","mexc","binance","frankfurter") else "auto"
+    return AutoFeed(mode=mode,
+                    interval=str(getattr(CFG, "interval", "5") or "5"))
 
 
 STATE = {
@@ -612,7 +612,7 @@ def render_page(path: Path) -> bytes:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "BlackBird/3.1"
+    server_version = "BlackBird/3.4"
     sys_version = ""
 
     def version_string(self) -> str:

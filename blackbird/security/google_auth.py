@@ -129,7 +129,7 @@ class GoogleAuth:
             try:
                 req = urllib.request.Request(
                     GOOGLE_JWKS_URL,
-                    headers={"User-Agent": "BlackBird/3.1", "Accept": "application/json"},
+                    headers={"User-Agent": "BlackBird/3.4", "Accept": "application/json"},
                 )
                 with urllib.request.urlopen(req, timeout=5) as resp:
                     payload = json.loads(resp.read(512 * 1024).decode("utf-8"))

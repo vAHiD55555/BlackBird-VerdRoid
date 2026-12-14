@@ -24,7 +24,7 @@ def call_endpoint(method: str, path: str, body: dict | None = None,
                   auth: str | None = "admin") -> dict:
     """فراخوانی یک endpoint سرور بدون نیاز به شبکه.
 
-    از نسخهٔ ۳.۱، APIها پیش‌فرض-بسته‌اند؛ تست‌ها با یک جلسهٔ سازمانی
+    از نسخهٔ ۳.۴، APIها پیش‌فرض-بسته‌اند؛ تست‌ها با یک جلسهٔ سازمانی
     (admin یا user) فراخوانی می‌کنند و مسیرهای عمومی را با auth=None می‌سنجند.
     """
     from blackbird import server

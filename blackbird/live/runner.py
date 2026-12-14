@@ -1,4 +1,8 @@
-"""Paper-cycle runner — چرخهٔ خودکار معاملهٔ کاغذی روی دادهٔ زنده."""
+"""Paper-cycle runner — چرخهٔ خودکار معاملهٔ کاغذی روی دادهٔ زنده.
+
+فقط Paper: ورودی‌ها وقتی فید کهنه (stale)، آفلاین یا سنتتیک باشند مسدود می‌شوند
+و هرگز بروکر زندهٔ (Bybit/Binance) در این مسیر پذیرفته نمی‌شود.
+"""
 
 from __future__ import annotations
 
@@ -54,6 +58,21 @@ def _feed_fields(feed: Any) -> dict:
     }
 
 
+def _feed_admissible(feed: Any, cfg: LiveConfig) -> Optional[str]:
+    """ورودی را مسدود می‌کند اگر فید کهنه/آفلاین/سنتتیک باشد (فقط کاغذی).
+
+    خروجی: None اگر پذیرفتنی است، در غیر این صورت دلیل مسدودسازی.
+    """
+    st = feed.status_snapshot() if hasattr(feed, "status_snapshot") else {}
+    if st.get("stale"):
+        return "stale"
+    if not st.get("live") and os.environ.get(
+        "PAPER_ALLOW_SYNTHETIC_PAPER", "0"
+    ).strip().lower() not in ("1", "true", "yes", "y", "on"):
+        return "offline_or_synthetic"
+    return None
+
+
 def run_one_tick(cfg: LiveConfig, bird: Any, feed: Any, broker: Any,
                  state: dict, lock: Any) -> dict:
     result: dict = {"ok": False, "error": None}
@@ -74,6 +93,16 @@ def run_one_tick(cfg: LiveConfig, bird: Any, feed: Any, broker: Any,
             state["runner_last_error"] = err
             state.update(_feed_fields(feed))
         result["error"] = err
+        return result
+
+    # مسدودی ورودی روی فید کهنه/آفلاین/سنتتیک — هیچ عدد made-up نمی‌رود.
+    _blocked = _feed_admissible(feed, cfg)
+    if _blocked is not None:
+        _err = f"feed blocked: {_blocked}"
+        with lock:
+            state["runner_last_error"] = _err
+            state.update(_feed_fields(feed))
+        result["error"] = _err
         return result
 
     feed_source = getattr(feed, "active", None) or "unknown"
@@ -205,6 +234,13 @@ def start_paper_runner(cfg=None, state=None, bird=None, feed=None, broker=None, 
 
         if bird is None or feed is None or broker is None:
             return None
+        # مرز PaperBroker-only: هرگز بروکر زندهٔ کریپتو در این مسیر عملیاتی.
+        if getattr(broker, "live", False):
+            raise RuntimeError(
+                "start_paper_runner refused a live broker (Bybit/Binance); "
+                "operational trading is Paper-only (broker=paper). Live trading "
+                "requires the explicit run_live path."
+            )
 
         try:
             with lock:

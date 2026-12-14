@@ -59,6 +59,25 @@ def atr(candles: Sequence[Candle], period: int) -> float:
     return sum(window) / len(window) if window else 0.0
 
 
+@dataclass
+class Rejection:
+    """دلیل ساخت‌یافتهٔ رد پیشنهاد (برای داشبورد و پایش)."""
+
+    code: str
+    label_fa: str
+
+
+REJECTION_LABELS = {
+    "zero_equity_or_price": "سرمایه یا قیمت نامعتبر",
+    "daily_trade_cap": "سقف معاملات روز (A7)",
+    "cooldown": "کول‌داون بین معامله‌ها (A7)",
+    "warmup": "تاریخچهٔ ناکافی (وانمایی)",
+    "atr_too_small": "نوسان (ATR) کمتر از مضرب هزینه (A2)",
+    "edge_too_small": "لبه (edge) کمتر از ۱.۵× هزینه (A1)",
+    "wrong_regime": "رژیم/شیب ناهم‌سو با قیمت (A2)",
+}
+
+
 class RuleBook:
     """تولیدکنندهٔ-only پیشنهاد؛ خروجی: Proposal یا None (بدون معامله)."""
 
@@ -67,6 +86,7 @@ class RuleBook:
     def __init__(self, cfg: LiveConfig, rules: RuleConfig | None = None) -> None:
         self.cfg = cfg
         self.rules = rules or RuleConfig()
+        self.last_rejection: Optional[Rejection] = None
 
     # ---------- ابزار ----------
     def cost_price(self, price: float) -> float:
@@ -83,12 +103,20 @@ class RuleBook:
         r = self.cfg
         ru = self.rules
         if equity <= 0 or price <= 0:
+            self.last_rejection = Rejection(
+                "zero_equity_or_price", REJECTION_LABELS["zero_equity_or_price"])
             return None
         if trades_today >= r.max_trades_day:
+            self.last_rejection = Rejection(
+                "daily_trade_cap", REJECTION_LABELS["daily_trade_cap"])
             return None
         if last_trade_ts and (now - last_trade_ts) < r.cooldown_sec:
+            self.last_rejection = Rejection(
+                "cooldown", REJECTION_LABELS["cooldown"])
             return None
         if len(candles) < ru.ema_slow + ru.slope_lookback:
+            self.last_rejection = Rejection(
+                "warmup", REJECTION_LABELS["warmup"])
             return None
 
         closes = [c.close for c in candles]
@@ -101,10 +129,14 @@ class RuleBook:
 
         # ۱) فیلتر هزینه: ATR باید بزرگ‌تر از مضرب هزینه باشد
         if a < ru.min_atr_mult * cost:
+            self.last_rejection = Rejection(
+                "atr_too_small", REJECTION_LABELS["atr_too_small"])
             return None
         # ۲) فیلتر لبه: اختلاف EMA باید چند برابر هزینه باشد
         edge = self.edge(fast, slow)
         if edge < ru.min_edge_mult * cost:
+            self.last_rejection = Rejection(
+                "edge_too_small", REJECTION_LABELS["edge_too_small"])
             return None
 
         # ۳) جهت: هم‌سو با شیب EMA سریع و موقعیت قیمت
@@ -113,6 +145,8 @@ class RuleBook:
         elif fast < slow and fast < fast_prev and price < slow:
             side = Side.SELL
         else:
+            self.last_rejection = Rejection(
+                "wrong_regime", REJECTION_LABELS["wrong_regime"])
             return None
 
         stop_dist = ru.atr_mult * a
@@ -135,6 +169,14 @@ class RuleBook:
                         entry=round(price, 6), stop=round(stop, 6),
                         target=round(target, 6), rationale=rationale,
                         confidence=round(confidence, 4))
+
+    def evaluate_with_code(self, candles: Sequence[Candle], price: float,
+                           symbol: str, equity: float, trades_today: int,
+                           last_trade_ts: float, now: float):
+        """همان evaluate با خروجی ساخت‌یافته: (Proposal|None, Rejection|None)."""
+        prop = self.evaluate(candles, price, symbol, equity,
+                             trades_today, last_trade_ts, now)
+        return prop, self.last_rejection
 
     # ---------- اندازهٔ پوزیشن ----------
     def size(self, proposal: Proposal, equity: float,
