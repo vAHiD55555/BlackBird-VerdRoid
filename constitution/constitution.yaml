@@ -68,12 +68,12 @@ articles:
     parameters:
       - name: ema_fast
         type: int
-        default: 12
+        default: 20
         min: 3
         max: 60
       - name: ema_slow
         type: int
-        default: 48
+        default: 100
         min: 10
         max: 300
       - name: slope_lookback
