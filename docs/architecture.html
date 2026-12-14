@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<meta name="description" content="معماری BlackBird: دروازه، سرور، موتور RuleBook، فیدها، بانک استراتژی و استقرار.">
+<title>معماری — BlackBird</title>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="لوگوی BlackBird"><span>BLACK<b>BIRD</b></span></a>
+  <label class="burger" for="navToggle" aria-label="منو">☰</label>
+  <input type="checkbox" id="navToggle" class="navtoggle">
+  <nav class="mainnav" aria-label="منوی اصلی">
+    <a href="index.html">خانه</a>
+    <a href="guide.html">راهنما</a>
+    <a href="architecture.html" class="active" aria-current="page">معماری</a>
+    <a href="security.html">امنیت و ورود</a>
+    <a href="backtest.html">بک‌تست ۲۴ماهه</a>
+    <a href="deploy.html">استقرار</a>
+    <a href="faq.html">پرسش‌های متداول</a>
+  </nav>
+  <a class="ghbtn" href="https://github.com/vAHiD55555/BlackBird-VerdRoid" target="_blank" rel="noopener">GitHub ↗</a>
+</header>
+<main class="wrap">
+<h2 class="sec">معماری سیستم</h2>
+<p>BlackBird فقط با Python standard library ساخته شده است؛ فرانت‌اند بدون CDN و بدون فریم‌ورک است (CSS/JS محلی + فونت Vazirmatn خودمیزبان).</p>
+
+<h3>نمای کلی اجرا</h3>
+<pre><code>run_dashboard.py            (لانچر کامل سرور)
+ ├─ angrybird_main.py       دروازهٔ عمومی :20089 (Buffy gate)
+ ├─ run_dashboard_orig.py   داشبورد BlackBird :20091 (blackbird/server.py)
+ ├─ bb_engine.py            موتور پیپر زنده (ingest به دروازه)
+ └─ cloudflared tunnel      اختیاری؛ فقط با توکن Tunnel
+
+run_dashboard_orig.py       اجرای مستقیم داشبورد (HOST/PORT از محیط، پیش‌فرض 0.0.0.0:20089)
+api/index.py                ورودی Vercel (serverless؛ بدون موتور دائمی)</code></pre>
+
+<h3>لایهٔ تصمیم — RuleBook و قانون اساسی</h3>
+<ul>
+<li><code>blackbird/live/rulebook.py</code> استراتژی پیش‌فرضِ صرفاً قانون‌محور است: ورود فقط وقتی <code>edge ≥ 1.5×</code> هزینهٔ رفت‌وبرگشت و <code>ATR ≥ 1.2×</code> هزینه باشد؛ حد ضرر بر پایهٔ ATR و هدف با نسبت پاداش‌به‌ریسک ثابت.</li>
+<li><code>constitution/constitution.yaml</code> همان قوانین را به‌صورت اعلانی نگه می‌دارد و <code>ConstitutionEngine</code> باید عیناً همان پیشنهادها را بدهد — با تست parity روی دادهٔ ضبط‌شده (۸۷۸ پیشنهاد، تطابق ۱۰۰٪).</li>
+<li>پارامتر فعلی پس از بک‌تست ۲۴ماهه: <code>ema_fast=20</code>، <code>ema_slow=100</code>، <code>atr_period=14</code>، <code>atr_mult=1.5</code>، <code>rr=2.0</code>، <code>min_edge_mult=1.5</code>، <code>min_atr_mult=1.2</code>، <code>max_hold_bars=12</code>، <code>slope_lookback=3</code>. <span class="muted">(این مقادیر برای کندل روزانه تیون شده‌اند؛ صفحهٔ بک‌تست را ببینید.)</span></li>
+</ul>
+
+<h3>فید داده و صداقت منشأ</h3>
+<ul>
+<li>سرور دائمی: <code>AutoFeed</code> (Bybit/Binance؛ فارکس: Frankfurter) با برچسب کیفی <span class="ltr">real / reference_real / synthetic_fallback</span>.</li>
+<li>Vercel: فید عمومی زندهٔ بدون کلید در هر درخواست خوانده می‌شود و منشأ در داشبورد (<code class="ltr">live-public:&lt;source&gt;</code>) اعلام می‌شود؛ در نبود داده، <code>no-data</code> — هرگز عدد جعلی.</li>
+<li>نمادهای پیش‌فرض: <code>BTCUSDT, ETHUSDT, EURUSD, GBPUSD, USDJPY</code> در <code>config.json</code>.</li>
+</ul>
+
+<h3>سازمان‌ها، بانک و پژوهش</h3>
+<p>پوشه‌های <code>blackbird/</code> زیرسیستم‌های سازمانی را جدا نگه می‌دارند: <code>live</code> (موتور، بروکر پیپر، بانک استراتژی، پژوهشگر)، <code>core/cores</code> (هسته‌ها و سرپرست)، <code>cognitive</code> (JEV/AngryBird/Scoutها)، <code>governance</code> (شورا و فرمانده)، <code>immune</code> (ممیزی و وتو)، <code>ministry/legal/monitor/notify/resources/security/rules</code>. چرخهٔ کامل در <code>blackbird/lifecycle.py</code> کنار هم اجرا می‌شود.</p>
+
+<h3>ساختار مخزن</h3>
+<pre><code>blackbird/            موتور، سازمان‌ها، امنیت
+dashboard/            index (دسکتاپ) · guide · demo · openmind · mobile (جدید)
+dashboard/static/     CSS/JS و دارایی‌های موبایل (لوگو، پس‌زمینه، انیمیشن)
+constitution/         قانون اساسی اعلانی + تاریخچهٔ نسخه‌ها
+docs/                 همین سایت GitHub Pages
+tests/                ۱۷۶ تست (۱۲ فایل)
+Vision/               اسناد چشم‌انداز و داوری
+reports/backtest_24m/ گزارش بک‌تست واقعی ۲۴ماهه</code></pre>
+</main>
+<footer>
+  <p>BlackBird 3.4.0 — داشبورد عملیات و موتور پیپر · بدون معاملهٔ زنده، بدون کلید صرافی در حالت پیپر</p>
+  <p><a href="https://github.com/vAHiD55555/BlackBird-VerdRoid">مخزن GitHub</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/Vision/README.md">اسناد Vision</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/README.md">README</a></p>
+</footer>
+</body>
+</html>

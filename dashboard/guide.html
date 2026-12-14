@@ -98,6 +98,7 @@
       <nav class="toc-inline" aria-label="فهرست راهنما">
         <a href="#start" class="is-active">شروع سریع</a>
         <a href="#access">ورود و دسترسی</a>
+        <a href="#mobile">موبایل و بک‌تست</a>
         <a href="#architecture">معماری</a>
         <a href="#risk">حدود ریسک</a>
         <a href="#daily">عملیات روزانه</a>
@@ -109,7 +110,7 @@
       <div class="guide-grid">
         <div class="guide-card">
           <h4>۱. وارد شوید</h4>
-          <p>با حساب گوگل سازمانی. حساب شخصیِ خارج از سازمان فقط دموی کهکشان را می‌بیند.</p>
+          <p>با یکی از روش‌های پیکربندی‌شده: ورود معمولی، گوگل، گیت‌هاب یا Cloudflare Access. حساب بیرون سازمان فقط دموی کهکشان را می‌بیند.</p>
         </div>
         <div class="guide-card">
           <h4>۲. وضعیت را بخوانید</h4>
@@ -131,7 +132,7 @@
         <div class="copy">
           <p class="eyebrow">دسترسی</p>
           <h2 class="h1" id="accessTitle">فقط اعضای سازمان.</h2>
-          <p class="body">احراز هویت واقعی گوگل + فهرست عضویت. هیچ حساب گوگلی به‌تنهایی مجاز نیست.</p>
+          <p class="body">چهار روش ورود روی یک سرور: معمولی، گوگل، گیت‌هاب و Cloudflare Access — هر روش باید جداگانه روی سرور پیکربندی شود و عضویت سازمانی همیشه جدا بررسی می‌شود.</p>
         </div>
       </div>
 
@@ -304,7 +305,18 @@ BLACKBIRD_OWNER_EMAIL=owner@blackbird.ir</pre>
       </div>
     </section>
 
-    <section class="section" id="troubleshoot" aria-labelledby="tsTitle">
+        <section class="section" id="mobile" aria-labelledby="mobileTitle">
+      <div class="section-head">
+        <div class="copy">
+          <p class="eyebrow">موبایل و شواهد</p>
+          <h2 class="h1" id="mobileTitle">داشبورد موبایل و بک‌تست ۲۴ماهه.</h2>
+          <p class="body">صفحهٔ <span class="mono">/mobile</span> داشبورد موبایل جدید است: پوستهٔ صفحه عمومی است، اما داده‌ها فقط با نشست عضو بارگذاری می‌شوند. سلامت اتصال از <span class="mono">/healthz</span> و اخبار از <span class="mono">/api/news</span> می‌آید — بدون تیتر ساختگی. روش‌های ورود (معمولی، گوگل، گیت‌هاب، Cloudflare Access) از <span class="mono">/api/session</span> خوانده و فقط روش‌های فعال نمایش داده می‌شوند.</p>
+          <p class="body">بک‌تست واقعی ۲۴ماهه روی Binance با پارامتر نهایی EMA&nbsp;20/100: ‏BTC روزانه ‎+6.78%‎ با افت ‎1.73%‎ (پایهٔ EMA&nbsp;12/48 برابر ‎+4.39%‎)؛ خریدونگهداری BTC در همان بازه ‎−51.37%‎ بود. روی تایم‌فریم ۱ساعته/۴ساعته این پارامتر معتبر نیست. گزارش کامل: <span class="mono">reports/backtest_24m/REPORT_FA.md</span>.</p>
+        </div>
+      </div>
+    </section>
+
+<section class="section" id="troubleshoot" aria-labelledby="tsTitle">
       <div class="section-head">
         <div class="copy">
           <p class="eyebrow">عیب‌یابی</p>
@@ -362,7 +374,7 @@ BLACKBIRD_OWNER_EMAIL=owner@blackbird.ir</pre>
     </section>
 
     <footer class="statusbar">
-      <span>بلک‌برد ۳.۱</span>
+      <span>بلک‌برد ۳٫۴</span>
       <span>راهنمای عملیات</span>
       <span class="spacer"></span>
       <span>هر بخش را باز کنید · دادهٔ زنده در بالای صفحه</span>

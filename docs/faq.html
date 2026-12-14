@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<meta name="description" content="پاسخ پرسش‌های متداول BlackBird.">
+<title>پرسش‌های متداول — BlackBird</title>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="لوگوی BlackBird"><span>BLACK<b>BIRD</b></span></a>
+  <label class="burger" for="navToggle" aria-label="منو">☰</label>
+  <input type="checkbox" id="navToggle" class="navtoggle">
+  <nav class="mainnav" aria-label="منوی اصلی">
+    <a href="index.html">خانه</a>
+    <a href="guide.html">راهنما</a>
+    <a href="architecture.html">معماری</a>
+    <a href="security.html">امنیت و ورود</a>
+    <a href="backtest.html">بک‌تست ۲۴ماهه</a>
+    <a href="deploy.html">استقرار</a>
+    <a href="faq.html" class="active" aria-current="page">پرسش‌های متداول</a>
+  </nav>
+  <a class="ghbtn" href="https://github.com/vAHiD55555/BlackBird-VerdRoid" target="_blank" rel="noopener">GitHub ↗</a>
+</header>
+<main class="wrap">
+<h2 class="sec">پرسش‌های متداول</h2>
+
+<details class="faq"><summary>چرا فقط دموی کهکشان را می‌بینم؟</summary><p>یا وارد نشده‌اید یا حساب‌تان عضو سازمان نیست. احراز هویت و عضویت دو بررسی جدا هستند: حتی حساب گوگلِ معتبرِ بیرون سازمان فقط دمو می‌بیند. مدیر باید ایمیل/دامنه/لاگین را در متغیرهای محیطی اضافه کند و سرور را دوباره راه‌اندازی کند.</p></details>
+
+<details class="faq"><summary>کدام روش ورود برای من فعال است؟</summary><p>صفحهٔ ورود روش‌های پیکربندی‌شده روی همان سرور را نشان می‌دهد (معمولی، توکن مدیر، گوگل، گیت‌هاب، Cloudflare Access). وضعیت را می‌توانید از <span class="ltr">GET /api/session</span> ببینید؛ اگر هیچ روشی فعال نباشد، پیام صریح نمایش داده می‌شود.</p></details>
+
+<details class="faq"><summary>چرا داشبورد موبایل در /mobile عمومی است؟</summary><p>چون داشبورد جدید صفحهٔ ورود خودش را دارد. پوستهٔ صفحه عمومی است، اما داده‌ها (از جمله <span class="ltr">/api/news</span> و بقیهٔ APIها) نشست عضو می‌خواهند و بدون نشست ۴۰۱ برمی‌گردند.</p></details>
+
+<details class="faq"><summary>چرا CSP موبایل با بقیه فرق دارد؟</summary><p>داشبورد موبایل جدید CSS/JS اینلاین و iframe اخبارِ sandboxشده دارد؛ پس فقط برای همان مسیر، اینلاینِ محدود مجاز شد. همهٔ مسیرهای دیگر بدون <span class="ltr">unsafe-inline</span> می‌مانند.</p></details>
+
+<details class="faq"><summary>ورود گیت‌هاب چه callback می‌خواهد؟</summary><p><span class="ltr">https://YOUR_DOMAIN/api/auth/github/callback</span> را در OAuth App گیت‌هاب ثبت کنید (یا <span class="ltr">GITHUB_REDIRECT_URI</span> را صریح تنظیم کنید). خطا به <span class="ltr">/mobile?gh_error=...</span> برمی‌گردد.</p></details>
+
+<details class="faq"><summary>آیا نتایج بک‌تست ۲۴ماهه سود آینده را تضمین می‌کند؟</summary><p>نه. پارامترها روی همان بازه تیون شده‌اند (درون‌نمونه). نتیجهٔ مهم‌تر، برتری نسبت به خریدونگهداری و افت کنترل‌شده در یک بازهٔ نزولی بود. روی تایم‌فریم ۱ساعته/۴ساعته نتیجه منفی است — پارامتر روزانه را آنجا استفاده نکنید.</p></details>
+
+<details class="faq"><summary>آیا اجرای زنده (پول واقعی) وجود دارد؟</summary><p>قرارداد این مخزن Paper-only است: مسیر پیپر و بک‌تست فعال است و کلید صرافی در حالت پیپر لازم نیست. هر بحثی دربارهٔ اجرای زنده خارج از این قرارداد است.</p></details>
+
+<details class="faq"><summary>چطور تست‌ها را اجرا کنم؟</summary><p><span class="ltr">python3 -m unittest discover -s tests</span> — در وضعیت فعلی ۱۷۶ تست (۱۲ فایل) باید سبز باشند.</p></details>
+
+<details class="faq"><summary>سکرت‌ها کجا می‌مانند؟</summary><p>فقط در <span class="ltr">.env</span> سمت سرور (در <span class="ltr">.gitignore</span>) یا Environment Variables هاست. در مخزن، گزارش و لاگ هرگز سکرت نمی‌رود؛ مقادیر حساس در داشبورد ماسک می‌شوند.</p></details>
+</main>
+<footer>
+  <p>BlackBird 3.4.0 — داشبورد عملیات و موتور پیپر · بدون معاملهٔ زنده، بدون کلید صرافی در حالت پیپر</p>
+  <p><a href="https://github.com/vAHiD55555/BlackBird-VerdRoid">مخزن GitHub</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/Vision/README.md">اسناد Vision</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/README.md">README</a></p>
+</footer>
+</body>
+</html>

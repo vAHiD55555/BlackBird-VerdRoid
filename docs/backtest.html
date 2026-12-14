@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<meta name="description" content="نتایج بک‌تست واقعی ۲۴ماهه BlackBird در برابر بنچمارک جهانی و پارامترهای نهایی.">
+<title>بک‌تست ۲۴ماهه — BlackBird</title>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="لوگوی BlackBird"><span>BLACK<b>BIRD</b></span></a>
+  <label class="burger" for="navToggle" aria-label="منو">☰</label>
+  <input type="checkbox" id="navToggle" class="navtoggle">
+  <nav class="mainnav" aria-label="منوی اصلی">
+    <a href="index.html">خانه</a>
+    <a href="guide.html">راهنما</a>
+    <a href="architecture.html">معماری</a>
+    <a href="security.html">امنیت و ورود</a>
+    <a href="backtest.html" class="active" aria-current="page">بک‌تست ۲۴ماهه</a>
+    <a href="deploy.html">استقرار</a>
+    <a href="faq.html">پرسش‌های متداول</a>
+  </nav>
+  <a class="ghbtn" href="https://github.com/vAHiD55555/BlackBird-VerdRoid" target="_blank" rel="noopener">GitHub ↗</a>
+</header>
+<main class="wrap">
+<h2 class="sec">بک‌تست ۲۴ماهه روی دادهٔ واقعی</h2>
+<p>داده: کندل‌های واقعی Binance — BTC/USDT و ETH/USDT روزانه (۷۴۴ کندل، ۲۰۲۴-۱۲-۰۱ تا ۲۰۲۶-۱۲-۱۴)، BTC چهارساعته (۴۴۵۹) و BTC یک‌ساعته (۱۷۸۳۵)، بدون گپ. موتور: <code>RuleBook</code> واقعی پروژه. سیگنال روی بسته‌شدن کندل، خروج از کندل بعد؛ در برخورد هم‌زمان استاپ/تارگت، استاپ اول فرض شده است. هزینهٔ رفت‌وبرگشت <b>۰٫۲۲٪</b> (taker + اسلیپیج هر سمت). سرمایهٔ شروع ۱۰٬۰۰۰ USDT.</p>
+
+<h3>پایه (EMA 12/48) در برابر تیون‌شده (EMA 20/100) — ریسک ۰٫۵٪</h3>
+<div class="tablewrap"><table>
+<tr><th>بازار</th><th>حالت</th><th>بازده</th><th>حداکثر افت</th><th>معامله</th><th>نرخ برد</th><th>PF</th><th>Expectancy/R</th></tr>
+<tr><td>BTC روزانه</td><td>پایه 12/48</td><td class="pos">+۴٫۳۹٪</td><td>۲٫۸۱٪</td><td>۶۲</td><td>۵۰٫۰٪</td><td>۱٫۳۱</td><td>۰٫۱۴۲</td></tr>
+<tr><td>BTC روزانه</td><td><b>تیون 20/100</b></td><td class="pos"><b>+۶٫۷۸٪</b></td><td><b>۱٫۷۳٪</b></td><td>۴۹</td><td>۵۱٫۰٪</td><td>۱٫۶۲</td><td>۰٫۲۷۲</td></tr>
+<tr><td>ETH روزانه</td><td>پایه 12/48</td><td class="pos">+۶٫۳۷٪</td><td>۳٫۰۰٪</td><td>۶۵</td><td>۵۲٫۳٪</td><td>۱٫۴۴</td><td>۰٫۱۹۴</td></tr>
+<tr><td>ETH روزانه</td><td>تیون 20/100</td><td class="pos">+۳٫۳۸٪</td><td>۳٫۹۲٪</td><td>۵۰</td><td>۴۴٫۰٪</td><td>۱٫۲۹</td><td>۰٫۱۳۷</td></tr>
+</table></div>
+
+<h3>مقایسه با بازار جهانی (خرید و نگهداری، همان بازه)</h3>
+<div class="tablewrap"><table>
+<tr><th>بنچمارک</th><th>بازده</th><th>حداکثر افت</th></tr>
+<tr><td>BTC خرید و نگهداری</td><td class="neg">−۵۱٫۳۷٪</td><td>۶۵٫۴۴٪</td></tr>
+<tr><td>ETH خرید و نگهداری</td><td class="neg">−۶۰٫۶۱٪</td><td>۷۲٫۴۸٪</td></tr>
+<tr><td>سبد ۵۰/۵۰ BTC+ETH</td><td class="neg">−۵۵٫۹۹٪</td><td>۶۸٫۵۵٪</td></tr>
+</table></div>
+<p>در این بازهٔ نزولی، موتور روزانه هم سود مثبت داده و هم افت بسیار کمتری از بازار داشته است. چک پایداری دو نیمهٔ بازه برای BTC روزانه در هر دو تنظیم مثبت بود.</p>
+
+<h3>تیون چندمرحله‌ای چه کرد؟</h3>
+<p>بهینه‌سازی حریصانهٔ مختصاتی روی BTC روزانه: EMA، نسبت RR، ضریب ATR، فیلتر لبه، فیلتر نوسان، مدت نگهداری، شیب و سطح ریسک — هرکدام چند مقدار. تنها تغییر معنادار پایدار <b>EMA 20/100</b> بود. افزایش ریسک به ۱٫۵٪ بازده BTC را به ۱۲٫۵۷٪ رساند ولی افت ETH به ۱۰٫۲۸٪ جهید؛ پس ریسک پیش‌فرض روی <b>۰٫۵٪</b> ماند.</p>
+
+<div class="callout">
+<b>هشدار تایم‌فریم:</b> روی BTC چهارساعته هر دو تنظیم منفی‌اند (پایه −۱۲٫۷۱٪، تیون‌شدهٔ روزانه −۱۱٫۰۵٪) و روی یک‌ساعته نیز (پایه −۴۱٫۹۱٪، تیون‌شده −۴۵٫۸۴٪ در برابر خریدونگهداری −۵۰٫۸۰٪). بهترین تیون اختصاصی چهارساعته فقط +۰٫۶۲٪ بود. پارامتر سراسری روزانه برای تایم‌فریم‌های پایین معتبر نیست — آنجا هزینه و رفت‌وبرگشت استراتژی روندی را می‌خورد.
+</div>
+
+<h3>پارامترهای نهایی اعمال‌شده</h3>
+<pre><code>RuleConfig: ema_fast=20  ema_slow=100  atr_period=14  atr_mult=1.5
+            rr=2.0  min_edge_mult=1.5  min_atr_mult=1.2
+            max_hold_bars=12  slope_lookback=3
+risk_per_trade=0.005 (0.5%)  ·  max_position_fraction=0.20</code></pre>
+<p class="muted">گزارش کامل و دادهٔ خام: <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/reports/backtest_24m/REPORT_FA.md" target="_blank" rel="noopener">reports/backtest_24m/REPORT_FA.md</a> در مخزن. این نتایج درون‌نمونه‌اند و سود آینده را تضمین نمی‌کنند.</p>
+</main>
+<footer>
+  <p>BlackBird 3.4.0 — داشبورد عملیات و موتور پیپر · بدون معاملهٔ زنده، بدون کلید صرافی در حالت پیپر</p>
+  <p><a href="https://github.com/vAHiD55555/BlackBird-VerdRoid">مخزن GitHub</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/Vision/README.md">اسناد Vision</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/README.md">README</a></p>
+</footer>
+</body>
+</html>

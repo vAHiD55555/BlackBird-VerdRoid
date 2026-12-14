@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<meta name="description" content="استقرار BlackBird روی سرور، botkeep و Vercel به‌همراه چک‌لیست.">
+<title>استقرار — BlackBird</title>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="لوگوی BlackBird"><span>BLACK<b>BIRD</b></span></a>
+  <label class="burger" for="navToggle" aria-label="منو">☰</label>
+  <input type="checkbox" id="navToggle" class="navtoggle">
+  <nav class="mainnav" aria-label="منوی اصلی">
+    <a href="index.html">خانه</a>
+    <a href="guide.html">راهنما</a>
+    <a href="architecture.html">معماری</a>
+    <a href="security.html">امنیت و ورود</a>
+    <a href="backtest.html">بک‌تست ۲۴ماهه</a>
+    <a href="deploy.html" class="active" aria-current="page">استقرار</a>
+    <a href="faq.html">پرسش‌های متداول</a>
+  </nav>
+  <a class="ghbtn" href="https://github.com/vAHiD55555/BlackBird-VerdRoid" target="_blank" rel="noopener">GitHub ↗</a>
+</header>
+<main class="wrap">
+<h2 class="sec">استقرار</h2>
+<p>سه مسیر استقرار پشتیبانی می‌شود: سرور دائمی (پیشنهادی برای موتور)، botkeep، و Vercel (مشاهدهٔ زندهٔ بدون موتور دائمی). رازها فقط در <code>.env</code> سمت سرور؛ هرگز در مخزن.</p>
+
+<h3>۱) اجرای محلی / سرور</h3>
+<pre><code>cp .env.example .env        # مقادیر واقعی را فقط در .env بگذارید
+python3 run_dashboard_orig.py   # داشبورد مستقیم: HOST/PORT (پیش‌فرض 0.0.0.0:20089)
+python3 run_dashboard.py        # کامل: دروازه + داشبورد + موتور + تونل (اختیاری)</code></pre>
+<ul>
+<li><code>run_dashboard_orig.py</code> فایل <code>.env</code> کنار خودش را می‌خواند؛ متغیر محیطی موجود بر آن اولویت دارد.</li>
+<li>لانچر کامل روی <code>PORT</code> عمومی دروازه را بالا می‌آورد و داشبورد داخلی را روی ۲۰۰۹۱ اجرا می‌کند؛ موتور پیپر با <code>bb_engine.py</code> وصل می‌شود.</li>
+<li>گزارش‌های ساعتی (تهران) به‌صورت پیش‌فرض فعال‌اند (<code>BLACKBIRD_REPORTS_ENABLED</code>).</li>
+</ul>
+
+<h3>متغیرهای کلیدی محیط</h3>
+<div class="tablewrap"><table>
+<tr><th>گروه</th><th>متغیرها</th></tr>
+<tr><td>سرور</td><td class="ltr">HOST · PORT · APP_ORIGIN · BLACKBIRD_FRAME_ANCESTORS</td></tr>
+<tr><td>ورود معمولی</td><td class="ltr">BLACKBIRD_USERS · BLACKBIRD_USERS_SALT · ADMIN_TOKEN</td></tr>
+<tr><td>گوگل</td><td class="ltr">GOOGLE_CLIENT_ID · GOOGLE_ALLOWED_DOMAINS · GOOGLE_AUTHORIZED_EMAILS · BLACKBIRD_OWNER_EMAIL</td></tr>
+<tr><td>گیت‌هاب</td><td class="ltr">GITHUB_CLIENT_ID · GITHUB_CLIENT_SECRET · GITHUB_REDIRECT_URI · GITHUB_AUTHORIZED_LOGINS · GITHUB_OWNER_LOGIN · GITHUB_ALLOWED_ORGS</td></tr>
+<tr><td>کلودفلر</td><td class="ltr">CLOUDFLARE_ACCESS_TEAM_DOMAIN · CLOUDFLARE_ACCESS_AUD · CLOUDFLARE_ACCESS_ALLOWED_EMAILS · CLOUDFLARE_TUNNEL_TOKEN</td></tr>
+<tr><td>موتور پیپر</td><td class="ltr">BLACKBIRD_MODE/SYMBOL/BALANCE/FEED/BROKER/INTERVAL · حدود ریسک (بخش ۷ قانون اساسی)</td></tr>
+</table></div>
+<p class="muted">الگوی کامل: <code>.env.example</code> در مخزن. ساخت هش رمز کاربر: <code>generate_user_entry</code> در <code>blackbird/simple_auth.py</code>.</p>
+
+<h3>۲) botkeep</h3>
+<p>چک‌لیست اختصاصی botkeep در <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/DEPLOY-BOTKEEP.md" target="_blank" rel="noopener">DEPLOY-BOTKEEP.md</a> است (الگو: <code>.env.botkeep.example</code>). خلاصه: تست‌ها باید سبز باشند، <code>/healthz</code> پاسخ ۲۰۰ بدهد، ورود گوگل/روش‌های پیکربندی‌شده کار کنند و گزارش ساعتی در <code>reports/</code> تولید شود.</p>
+
+<h3>۳) Vercel</h3>
+<ul>
+<li>ورودی: <code>api/index.py</code> + <code>vercel.json</code> (همهٔ مسیرها به تابع Python می‌روند).</li>
+<li>متغیرها را در Vercel → Settings → Environment Variables بگذارید، نه در مخزن.</li>
+<li>روی Vercel موتور دائمی نیست؛ فید عمومی زندهٔ بدون کلید در هر درخواست خوانده و منشأش اعلام می‌شود؛ در نبود داده <code>no-data</code> صادقانه نمایش داده می‌شود. نشست درون‌حافظهٔ تابع است.</li>
+</ul>
+
+<h3>۴) GitHub Pages (همین سایت)</h3>
+<p>این سایت از پوشهٔ <code>docs/</code> با ورک‌فلو‌ی <code>.github/workflows/pages.yml</code> منتشر می‌شود (روی هر دو برنچ <code>master</code> و <code>integration/live-paper-dashboard</code>). تغییر محتوا = ویرایش فایل‌های <code>docs/</code> و پوش.</p>
+
+<h3>چک‌لیست پس از استقرار</h3>
+<ul>
+<li><code>GET /healthz</code> → ۲۰۰ و منشأ فید مشخص</li>
+<li><code>GET /</code> برای ناشناس → دموی کهکشان؛ عضو → ریدایرکت داشبورد</li>
+<li><code>GET /mobile</code> → داشبورد موبایل؛ <code>/api/session</code> روش‌های فعال را درست گزارش می‌کند</li>
+<li>هر روش ورود پیکربندی‌شده دست‌کم یک ورود موفق آزمایشی</li>
+<li><code>python3 -m unittest discover -s tests</code> → همهٔ تست‌ها سبز (۱۷۶)</li>
+</ul>
+</main>
+<footer>
+  <p>BlackBird 3.4.0 — داشبورد عملیات و موتور پیپر · بدون معاملهٔ زنده، بدون کلید صرافی در حالت پیپر</p>
+  <p><a href="https://github.com/vAHiD55555/BlackBird-VerdRoid">مخزن GitHub</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/Vision/README.md">اسناد Vision</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/README.md">README</a></p>
+</footer>
+</body>
+</html>

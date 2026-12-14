@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<meta name="description" content="مدل امنیتی BlackBird: چهار روش ورود، default-deny، کوکی نشست و CSP.">
+<title>امنیت و ورود — BlackBird</title>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="لوگوی BlackBird"><span>BLACK<b>BIRD</b></span></a>
+  <label class="burger" for="navToggle" aria-label="منو">☰</label>
+  <input type="checkbox" id="navToggle" class="navtoggle">
+  <nav class="mainnav" aria-label="منوی اصلی">
+    <a href="index.html">خانه</a>
+    <a href="guide.html">راهنما</a>
+    <a href="architecture.html">معماری</a>
+    <a href="security.html" class="active" aria-current="page">امنیت و ورود</a>
+    <a href="backtest.html">بک‌تست ۲۴ماهه</a>
+    <a href="deploy.html">استقرار</a>
+    <a href="faq.html">پرسش‌های متداول</a>
+  </nav>
+  <a class="ghbtn" href="https://github.com/vAHiD55555/BlackBird-VerdRoid" target="_blank" rel="noopener">GitHub ↗</a>
+</header>
+<main class="wrap">
+<h2 class="sec">امنیت و احراز هویت</h2>
+<p>اصل حاکم: <b>پیش‌فرض بسته است (default-deny)</b>. هیچ مسیری با «ناشناس» باز نمی‌شود؛ صفحهٔ موبایل و دمو عمومی‌اند، اما داده و APIهای عملیاتی نشست عضو می‌خواهند.</p>
+
+<h3>نقش‌ها</h3>
+<div class="tablewrap"><table>
+<tr><th>نقش</th><th>دسترسی</th></tr>
+<tr><td><code>user</code></td><td>مشاهدهٔ داشبورد موبایل/دسکتاپ، اخبار، چرخه، بانک استراتژی</td></tr>
+<tr><td><code>employer</code></td><td>همان + گزارش‌های سازمانی</td></tr>
+<tr><td><code>admin</code></td><td>توقف/ادامه، تنظیم env/whitelist، تأیید دستی درخواست‌های ردشده، عملیات <code>/ops/*</code></td></tr>
+</table></div>
+
+<h3>چهار روش ورود</h3>
+<div class="tablewrap"><table>
+<tr><th>روش</th><th>مسیر</th><th>مدل اعتماد</th></tr>
+<tr><td>معمولی</td><td class="ltr">/api/auth/login</td><td>هش SHA-256 با نمک سروری (<code>BLACKBIRD_USERS</code>) + throttle تلاش ناموفق</td></tr>
+<tr><td>توکن مدیر</td><td class="ltr">/api/auth/token</td><td>مقایسهٔ constant-time با <code>ADMIN_TOKEN</code></td></tr>
+<tr><td>گوگل</td><td class="ltr">/api/auth/google</td><td>تأیید امضای RS256 + iss/aud/exp/email_verified؛ عضویت سازمانی جدا</td></tr>
+<tr><td>گیت‌هاب</td><td class="ltr">/api/auth/github</td><td>OAuth سمت سرور + کوکی <code>state</code> ده‌دقیقه‌ای HttpOnly؛ نقش از <code>GITHUB_AUTHORIZED_LOGINS</code>/سازمان</td></tr>
+<tr><td>Cloudflare Access</td><td class="ltr">/api/auth/cf</td><td>فقط JWT با امضای کلید Access؛ هدر ایمیل به‌تنهایی رد می‌شود (fail-closed)</td></tr>
+</table></div>
+
+<h3>نشست</h3>
+<ul>
+<li>کوکی <code>bb_session</code> با <code>HttpOnly</code> و <code>SameSite=Lax</code> (لازم برای ریدایرکت OAuth)؛ روی HTTPS پرچم <code>Secure</code> هم اضافه می‌شود.</li>
+<li>هیچ توکنی در <code>localStorage</code> ذخیره نمی‌شود؛ سمت کلاینت فقط وضعیت نمایش نگه داشته می‌شود.</li>
+<li>درخواست‌های تغییردهنده باید هم‌مبدأ باشند؛ سقف بدنه ۶۴KB؛ مسیر ایستا با <code>resolve</code> امن (بدون traversal).</li>
+</ul>
+
+<h3>مسیرهای عمومی (تنها استثناهای default-deny)</h3>
+<p class="ltr" style="text-align:left;word-break:break-all">/ · /demo · /dashboard · /guide · /mobile · /health · /healthz · /readyz · /api/public/status · /api/session · /api/auth/google · /api/auth/login · /api/auth/token · /api/auth/github · /api/auth/github/callback · /api/auth/cf · /api/auth/cloudflare · /auth/github · /favicon.ico · /static/*</p>
+<p class="muted"><code>/api/session</code> فقط وضعیت ورود و این‌که کدام روش‌ها فعال‌اند را می‌گوید (بدون دادهٔ حساس) تا صفحهٔ ورود خودش را بسازد؛ <code>/api/public/status</code> هم خلاصهٔ عمومی است. همهٔ APIهای داده و کنترل بسته‌اند.</p>
+
+<h3>CSP و هدرها</h3>
+<ul>
+<li>پیش‌فرض سخت‌گیر: <code>default-src 'self'</code>، بدون <code>unsafe-inline</code>، <code>frame-ancestors 'none'</code> و <code>X-Frame-Options: DENY</code>.</li>
+<li>تنها استثنا <code>/mobile</code> است که داشبورد جدیدش (CSS/JS اینلاین + iframe اخبار با <code>sandbox</code>) اینلاینِ محدود می‌خواهد؛ این استثنا به هیچ مسیر دیگری سرایت نمی‌کند. برای iframe خارجی فقط مبدأ دقیق با <code>BLACKBIRD_FRAME_ANCESTORS</code> (هرگز <code>*</code>).</li>
+<li>مقادیر حساس در فهرست متغیرها ماسک می‌شوند؛ سکرت فقط در <code>.env</code> سمت سرور.</li>
+</ul>
+
+<h3>صف تأیید دستی</h3>
+<p>درخواست‌های ردشدهٔ امنیتی در صف تأیید ثبت می‌شوند تا مدیر بتواند اشتباه را اصلاح کند: <code>GET /api/admin/confirmations</code> و <code>POST /api/admin/confirmations/approve|reject</code> (فقط admin). تأیید، ایمیل شناخته‌شده را خودکار سفیدفهرست می‌کند.</p>
+<div class="callout"><b>قرارداد پروژه:</b> Paper-only — بدون معاملهٔ زنده و بدون سکرت در مخزن/گزارش. مرور امنیتی تاریخی در <code>Vision/BlackBird_Security_Review.md</code> است.</div>
+</main>
+<footer>
+  <p>BlackBird 3.4.0 — داشبورد عملیات و موتور پیپر · بدون معاملهٔ زنده، بدون کلید صرافی در حالت پیپر</p>
+  <p><a href="https://github.com/vAHiD55555/BlackBird-VerdRoid">مخزن GitHub</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/Vision/README.md">اسناد Vision</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/README.md">README</a></p>
+</footer>
+</body>
+</html>

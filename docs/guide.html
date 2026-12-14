@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<meta name="description" content="راهنمای ورود، نقش‌ها، صفحه‌های BlackBird، داشبورد موبایل و عیب‌یابی.">
+<title>راهنمای کاربر — BlackBird</title>
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="لوگوی BlackBird"><span>BLACK<b>BIRD</b></span></a>
+  <label class="burger" for="navToggle" aria-label="منو">☰</label>
+  <input type="checkbox" id="navToggle" class="navtoggle">
+  <nav class="mainnav" aria-label="منوی اصلی">
+    <a href="index.html">خانه</a>
+    <a href="guide.html" class="active" aria-current="page">راهنما</a>
+    <a href="architecture.html">معماری</a>
+    <a href="security.html">امنیت و ورود</a>
+    <a href="backtest.html">بک‌تست ۲۴ماهه</a>
+    <a href="deploy.html">استقرار</a>
+    <a href="faq.html">پرسش‌های متداول</a>
+  </nav>
+  <a class="ghbtn" href="https://github.com/vAHiD55555/BlackBird-VerdRoid" target="_blank" rel="noopener">GitHub ↗</a>
+</header>
+<main class="wrap">
+<h2 class="sec">راهنمای کاربر</h2>
+<p>BlackBird سه سطح دسترسی دارد: <b>ناشناس</b> فقط دموی کهکشان را می‌بیند؛ <b>عضو سازمان</b> داشبورد و APIها را می‌بیند؛ <b>مدیر</b> علاوه بر آن توقف اضطراری و پنل‌های پیکربندی را هم دارد.</p>
+
+<h3>روش‌های ورود (هر چهار روش هم‌زمان فعال‌اند)</h3>
+<div class="tablewrap"><table>
+<tr><th>روش</th><th>کجا</th><th>نکته</th></tr>
+<tr><td>ورود معمولی (نام کاربری + رمز)</td><td class="ltr">POST /api/auth/login</td><td>کاربر از <code>BLACKBIRD_USERS</code>؛ فقط ایمیل/نام کاربری مجاز.</td></tr>
+<tr><td>توکن مدیر</td><td class="ltr">POST /api/auth/token</td><td>برای عملیات مدیر؛ با <code>ADMIN_TOKEN</code>.</td></tr>
+<tr><td>گوگل (GSI)</td><td class="ltr">POST /api/auth/google</td><td>توکن ID با RS256 سمت سرور تأیید می‌شود؛ عضویت جدا بررسی می‌شود.</td></tr>
+<tr><td>گیت‌هاب OAuth</td><td class="ltr">GET /api/auth/github</td><td>ریدایرکت امن با <code>state</code>؛ فقط لاگین‌های مجاز یا سازمان مجاز.</td></tr>
+<tr><td>Cloudflare Access</td><td class="ltr">GET /api/auth/cf</td><td>فقط JWT معتبر Access؛ هدر ایمیل به‌تنهایی کافی نیست.</td></tr>
+</table></div>
+<p class="muted">صفحه آن روش‌هایی را نشان می‌دهد که روی سرور پیکربندی شده‌اند. وضعیت از <code>/api/session</code> خوانده می‌شود.</p>
+
+<h3>صفحه‌های برنامه</h3>
+<div class="tablewrap"><table>
+<tr><th>مسیر</th><th>کاربر</th><th>توضیح</th></tr>
+<tr><td class="ltr">/</td><td>همه</td><td>ناشناس: دموی کهکشان · عضو واردشده: ریدایرکت به داشبورد</td></tr>
+<tr><td class="ltr">/dashboard</td><td>عضو</td><td>داشبورد اصلی عملیات</td></tr>
+<tr><td class="ltr">/mobile</td><td>همه (ورود داخل صفحه)</td><td>داشبورد موبایل جدید؛ داده‌ها فقط با نشست عضو بارگذاری می‌شوند</td></tr>
+<tr><td class="ltr">/guide</td><td>عضو</td><td>راهنمای جامع داخل برنامه</td></tr>
+<tr><td class="ltr">/openmind</td><td>عضو</td><td>پنل ذهن‌باز (پیشنهاد/اثبات/فعال‌سازی کنترل‌شده)</td></tr>
+<tr><td class="ltr">/healthz</td><td>همه</td><td>سلامت سرویس و وضعیت فید</td></tr>
+</table></div>
+
+<h3>سطح داده و اخبار موبایل</h3>
+<p>داشبورد موبایل سلامت اتصال را از <code>/healthz</code> می‌سنجد و اخبار را از <code>/api/news</code> می‌خواند. <code>/api/news</code> نیازمند نشست عضو است و فقط خبرهای واقعی مانیتور رسانه (<code>MediaMonitor</code>) را برمی‌گرداند؛ اگر خبری نباشد، فهرست خالی نمایش داده می‌شود — عدد یا تیتر ساختگی تولید نمی‌شود.</p>
+
+<h3>گردش کار روزانه</h3>
+<ul>
+<li>وضعیت سرمایه، زیان امروز و دراوداون را در بالای داشبورد بخوانید.</li>
+<li>«اجرای چرخه» یک تصمیم کامل اجرا می‌کند: پیشنهاد ← شورا/وتو ← تصمیم ← سفارش پیپر.</li>
+<li>اگر دراوداون از ۱۲٪ گذشت، Kill Switch موتور را متوقف می‌کند؛ ادامه فقط با بررسی مدیر.</li>
+<li>پس از چهار باخت متوالی، کول‌داون ۶۰۰ ثانیه‌ای اجباری است.</li>
+</ul>
+
+<h3>عیب‌یابی سریع</h3>
+<ul>
+<li><b>فقط دمو می‌بینم:</b> یا وارد نشده‌اید یا حساب در فهرست اعضا نیست. روش+عضویت هر دو لازم‌اند.</li>
+<li><b>دکمهٔ روشی نمی‌آید:</b> آن روش روی سرور پیکربندی نشده (<code>/api/session</code> را چک کنید).</li>
+<li><b>ورود گیت‌هاب خطای state می‌دهد:</b> دوباره از اول تلاش کنید؛ کوکی ۱۰ دقیقه‌ای منقضی شده است.</li>
+<li><b>اخبار موبایل خالی است:</b> یا نشست ندارید یا منبع خبری چیزی ثبت نکرده است.</li>
+</ul>
+<p>راهنمای کامل داخل برنامه: مسیر <code>/guide</code> (پس از ورود). سؤال‌های بیشتر: <a href="faq.html">پرسش‌های متداول</a>.</p>
+</main>
+<footer>
+  <p>BlackBird 3.4.0 — داشبورد عملیات و موتور پیپر · بدون معاملهٔ زنده، بدون کلید صرافی در حالت پیپر</p>
+  <p><a href="https://github.com/vAHiD55555/BlackBird-VerdRoid">مخزن GitHub</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/Vision/README.md">اسناد Vision</a> · <a href="https://github.com/vAHiD55555/BlackBird-VerdRoid/blob/integration/live-paper-dashboard/README.md">README</a></p>
+</footer>
+</body>
+</html>
