@@ -18,8 +18,8 @@ from .feeds import Candle
 
 @dataclass
 class RuleConfig:
-    ema_fast: int = 12
-    ema_slow: int = 48
+    ema_fast: int = 20
+    ema_slow: int = 100
     atr_period: int = 14
     atr_mult: float = 1.5      # فاصلهٔ حد ضرر بر حسب ATR
     rr: float = 2.0            # نسبت ریوارد به ریسک
