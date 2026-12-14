@@ -24,6 +24,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import threading
 import time
 from dataclasses import fields
@@ -59,7 +60,7 @@ COOKIE_NAME = "bb_session"
 MAX_BODY = 64 * 1024
 # نسخهٔ دارایی‌های استاتیک؛ با هر تغییر CSS/JS یکی بالا برود تا کش مرورگر
 # بلافاصله کنار برود (به‌همراه Cache-Control: no-cache برای بازاعتبارسنجی).
-ASSET_VERSION = "3.3.1"
+ASSET_VERSION = "3.4.0"
 # عکس بازار برای همهٔ صفحه‌ها مشترک است تا برچسب «آخرین به‌روزرسانی»
 # در داشبورد و راهنما یک عدد باشد، نه زمان هر درخواست.
 DATA_TTL_SEC = 10.0
@@ -629,14 +630,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
         self.send_header("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
+        _req_path = urlparse(getattr(self, "path", "") or "").path
+        _is_mobile_page = _req_path == "/mobile"
+        _script_src = "'self' 'unsafe-inline' https://accounts.google.com/gsi/client" if _is_mobile_page else "'self' https://accounts.google.com/gsi/client"
+        _style_src = "'self' 'unsafe-inline'" if _is_mobile_page else "'self'"
+        _frame_src = "'self' https://accounts.google.com" if _is_mobile_page else "https://accounts.google.com"
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; base-uri 'none'; object-src 'none'; "
             f"frame-ancestors {csp_ancestors}; form-action 'self'; "
-            "img-src 'self' data: https://*.googleusercontent.com; "
-            "script-src 'self' https://accounts.google.com/gsi/client; "
-            "style-src 'self'; font-src 'self'; connect-src 'self' https://accounts.google.com; "
-            "frame-src https://accounts.google.com; worker-src 'none'",
+            "img-src 'self' data: https://*.googleusercontent.com https://avatars.githubusercontent.com; "
+            f"script-src {_script_src}; "
+            f"style-src {_style_src}; font-src 'self'; connect-src 'self' https://accounts.google.com; "
+            f"frame-src {_frame_src}; worker-src 'none'",
         )
         if self._is_https():
             self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
@@ -668,6 +674,11 @@ class Handler(BaseHTTPRequestHandler):
         self._security_headers()
         for key, value in (extra or {}).items():
             self.send_header(key, value)
+        pending_cookies = getattr(self, "_pending_cookies", None)
+        if pending_cookies:
+            for _pending in list(pending_cookies):
+                self.send_header("Set-Cookie", _pending)
+            self._pending_cookies = []
         pending_cookie = getattr(self, "_pending_cookie", "")
         if pending_cookie:
             self.send_header("Set-Cookie", pending_cookie)
@@ -891,9 +902,20 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/public/status":
             self._json({
                 "ok": True, "service": "blackbird", "status": "ok",
-                "auth_configured": ACCESS.google.enabled,
+                "auth_configured": bool(ACCESS.google.enabled or ACCESS.github.enabled or ACCESS.cf_access.enabled or ACCESS._simple_auth_enabled()),
+                "auth_methods": ACCESS.auth_snapshot(),
                 "members_configured": ACCESS.snapshot()["members_configured"],
             })
+            return
+
+        if path in ("/auth/github", "/api/auth/github"):
+            self._github_start()
+            return
+        if path == "/api/auth/github/callback":
+            self._github_callback(parsed)
+            return
+        if path in ("/api/auth/cf", "/api/auth/cloudflare"):
+            self._cf_login()
             return
 
         session = ACCESS.get_session(token)
@@ -927,9 +949,8 @@ class Handler(BaseHTTPRequestHandler):
             self._html(PAGES["openmind"])
             return
         if path == "/mobile":
-            if not session:
-                self._redirect("/")
-                return
+            # داشبورد جدید صفحهٔ ورود خودش را دارد؛ احراز هویت سمت کلاینت
+            # با /api/session انجام می‌شود و APIهای داده همچنان نشست می‌خواهند.
             self._html(PAGES["mobile"])
             return
         if path == "/favicon.ico":
@@ -953,13 +974,43 @@ class Handler(BaseHTTPRequestHandler):
                           "picture": session.picture, "role": session.role,
                           "role_label": Role.label_fa(session.role)} if session else None),
                 "google_enabled": ACCESS.google.enabled,
+                "github_enabled": ACCESS.github.enabled,
+                "simple_auth_enabled": ACCESS._simple_auth_enabled(),
+                "admin_token_enabled": ACCESS._admin_token_enabled(),
+                "cloudflare_access_enabled": ACCESS.cf_access.enabled,
                 "client_id": os.environ.get("GOOGLE_CLIENT_ID", ""),
+                "auth_methods": ACCESS.auth_snapshot(),
                 "members_configured": ACCESS.snapshot()["members_configured"],
             })
             return
 
         if not session:
             self._json({"ok": False, "error": "احراز هویت سازمانی لازم است"}, 401)
+            return
+
+        if path == "/api/news":
+            try:
+                _snap = MEDIA.snapshot() if hasattr(MEDIA, "snapshot") else {}
+            except Exception:
+                _snap = {}
+            _names = {}
+            for _s in (_snap.get("sources", []) or []):
+                if isinstance(_s, dict) and _s.get("id"):
+                    _names[str(_s.get("id"))] = str(_s.get("name") or _s.get("id"))
+            _items = []
+            for _it in (_snap.get("recent", []) or []):
+                if not isinstance(_it, dict):
+                    continue
+                _title = str(_it.get("title") or "").strip()
+                if not _title:
+                    continue
+                _sid = str(_it.get("source_id") or _it.get("source") or "")
+                _items.append({
+                    "title": _title,
+                    "source": _names.get(_sid, _sid or "BlackBird Media"),
+                    "summary": str(_it.get("text") or _it.get("summary") or ""),
+                })
+            self._json({"items": _items[-8:]})
             return
 
         # API های داده
@@ -1214,7 +1265,7 @@ class Handler(BaseHTTPRequestHandler):
         if not candidate.is_file():
             self._json({"ok": False, "error": "یافت نشد"}, 404)
             return
-        if candidate.suffix.lower() not in {".css", ".js", ".svg", ".png", ".webp", ".woff2"}:
+        if candidate.suffix.lower() not in {".css", ".js", ".svg", ".png", ".webp", ".woff2", ".jpg", ".jpeg", ".webm", ".gif"}:
             self._json({"ok": False, "error": "نوع فایل مجاز نیست"}, 404)
             return
         ctype = {
@@ -1288,9 +1339,21 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"ok": False, "error": "action نامعتبر"}, 400)
             return
 
-        # ورود — تنها مسیر عمومی POST
+        # ورود — مسیرهای عمومی احراز هویت (معمولی/توکن/گوگل/گیت‌هاب/کلودفلر)
         if path == "/api/auth/google":
             self._login()
+            return
+        if path == "/api/auth/login":
+            self._simple_login()
+            return
+        if path == "/api/auth/token":
+            self._token_login()
+            return
+        if path == "/api/auth/github":
+            self._github_start()
+            return
+        if path in ("/api/auth/cf", "/api/auth/cloudflare"):
+            self._cf_login()
             return
 
         token = self._cookie_token()
@@ -1627,6 +1690,166 @@ class Handler(BaseHTTPRequestHandler):
                      "role": sess.role, "role_label": Role.label_fa(sess.role)},
             "redirect": "/dashboard",
         }, 200, {"Set-Cookie": self._session_cookie(sess.token)})
+
+    # ---------- ورود معمولی / توکن مدیر / گیت‌هاب / کلودفلر ----------
+    def _cookie_named(self, name: str) -> str:
+        raw = self.headers.get("Cookie", "")
+        if not raw:
+            return ""
+        try:
+            jar = SimpleCookie()
+            jar.load(raw)
+            morsel = jar.get(name)
+            return morsel.value if morsel else ""
+        except Exception:
+            return ""
+
+    def _auth_ok_json(self, sess, redirect: str = "/mobile") -> None:
+        self._json({
+            "ok": True,
+            "user": {"email": sess.email, "name": sess.name, "picture": sess.picture,
+                     "role": sess.role, "role_label": Role.label_fa(sess.role)},
+            "redirect": redirect,
+        }, 200, {"Set-Cookie": self._session_cookie(sess.token)})
+
+    def _simple_login(self) -> None:
+        try:
+            body = self._body()
+        except ValueError as exc:
+            self._json({"ok": False, "error": str(exc)}, 400)
+            return
+        username = str(body.get("username") or body.get("email") or "").strip()
+        password = str(body.get("password") or "")
+        if not username or not password:
+            self._json({"ok": False, "error": "نام کاربری و رمز عبور لازم است"}, 400)
+            return
+        ip = self._client_ip()
+        ua = self.headers.get("User-Agent", "")
+        role, error = ACCESS.authenticate_simple(username, password, ip)
+        if role is None:
+            self._json({"ok": False, "error": error or "نام کاربری یا رمز عبور نادرست است"}, 401)
+            return
+        email = username.lower()
+        sess = ACCESS.create_session(
+            email, email.split("@")[0], "", "simple:" + email, role,
+            ip=ip, user_agent=ua,
+        )
+        self._auth_ok_json(sess)
+
+    def _token_login(self) -> None:
+        try:
+            body = self._body()
+        except ValueError as exc:
+            self._json({"ok": False, "error": str(exc)}, 400)
+            return
+        ip = self._client_ip()
+        ua = self.headers.get("User-Agent", "")
+        role, error = ACCESS.authenticate_admin_token(str(body.get("token") or ""), ip)
+        if role is None:
+            self._json({"ok": False, "error": error or "توکن مدیر نادرست است"}, 401)
+            return
+        sess = ACCESS.create_session(
+            "admin-token@blackbird.local", "Admin Token", "", "admin-token", role,
+            ip=ip, user_agent=ua,
+        )
+        self._auth_ok_json(sess)
+
+    def _github_redirect_uri(self) -> str:
+        configured = (os.environ.get("GITHUB_REDIRECT_URI", "") or "").strip()
+        if configured:
+            return configured
+        host = (self.headers.get("Host", "") or "localhost").split(",")[0].strip() or "localhost"
+        scheme = "https" if self._is_https() else "http"
+        return f"{scheme}://{host}/api/auth/github/callback"
+
+    def _github_start(self) -> None:
+        gh = ACCESS.github
+        if not gh.enabled:
+            if self.command == "GET":
+                self._redirect("/mobile?gh_error=not_configured")
+            else:
+                self._json({"ok": False, "error": "ورود با GitHub پیکربندی نشده است"}, 503)
+            return
+        state = secrets.token_urlsafe(24)
+        self._pending_cookie = (
+            f"bb_gh_state={state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600"
+        )
+        url = gh.authorize_url(self._github_redirect_uri(), state)
+        if self.command == "GET":
+            self._redirect(url)
+        else:
+            self._json({"ok": True, "redirect_url": url})
+
+    def _github_callback(self, parsed) -> None:
+        clear_state = "bb_gh_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+
+        def fail(code_name: str) -> None:
+            self._pending_cookie = clear_state
+            self._redirect(f"/mobile?gh_error={code_name}")
+
+        q = parse_qs(parsed.query)
+        code = str(q.get("code", [""])[0] or "")
+        state = str(q.get("state", [""])[0] or "")
+        expected = self._cookie_named("bb_gh_state")
+        if not state or not expected or not hmac.compare_digest(state, expected):
+            fail("state")
+            return
+        if not code:
+            fail("error")
+            return
+        user, _err = ACCESS.github.exchange_code_for_user(code, self._github_redirect_uri())
+        if not user:
+            fail("error")
+            return
+        login = str(user.get("login") or "")
+        role, err = ACCESS.authenticate_github_login(login, self._client_ip())
+        if role is None:
+            fail("not_member" if err == "not_member" else ("blocked" if err == "blocked" else "error"))
+            return
+        email = str(user.get("email") or "").strip().lower() or f"{login.lower()}@github.local"
+        sess = ACCESS.create_session(
+            email, str(user.get("name") or login), str(user.get("picture") or ""),
+            f"github:{login}:{user.get('id', '')}", role,
+            ip=self._client_ip(), user_agent=self.headers.get("User-Agent", ""),
+        )
+        self._pending_cookies = [self._session_cookie(sess.token), clear_state]
+        self._redirect("/mobile")
+
+    def _cf_login(self) -> None:
+        if self.command == "GET" and ACCESS.get_session(self._cookie_token()):
+            self._redirect("/mobile")
+            return
+        ip = self._client_ip()
+        ua = self.headers.get("User-Agent", "")
+        jwt = ""
+        if self.command == "POST":
+            try:
+                body = self._body()
+            except ValueError as exc:
+                self._json({"ok": False, "error": str(exc)}, 400)
+                return
+            jwt = str(body.get("token") or body.get("jwt") or "")
+        if not jwt:
+            jwt = (self.headers.get("Cf-Access-Jwt-Assertion", "") or "").strip()
+        result, role = ACCESS.authenticate_cloudflare_access(jwt, ip, ua) if jwt else (None, None)
+        if not jwt or result is None or not result.ok or role is None:
+            error = ((result.error if result is not None else "") or
+                     "ورود Cloudflare Access نامعتبر است؛ از دامنهٔ محافظت‌شده با Access وارد شوید.")
+            if self.command == "GET":
+                self._redirect("/mobile?cf_error=1")
+            else:
+                self._json({"ok": False, "error": error}, 401)
+            return
+        sess = ACCESS.create_session(
+            result.email, result.name or result.email.split("@")[0], "",
+            result.sub or ("cf-access:" + result.email), role,
+            ip=ip, user_agent=ua,
+        )
+        if self.command == "GET":
+            self._pending_cookie = self._session_cookie(sess.token)
+            self._redirect("/mobile")
+        else:
+            self._auth_ok_json(sess)
 
     def do_OPTIONS(self) -> None:
         self._json({"ok": False, "error": "این API فقط same-origin است"}, 405)

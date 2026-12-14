@@ -266,7 +266,12 @@ class AccessControl:
         "/api/auth/token",
         "/api/auth/github",
         "/api/auth/github/callback",
+        "/mobile",
+        "/api/auth/cf",
+        "/api/auth/cloudflare",
+        "/auth/github",
         "/favicon.ico",
+        "/api/session",
     })
     PUBLIC_PREFIXES: tuple[str, ...] = ("/static/",)
 
