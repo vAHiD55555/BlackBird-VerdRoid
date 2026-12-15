@@ -2009,3 +2009,513 @@ def build_overview(user=None) -> dict:
     except Exception:
         pass
     return data
+
+# ── Live-public Paper dashboard completion (2026-12-15) ─────────────────
+# Operational Paper mode must use the real public feed (AutoFeed on a normal
+# host, VercelFeedProvider on Vercel) and never silently fall back to
+# synthetic prices. AutoFeed now exposes fetch() (MarketProvider protocol),
+# but build_overview/_analysis/health/config only recognised
+# VercelFeedProvider as "live public". This section:
+#   * recognises AutoFeed as live-public (synthetic only if explicitly so),
+#   * reports an honest feed heartbeat (LIVE/REFERENCE/STALE/OFFLINE/SYNTHETIC),
+#   * returns no-data (never invented numbers) when the live feed is down,
+#   * keeps /api/cycle answering with that honest overview in that case,
+#   * starts the Paper-only runner from serve() (PaperBroker only; the
+#     runner itself refuses live brokers and blocks stale/offline/synthetic).
+from .live.feeds import AutoFeed as _BbAutoFeed
+
+
+def _bb_is_synthetic_provider(provider) -> bool:
+    if provider is None:
+        return False
+    if isinstance(provider, SyntheticProvider):
+        return True
+    return str(getattr(provider, "mode", "") or "").strip().lower() == "synthetic"
+
+
+def _bb_is_live_public_provider(provider) -> bool:
+    if provider is None or _bb_is_synthetic_provider(provider):
+        return False
+    if isinstance(provider, VercelFeedProvider):
+        return True
+    return isinstance(provider, _BbAutoFeed)
+
+
+def _bb_provider_status(provider) -> dict:
+    if provider is None:
+        return {}
+    fn = getattr(provider, "status_snapshot", None)
+    if not callable(fn):
+        return {}
+    try:
+        if isinstance(provider, VercelFeedProvider):
+            st = fn(getattr(CFG, "symbol", "BTCUSDT"))
+        else:
+            st = fn()
+    except TypeError:
+        try:
+            st = fn()
+        except Exception:
+            return {}
+    except Exception:
+        return {}
+    return st if isinstance(st, dict) else {}
+
+
+def _bb_provider_source(provider):
+    src = getattr(provider, "last_source", None)
+    if src and str(src) != "none":
+        return str(src)
+    active = getattr(provider, "active", None)
+    if active and str(active) != "none":
+        return str(active)
+    st = _bb_provider_status(provider)
+    src = st.get("source")
+    return str(src) if src and str(src) != "none" else None
+
+
+def _bb_feed_heartbeat(market_source, provider=None, engine=None) -> dict:
+    """Honest feed state: LIVE / REFERENCE / STALE / OFFLINE / SYNTHETIC."""
+    engine = engine or {}
+    if market_source == "synthetic-paper":
+        return {"state": "SYNTHETIC", "source": "synthetic", "live": False,
+                "stale": False, "last_tick_at": None, "last_error": None,
+                "quality": "synthetic_fallback"}
+    if market_source == "engine":
+        live = bool(engine.get("feed_live"))
+        stale = bool(engine.get("feed_stale"))
+        state = "STALE" if stale else ("LIVE" if live else "OFFLINE")
+        return {"state": state, "source": engine.get("feed"), "live": live,
+                "stale": stale, "last_tick_at": engine.get("feed_last_tick_at"),
+                "last_error": engine.get("feed_last_error"), "quality": None}
+    if market_source == "live-public":
+        st = _bb_provider_status(provider)
+        quality = st.get("quality")
+        stale = bool(st.get("stale"))
+        live = bool(st.get("live"))
+        src = _bb_provider_source(provider)
+        if quality == "reference_real" and not stale:
+            state = "REFERENCE"
+        elif stale:
+            state = "STALE"
+        elif live or src:
+            state = "LIVE"
+        else:
+            state = "OFFLINE"
+        return {"state": state, "source": src, "live": live, "stale": stale,
+                "last_tick_at": st.get("last_tick_at"),
+                "last_error": st.get("last_error"), "quality": quality}
+    return {"state": "OFFLINE", "source": None, "live": False, "stale": True,
+            "last_tick_at": None, "last_error": None, "quality": None}
+
+
+# Faster failover for the operational provider: a dead source must surface as
+# OFFLINE quickly instead of stalling every overview poll for ~18s of retries.
+try:
+    _bb_prov = STATE["hub"].provider
+    if isinstance(_bb_prov, _BbAutoFeed) and str(
+            getattr(_bb_prov, "mode", "") or "").strip().lower() != "synthetic":
+        try:
+            _bb_timeout = float(os.environ.get("BLACKBIRD_FEED_TIMEOUT") or 4.0)
+        except (TypeError, ValueError):
+            _bb_timeout = 4.0
+        try:
+            _bb_retries = int(float(os.environ.get("BLACKBIRD_FEED_RETRIES") or 1))
+        except (TypeError, ValueError):
+            _bb_retries = 1
+        STATE["hub"].provider = _BbAutoFeed(
+            mode=getattr(_bb_prov, "mode", "auto"),
+            interval=str(getattr(_bb_prov, "interval", "5") or "5"),
+            frankfurter_base_url=getattr(
+                getattr(_bb_prov, "_frankfurter", None), "base_url", None),
+            timeout=_bb_timeout,
+            retry_attempts=max(1, _bb_retries),
+            retry_delay=0.2,
+        )
+except Exception:
+    pass
+
+
+_bb_prev_analysis = _analysis
+
+
+def _analysis(engine=None) -> dict:  # noqa: F811 - patched (see section header)
+    _provider = getattr(STATE.get("hub"), "provider", None)
+    if (_bb_is_live_public_provider(_provider)
+            and not (engine and engine.get("status_file_exists"))
+            and not (engine and engine.get("available")
+                     and not engine.get("_live_public"))):
+        try:
+            market_snapshot()
+        except Exception:
+            return {
+                "healthy": True, "live": False, "data_source": "no-data",
+                "opinions": [{
+                    "id": "analysis_provenance", "source": "سیستم تحلیل",
+                    "summary": "فید عمومی زنده در دسترس نیست؛ هیچ عدد بازاری جعل نشده است.",
+                    "detail": "همهٔ منابع عمومی فید شکست خوردند؛ داشبورد به‌جای دادهٔ ساختگی، no-data نشان می‌دهد.",
+                    "correctness": 0.0, "confidence": "ندارد",
+                    "supplementary": ["داده: در دسترس نیست (no-data)"],
+                }],
+            }
+        _src = _bb_provider_source(_provider) or "public"
+        return {
+            "healthy": True, "live": False, "data_source": "engine:" + str(_src),
+            "opinions": [{
+                "id": "analysis_provenance", "source": "سیستم تحلیل",
+                "summary": "دادهٔ بازار زندهٔ عمومی بدون کلید است (فید: %s)؛ حساب فقط Paper است." % _src,
+                "detail": "قیمت از منبع عمومی واقعی خوانده شده (بدون کلید API)؛ هیچ عددی جعل نشده و اجرای معامله فقط Paper است.",
+                "correctness": 0.0, "confidence": "ندارد",
+                "supplementary": [
+                    "داده: فید عمومی زنده (بدون کلید API)",
+                    "حساب و چرخه‌ها فقط Paper هستند؛ معاملهٔ زنده انجام نمی‌شود",
+                ],
+            }],
+        }
+    return _bb_prev_analysis(engine)
+
+
+def _bb_no_data_overview(user=None, provider=None, exc=None, engine=None) -> dict:
+    """Honest no-data overview when the live public feed is unreachable."""
+    engine = engine or {}
+    bird = STATE["bird"]
+    try:
+        risk = _risk_view(bird)
+        risk["source"] = "no-data"
+    except Exception:
+        risk = {
+            "limits": {
+                "daily_loss_pct": CFG.daily_loss_limit,
+                "total_loss_pct": CFG.total_loss_limit,
+                "risk_per_trade_pct": CFG.risk_per_trade,
+                "max_trades_day": CFG.max_trades_day,
+                "cooldown_sec": CFG.cooldown_sec,
+            },
+            "usage": {}, "source": "no-data",
+        }
+    try:
+        _entries = len(bird.journal.entries)
+    except Exception:
+        _entries = 0
+    try:
+        _jok = bird.journal.verify()
+    except Exception:
+        _jok = None
+    try:
+        _recent = bird.recent_entries(40)
+    except Exception:
+        _recent = []
+    try:
+        _strategies = BANK.snapshot()
+    except Exception:
+        _strategies = {}
+    try:
+        _biases = bird.biases()
+    except Exception:
+        _biases = []
+    try:
+        _vars = [{
+            "key": f"BLACKBIRD_{f.name.upper()}",
+            "value": mask_secret(f.name, getattr(CFG, f.name)),
+            "critical": f.name.upper() in CONFIG_GUARD.CRITICAL_KEYS,
+            "restart_required": f.name.upper() in CONFIG_GUARD.RESTART_REQUIRED_KEYS,
+            "env_set": f"BLACKBIRD_{f.name.upper()}" in os.environ,
+        } for f in fields(CFG)]
+    except Exception:
+        _vars = None
+    _fs = _bb_feed_heartbeat("no-data", provider, engine)
+    if exc is not None:
+        _fs["last_error"] = f"{type(exc).__name__}: {exc}"[:300]
+    _user_payload = None
+    if user:
+        try:
+            _user_payload = {
+                "email": user.email, "name": user.name, "picture": user.picture,
+                "role": user.role, "role_label": Role.label_fa(user.role),
+                "is_admin": bool(user.has_role(Role.ADMIN)),
+            }
+        except Exception:
+            _user_payload = None
+    return {
+        "feed_status": _fs,
+        "generated_at": float(time.time()),
+        "provenance": {
+            "mode": CFG.mode, "market": "no-data",
+            "engine": "deterministic-rules",
+            "note": "فید عمومی زنده در دسترس نیست؛ هیچ عدد بازاری جعل نشده است.",
+        },
+        "user": _user_payload,
+        "account": {
+            "equity": None, "peak": None, "start_of_day": None,
+            "halted": bool(getattr(bird.account, "halted", False)),
+            "day_key": getattr(bird.account, "day_key", None),
+            "source": "no-data",
+        },
+        "risk": risk,
+        "market": {
+            "symbol": getattr(CFG, "symbol", "BTCUSDT"), "price": None,
+            "vwap": None, "trend": None, "timestamp": None, "stale": True,
+            "source": "no-data", "feed": None,
+            "feed_error": _fs.get("last_error"),
+        },
+        "journal": {
+            "entries": _entries, "ok": _jok, "counts": {},
+            "recent": _recent, "source": "no-data",
+        },
+        "cycle": None,
+        "biases": _biases,
+        "angrybird": {},
+        "strategies": _strategies,
+        "sections": {"analysis": _bb_prev_analysis({"_live_attempted": True})},
+        "engine": {
+            "available": bool(engine.get("available")),
+            "status_file_exists": engine.get("status_file_exists"),
+            "fresh": engine.get("fresh"),
+            "age_seconds": engine.get("age_seconds"),
+            "last_cycle_at": engine.get("last_cycle_at"),
+            "last_error": engine.get("last_error"),
+            "executed": engine.get("executed"),
+            "cycle_seconds": engine.get("cycle_seconds"),
+            "mode": engine.get("mode"),
+            "feed": engine.get("feed"),
+            "feed_live": engine.get("feed_live"),
+            "feed_last_tick_at": engine.get("feed_last_tick_at"),
+            "feed_last_error": engine.get("feed_last_error"),
+            "feed_stale": engine.get("feed_stale"),
+            "feed_sources": engine.get("feed_sources"),
+            "errors": engine.get("errors", []),
+        },
+        "vars": _vars,
+        "errors": [{"section": "live_feed",
+                    "error": type(exc).__name__ if exc is not None else "unavailable"}],
+    }
+
+
+def _bb_apply_live_public(data: dict, provider) -> dict:
+    bird = STATE["bird"]
+    market = data.get("market")
+    if not isinstance(market, dict):
+        market = {}
+        data["market"] = market
+    live_data = STATE.get("data")
+    if market.get("price") is None and live_data is not None:
+        market.update({
+            "symbol": live_data.symbol, "price": live_data.price,
+            "vwap": live_data.vwap, "trend": live_data.trend,
+            "timestamp": live_data.timestamp,
+        })
+        acct = data.get("account")
+        if not isinstance(acct, dict) or acct.get("equity") is None:
+            data["account"] = {
+                "equity": bird.account.equity,
+                "peak": bird.account.peak_equity,
+                "start_of_day": bird.account.start_of_day_equity,
+                "halted": bird.account.halted,
+                "day_key": bird.account.day_key,
+                "source": "live-public-paper",
+            }
+        _risk = data.get("risk")
+        if not isinstance(_risk, dict) or not _risk.get("limits"):
+            try:
+                data["risk"] = _risk_view(bird)
+            except Exception:
+                pass
+        _jr = data.get("journal")
+        if not isinstance(_jr, dict) or not _jr.get("entries"):
+            try:
+                data["journal"] = {
+                    "entries": len(bird.journal.entries),
+                    "ok": bird.journal.verify(), "counts": {},
+                    "recent": bird.recent_entries(40),
+                    "source": "live-public",
+                }
+            except Exception:
+                pass
+    st = _bb_provider_status(provider)
+    _feed_existing = market.get("feed")
+    src = (_bb_provider_source(provider)
+           or (_feed_existing if _feed_existing not in (None, "synthetic") else "public"))
+    market.update({
+        "source": "live-public",
+        "feed": src,
+        "stale": bool(st.get("stale")) or bool(market.get("stale")),
+        "feed_live": bool(st.get("live")),
+        "feed_stale": bool(st.get("stale")),
+        "feed_last_tick_at": st.get("last_tick_at"),
+        "feed_last_error": st.get("last_error"),
+        "quality": st.get("quality"),
+        "feed_state": _bb_feed_heartbeat("live-public", provider, {}).get("state"),
+    })
+    acct = data.get("account")
+    if isinstance(acct, dict) and acct.get("source") == "synthetic-paper":
+        acct["source"] = "live-public-paper"
+    _jr = data.get("journal")
+    if isinstance(_jr, dict) and _jr.get("source") == "synthetic-paper":
+        _jr["source"] = "live-public"
+    data["feed_status"] = _bb_feed_heartbeat("live-public", provider, {})
+    _prov = data.get("provenance")
+    if isinstance(_prov, dict):
+        _prov["market"] = "live-public:" + str(src)
+        _prov["note"] = ("دادهٔ بازار زندهٔ عمومی بدون کلید است؛ حساب فقط "
+                         "Paper است و معاملهٔ زنده انجام نمی‌شود.")
+    if live_data is not None:
+        try:
+            data["generated_at"] = float(
+                STATE.get("data_at")
+                or getattr(live_data, "timestamp", 0)
+                or data.get("generated_at")
+                or time.time())
+        except Exception:
+            pass
+    try:
+        _an = _analysis({"available": True, "_live_public": True,
+                         "feed": src, "status_file_exists": False})
+        _sections = data.get("sections")
+        if isinstance(_sections, dict) and isinstance(_an, dict):
+            _sections["analysis"] = _an
+    except Exception:
+        pass
+    return data
+
+
+_bb_prev_build_overview = build_overview
+
+
+def build_overview(user=None) -> dict:  # noqa: F811 - patched (see header)
+    _provider = getattr(STATE.get("hub"), "provider", None)
+    try:
+        _engine = read_engine_state(cfg=CFG) or {}
+    except Exception:
+        _engine = {}
+    _wants_live = (_bb_is_live_public_provider(_provider)
+                   and not _engine.get("status_file_exists"))
+    if _wants_live:
+        try:
+            market_snapshot()
+        except Exception as exc:  # honest no-data; never invented numbers
+            return _bb_no_data_overview(user, _provider, exc, _engine)
+    data = _bb_prev_build_overview(user)
+    if _wants_live:
+        try:
+            _bb_apply_live_public(data, _provider)
+        except Exception:
+            pass
+    else:
+        try:
+            _ms = (data.get("market") or {}).get("source", "no-data") \
+                if isinstance(data, dict) else "no-data"
+            data["feed_status"] = _bb_feed_heartbeat(_ms, _provider, _engine)
+        except Exception:
+            pass
+    return data
+
+
+# /api/cycle: a dead live feed must still answer with the honest overview.
+_bb_prev_post = Handler._post
+
+
+def _bb_post(self):  # noqa: N802 - method replacement
+    try:
+        return _bb_prev_post(self)
+    except Exception as exc:
+        try:
+            _path = urlparse(getattr(self, "path", "") or "").path
+        except Exception:
+            _path = ""
+        if _path != "/api/cycle":
+            raise
+        _token = self._cookie_token()
+        _session = ACCESS.get_session(_token) if _token else None
+        self._json(build_overview(_session))
+
+
+Handler._post = _bb_post
+
+
+# /healthz + /api/config/public: report AutoFeed as live-public too.
+_bb_prev_get = Handler._get
+
+
+def _bb_get(self):  # noqa: N802 - method replacement
+    try:
+        _path = urlparse(getattr(self, "path", "") or "").path
+    except Exception:
+        _path = ""
+    if _path not in ("/health", "/healthz", "/readyz", "/api/config/public"):
+        return _bb_prev_get(self)
+    _captured: dict = {}
+    _orig_json = self._json
+
+    def _capture(obj, code=200, extra=None):
+        _captured["body"] = obj
+        _captured["code"] = code
+        _captured["extra"] = extra
+
+    self._json = _capture
+    try:
+        _bb_prev_get(self)
+    finally:
+        self._json = _orig_json
+    _body = _captured.get("body")
+    if not isinstance(_body, dict):
+        return
+    _provider = getattr(STATE["hub"], "provider", None)
+    if _path in ("/health", "/healthz", "/readyz"):
+        if _body.get("status") == "ok" and _bb_is_live_public_provider(_provider):
+            try:
+                _engine = read_engine_state(cfg=CFG) or {}
+            except Exception:
+                _engine = {}
+            if not _engine.get("available"):
+                _st = _bb_provider_status(_provider)
+                _body.update({
+                    "feed_provider": ("vercel-live-public"
+                                      if isinstance(_provider, VercelFeedProvider)
+                                      else "autofeed-live-public"),
+                    "feed": _bb_provider_source(_provider) or _st.get("source"),
+                    "feed_live": _st.get("live"),
+                    "feed_last_tick_at": _st.get("last_tick_at"),
+                    "feed_last_error": _st.get("last_error"),
+                    "feed_stale": _st.get("stale"),
+                    "feed_source": _bb_provider_source(_provider) or _st.get("source"),
+                    "feed_sources": _st.get("sources"),
+                    "feed_state": _bb_feed_heartbeat(
+                        "live-public", _provider, {}).get("state"),
+                })
+                if _body.get("feed") in (None, "none"):
+                    _body["feed"] = None
+                    _body["feed_stale"] = True
+    elif _path == "/api/config/public":
+        if ("marker" in _body and not _body.get("engine_available")
+                and _bb_is_live_public_provider(_provider)):
+            try:
+                market_snapshot()
+                _src = _bb_provider_source(_provider) or "public"
+                _body["marker"] = "live-public:" + str(_src)
+                _body["live_public_feed"] = True
+                _body["live_public_source"] = _src
+            except Exception:
+                _body["marker"] = "no-data"
+                _body["live_public_feed"] = True
+                _body["live_public_source"] = _bb_provider_source(_provider)
+    _orig_json(_body, _captured.get("code", 200), _captured.get("extra"))
+
+
+Handler._get = _bb_get
+
+
+# serve(): start the Paper-only runner (real public feed, PaperBroker only).
+_bb_prev_serve = serve
+
+
+def serve(host: str | None = None, port: int | None = None) -> None:  # noqa: F811
+    try:
+        if not is_vercel_environment():
+            from .live.runner import start_paper_runner
+            _prov = getattr(STATE.get("hub"), "provider", None)
+            _runner_feed = _prov if isinstance(_prov, _BbAutoFeed) else None
+            start_paper_runner(cfg=CFG, state=STATE, bird=STATE.get("bird"),
+                               feed=_runner_feed, lock=LOCK)
+    except Exception as exc:
+        print(f"paper runner not started: {type(exc).__name__}: {exc}")
+    return _bb_prev_serve(host, port)

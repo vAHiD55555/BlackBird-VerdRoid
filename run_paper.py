@@ -43,7 +43,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="BlackBird Paper runner (Phase 2)")
     ap.add_argument("--symbol", default="BTCUSDT")
     ap.add_argument("--balance", type=float, default=10_000.0)
-    ap.add_argument("--feed", default="auto", choices=["auto", "bybit", "binance", "frankfurter", "synthetic"])
+    ap.add_argument("--feed", default="auto", choices=["auto", "live", "bybit", "okx", "bitget", "mexc", "binance", "frankfurter", "synthetic"])
     ap.add_argument("--broker", default="paper", help="paper-only runner; forex symbols auto-select forex_paper, live brokers are refused")
     ap.add_argument("--interval", default="5")
     ap.add_argument("--cycles", type=int, default=1)
@@ -80,19 +80,21 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
 
     # Resolve the real feed source once; label quality honestly.
-    feed = AutoFeed(cfg.feed, getattr(cfg, "frankfurter_base_url", "https://api.frankfurter.dev/v1"))
+    feed = AutoFeed(cfg.feed, interval=getattr(cfg, "interval", "5"), frankfurter_base_url=getattr(cfg, "frankfurter_base_url", "https://api.frankfurter.dev/v1"))
     probe_price, probe_err = None, ""
     try:
         probe_price = feed.ticker(cfg.symbol)
     except Exception as e:  # noqa: BLE001 - journal it, keep plumbing test alive
         probe_err = f"{type(e).__name__}: {e}"
-    active = getattr(feed, "active", "synthetic")
-    if active in ("bybit", "binance"):
+    active = getattr(feed, "active", "unavailable")
+    if active in ("bybit", "binance", "okx", "bitget", "mexc"):
         feed_quality = "real"
     elif active == "frankfurter":
         feed_quality = "reference_real"
-    else:
+    elif active == "synthetic":
         feed_quality = "synthetic_fallback"
+    else:
+        feed_quality = "unavailable"
 
     records = []
     for k in range(max(1, args.cycles)):
@@ -131,7 +133,7 @@ def main() -> int:
     if feed_quality == "reference_real":
         print("WARNING: Frankfurter daily reference rate — analytic Paper only, NOT promotable to live trading (not a tradable quote).")
     elif feed_quality != "real":
-        print("WARNING: synthetic fallback — plumbing smoke test only, NOT promotable. Re-run with a real feed (auto/bybit/binance).")
+        print(f"WARNING: feed_quality={feed_quality} — NOT promotable. Re-run with a real feed (auto).")
     return 0
 
 

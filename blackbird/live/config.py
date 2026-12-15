@@ -340,3 +340,34 @@ class LiveConfig:
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("w", encoding="utf-8") as fh:
             json.dump(self.as_dict(), fh, ensure_ascii=False, indent=2)
+
+# ---------- Feed-mode compatibility ----------
+# LiveConfig.validate() originally accepted only
+# auto|bybit|binance|synthetic|frankfurter, while AutoFeed also supports
+# live|okx|bitget|mexc (public feeds). Accept those modes here, and normalise
+# mode/feed/broker casing after __post_init__ so "OKX"/"Auto" from env or
+# config.json cannot drift from the lowercase values the feed code expects.
+_orig_liveconfig_post_init = LiveConfig.__post_init__
+
+
+def _liveconfig_post_init(self) -> None:
+    _orig_liveconfig_post_init(self)
+    self.mode = str(self.mode or "paper").strip().lower()
+    self.feed = str(self.feed or "auto").strip().lower()
+    self.broker = str(self.broker or "auto").strip().lower()
+
+
+LiveConfig.__post_init__ = _liveconfig_post_init
+
+_orig_liveconfig_validate = LiveConfig.validate
+
+
+def _liveconfig_validate(self) -> list[str]:
+    errors = _orig_liveconfig_validate(self)
+    if str(getattr(self, "feed", "") or "").strip().lower() in (
+            "live", "okx", "bitget", "mexc"):
+        errors = [e for e in errors if not str(e).startswith("FEED نامعتبر")]
+    return errors
+
+
+LiveConfig.validate = _liveconfig_validate

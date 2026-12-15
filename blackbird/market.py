@@ -44,7 +44,18 @@ class MarketHub:
         self.provider = provider or SyntheticProvider()
 
     def snapshot(self, symbol: str = "BTCUSDT") -> MarketData:
-        return self.provider.fetch(symbol)
+        # Preferred protocol is fetch(symbol); AutoFeed exposes market(symbol)
+        # (and a fetch() alias). Accept both so a real-feed provider can be
+        # injected without silently falling back to synthetic data.
+        fetch = getattr(self.provider, "fetch", None)
+        if callable(fetch):
+            return fetch(symbol)
+        market = getattr(self.provider, "market", None)
+        if callable(market):
+            return market(symbol)
+        raise TypeError(
+            f"market provider {type(self.provider).__name__} "
+            "has no fetch()/market()")
 
     def dual_price(self, reference: float) -> tuple[float, float]:
         """دو قیمت مستقل (Bybit/Binance) حول قیمت مرجع برای صحت‌سنجی."""

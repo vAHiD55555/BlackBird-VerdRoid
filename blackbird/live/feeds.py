@@ -630,3 +630,31 @@ class AutoFeed:
                               vwap=round(vwap, 2), trend=trend,
                               timestamp=time.time())
         raise self._fail(errors)
+
+# ---------- MarketProvider compatibility (MarketHub) ----------
+# MarketHub expects provider.fetch(symbol) -> MarketData (blackbird/market.py).
+# AutoFeed's native API is market()/ticker()/candles(); expose fetch() aliases
+# so AutoFeed can be used directly as a MarketHub provider. On total feed
+# failure market() raises LiveError (honest no-data) — never synthetic prices.
+def _autofeed_fetch(self, symbol: str = "BTCUSDT") -> MarketData:
+    return self.market(str(symbol or "BTCUSDT").strip().upper() or "BTCUSDT")
+
+
+def _autofeed_fetch_market(self, symbol: str = "BTCUSDT") -> MarketData:
+    return self.market(str(symbol or "BTCUSDT").strip().upper() or "BTCUSDT")
+
+
+def _autofeed_last_source(self) -> Optional[str]:
+    active = getattr(self, "active", None)
+    return str(active) if active and str(active) != "none" else None
+
+
+def _autofeed_last_error(self) -> Optional[str]:
+    return getattr(self, "_last_error", None) or getattr(self, "_config_error", None)
+
+
+AutoFeed.name = "autofeed"  # type: ignore[attr-defined]
+AutoFeed.fetch = _autofeed_fetch  # type: ignore[attr-defined]
+AutoFeed.fetch_market = _autofeed_fetch_market  # type: ignore[attr-defined]
+AutoFeed.last_source = property(_autofeed_last_source)  # type: ignore[attr-defined]
+AutoFeed.last_error = property(_autofeed_last_error)  # type: ignore[attr-defined]

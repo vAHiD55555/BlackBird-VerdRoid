@@ -243,3 +243,78 @@ window.__bbBoot.then(function(u){if(u){enter(u.role,u.label);if(typeof loadNews=
   setInterval(loadPositions, 60000);
 })();
 </script>
+
+<script>
+(function () {
+  "use strict";
+  function $(s) { return document.querySelector(s); }
+  function $$(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
+  function money(n) { return Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function pctOf(a, b) { return b ? Math.min(100, Math.max(0, a / b * 100)) + "%" : "0%"; }
+  // Honest placeholders until the overview arrives: no demo numbers on screen.
+  var bal0 = $(".balance.latin"); if (bal0) bal0.textContent = "—";
+  var gv0 = $(".growth.latin"); if (gv0) gv0.textContent = "—";
+  $$(".metrics .metric b").forEach(function (e) { e.textContent = "—"; });
+  $$(".risk-row .risk strong").forEach(function (e) { e.textContent = "—"; });
+  function load() {
+    fetch("/api/overview", { cache: "no-store", credentials: "same-origin", headers: { "Accept": "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (d) {
+        if (!d) return;
+        var acct = d.account || {}, mkt = d.market || {}, risk = d.risk || {};
+        var limits = risk.limits || {}, usage = risk.usage || {}, fs = d.feed_status || {};
+        var bal = $(".balance.latin");
+        if (bal && acct.equity != null) bal.textContent = "$" + money(acct.equity);
+        var gv = $(".growth.latin");
+        if (gv && acct.equity != null && acct.start_of_day != null) {
+          var ch = (acct.equity - acct.start_of_day) / Math.max(1e-9, acct.start_of_day) * 100;
+          gv.textContent = (ch >= 0 ? "▲ " : "▼ ") + ch.toFixed(2) + "%";
+          gv.className = "growth latin " + (ch >= 0 ? "positive" : "negative");
+        }
+        var pl = document.getElementById("bbPriceLine");
+        if (!pl && bal) {
+          pl = document.createElement("div"); pl.id = "bbPriceLine";
+          pl.className = "muted latin"; bal.parentNode.insertBefore(pl, bal.nextSibling);
+        }
+        if (pl) {
+          if (mkt.price != null) {
+            pl.textContent = "قیمت: " + money(mkt.price) + " · منبع: " + (mkt.feed || "—") + (mkt.stale ? " · کهنه" : "") + (fs.state ? " · " + fs.state : "");
+          } else {
+            pl.textContent = "قیمت: — · بدون داده" + (fs.state ? " · " + fs.state : "");
+          }
+        }
+        // risk API values are fractions (0.005 = 0.50%); drawdown is a fraction too.
+        var rpt = limits.risk_per_trade != null ? limits.risk_per_trade * 100 : null;
+        var rs = $$(".risk-row .risk strong");
+        if (rs[0]) rs[0].textContent = rpt != null ? rpt.toFixed(2) + "%" : "—";
+        if (rs[1]) rs[1].textContent = usage.drawdown_pct != null ? "-" + (usage.drawdown_pct * 100).toFixed(2) + "%" : "—";
+        var ms = $$(".metrics .metric b");
+        if (ms[0]) {
+          if (acct.equity != null && acct.start_of_day != null) {
+            var tp = acct.equity - acct.start_of_day;
+            ms[0].textContent = (tp >= 0 ? "+$" : "-$") + money(Math.abs(tp));
+            ms[0].className = tp >= 0 ? "positive latin" : "negative latin";
+          } else ms[0].textContent = "—";
+        }
+        if (ms[1]) ms[1].textContent = "—";
+        if (ms[2]) ms[2].textContent = usage.drawdown_pct != null ? "-" + (usage.drawdown_pct * 100).toFixed(1) + "%" : "—";
+        var gbs = $$("#reportsView .gauge-card b");
+        if (gbs[0]) gbs[0].textContent = (rpt != null && limits.risk_per_trade != null) ? rpt.toFixed(2) + " / " + (limits.risk_per_trade * 100).toFixed(2) + "%" : "—";
+        if (gbs[1]) gbs[1].textContent = (usage.daily_loss_pct != null && limits.daily_loss_pct != null) ? (usage.daily_loss_pct * 100).toFixed(2) + " / -" + (limits.daily_loss_pct * 100).toFixed(2) + "%" : "—";
+        if (gbs[2]) gbs[2].textContent = (usage.drawdown_pct != null && limits.drawdown_pct != null) ? "-" + (usage.drawdown_pct * 100).toFixed(1) + " / -" + (limits.drawdown_pct * 100).toFixed(1) + "%" : "—";
+        if (gbs[3]) gbs[3].textContent = "—";
+        var gis = $$("#reportsView .gauge i");
+        if (gis[0]) gis[0].style.width = pctOf(rpt, limits.risk_per_trade != null ? limits.risk_per_trade * 100 : null);
+        if (gis[1]) gis[1].style.width = pctOf(usage.daily_loss_pct, limits.daily_loss_pct);
+        if (gis[2]) gis[2].style.width = pctOf(usage.drawdown_pct, limits.drawdown_pct);
+        if (gis[3]) gis[3].style.width = "0%";
+        var rbs = $$(".risk-row .risk .bar i");
+        if (rbs[0]) rbs[0].style.width = rpt != null ? Math.min(100, rpt / 10) + "%" : "0%";
+        if (rbs[1]) rbs[1].style.width = pctOf(usage.drawdown_pct, limits.drawdown_pct);
+      });
+  }
+  load();
+  setInterval(load, 10000);
+})();
+</script>
