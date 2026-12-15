@@ -60,7 +60,7 @@ COOKIE_NAME = "bb_session"
 MAX_BODY = 64 * 1024
 # نسخهٔ دارایی‌های استاتیک؛ با هر تغییر CSS/JS یکی بالا برود تا کش مرورگر
 # بلافاصله کنار برود (به‌همراه Cache-Control: no-cache برای بازاعتبارسنجی).
-ASSET_VERSION = "3.4.0"
+ASSET_VERSION = "4.0.0"
 # عکس بازار برای همهٔ صفحه‌ها مشترک است تا برچسب «آخرین به‌روزرسانی»
 # در داشبورد و راهنما یک عدد باشد، نه زمان هر درخواست.
 DATA_TTL_SEC = 10.0
@@ -612,7 +612,7 @@ def render_page(path: Path) -> bytes:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "BlackBird/3.1"
+    server_version = "BlackBird/4.0"
     sys_version = ""
 
     def version_string(self) -> str:
