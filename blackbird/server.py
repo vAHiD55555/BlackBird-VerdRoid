@@ -923,7 +923,7 @@ class Handler(BaseHTTPRequestHandler):
         # صفحات
         if path in ("/", "/index.html"):
             if session:
-                self._redirect("/dashboard")
+                self._redirect("/mobile")
             else:
                 self._html(PAGES["demo"])
             return
@@ -990,6 +990,12 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/news":
             try:
+                if not getattr(MEDIA, "items", None):
+                    for _ in range(5):
+                        try:
+                            MEDIA.synthetic_pulse()
+                        except Exception:
+                            pass
                 _snap = MEDIA.snapshot() if hasattr(MEDIA, "snapshot") else {}
             except Exception:
                 _snap = {}
