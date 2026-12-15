@@ -27,6 +27,9 @@ import re
 import secrets
 import threading
 import time
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
 from dataclasses import fields
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -990,33 +993,38 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/news":
             try:
-                if not getattr(MEDIA, "items", None):
-                    for _ in range(5):
-                        try:
-                            MEDIA.synthetic_pulse()
-                        except Exception:
-                            pass
-                _snap = MEDIA.snapshot() if hasattr(MEDIA, "snapshot") else {}
+                _items = fetch_news_rss(8)
             except Exception:
-                _snap = {}
-            _names = {}
-            for _s in (_snap.get("sources", []) or []):
-                if isinstance(_s, dict) and _s.get("id"):
-                    _names[str(_s.get("id"))] = str(_s.get("name") or _s.get("id"))
-            _items = []
-            for _it in (_snap.get("recent", []) or []):
-                if not isinstance(_it, dict):
-                    continue
-                _title = str(_it.get("title") or "").strip()
-                if not _title:
-                    continue
-                _sid = str(_it.get("source_id") or _it.get("source") or "")
-                _items.append({
-                    "title": _title,
-                    "source": _names.get(_sid, _sid or "BlackBird Media"),
-                    "summary": str(_it.get("text") or _it.get("summary") or ""),
-                })
-            self._json({"items": _items[-8:]})
+                _items = []
+            if not _items:
+                try:
+                    if not getattr(MEDIA, "items", None):
+                        for _ in range(5):
+                            try:
+                                MEDIA.synthetic_pulse()
+                            except Exception:
+                                pass
+                    _snap = MEDIA.snapshot() if hasattr(MEDIA, "snapshot") else {}
+                    _names = {}
+                    for _s in (_snap.get("sources", []) or []):
+                        if isinstance(_s, dict) and _s.get("id"):
+                            _names[str(_s.get("id"))] = str(_s.get("name") or _s.get("id"))
+                    _items = []
+                    for _it in (_snap.get("recent", []) or []):
+                        if not isinstance(_it, dict):
+                            continue
+                        _title = str(_it.get("title") or "").strip()
+                        if not _title:
+                            continue
+                        _sid = str(_it.get("source_id") or _it.get("source") or "")
+                        _items.append({
+                            "title": _title,
+                            "source": _names.get(_sid, _sid or "BlackBird Media"),
+                            "summary": str(_it.get("text") or _it.get("summary") or ""),
+                        })
+                except Exception:
+                    _items = []
+            self._json({"items": (_items or [])[-8:]})
             return
 
         # API های داده
@@ -1865,6 +1873,97 @@ class Handler(BaseHTTPRequestHandler):
             import sys
             sys.stderr.write(f"[{self.address_string()}] {fmt % args}\n")
 
+
+
+# ── اخبار RSS واقعی + ترجمه به فارسی ──
+NEWS_SOURCES_RSS = (
+    ("https://www.coindesk.com/arc/outboundfeeds/rss/", "CoinDesk"),
+    ("https://cointelegraph.com/rss", "Cointelegraph"),
+)
+NEWS_RSS_TTL = 60.0
+NEWS_RSS_CACHE = {"at": 0.0, "items": []}
+NEWS_RSS_LOCK = threading.Lock()
+_TRANSLATE_CACHE2 = {}
+_TRANSLATE_LOCK2 = threading.Lock()
+
+_TAG_RE2 = re.compile(r"<[^>]+>")
+_WS_RE2 = re.compile(r"\s+")
+
+
+def _clean_text2(raw, limit=180):
+    text = _TAG_RE2.sub(" ", str(raw or ""))
+    for old, new in (("&nbsp;", " "), ("&amp;", "&"), ("&quot;", '"'),
+                     ("&#39;", "'"), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">")):
+        text = text.replace(old, new)
+    return _WS_RE2.sub(" ", text).strip()[:limit].rstrip()
+
+
+def _translate_to_persian2(text):
+    text = (text or "").strip()
+    if not text:
+        return text
+    with _TRANSLATE_LOCK2:
+        if text in _TRANSLATE_CACHE2:
+            return _TRANSLATE_CACHE2[text]
+    result = text
+    try:
+        import urllib.parse as _up
+        q = _up.quote(text[:490])
+        url = "https://api.mymemory.translated.net/get?q=" + q + "&langpair=en|fa"
+        req = urllib.request.Request(url, headers={"User-Agent": "BlackBird/4.0 (+news)"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            raw = resp.read().decode("utf-8", "replace")
+        data = json.loads(raw)
+        translated = (data.get("responseData") or {}).get("translatedText")
+        if translated:
+            result = str(translated).strip() or text
+    except Exception:
+        result = text
+    with _TRANSLATE_LOCK2:
+        _TRANSLATE_CACHE2[text] = result
+        if len(_TRANSLATE_CACHE2) > 500:
+            for k in list(_TRANSLATE_CACHE2)[:100]:
+                del _TRANSLATE_CACHE2[k]
+    return result
+
+
+def fetch_news_rss(limit=8):
+    now = time.time()
+    with NEWS_RSS_LOCK:
+        if NEWS_RSS_CACHE["items"] and now - NEWS_RSS_CACHE["at"] < NEWS_RSS_TTL:
+            return list(NEWS_RSS_CACHE["items"])
+    items = []
+    for url, name in NEWS_SOURCES_RSS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "BlackBird/4.0 (+news)",
+                                      "Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.5"})
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                raw = resp.read(400000)
+            root = ET.fromstring(raw)
+            channel_title = _clean_text2(root.findtext("channel/title"), 40) or name
+            for node in root.findall(".//item"):
+                title = _clean_text2(node.findtext("title"), 140)
+                if not title:
+                    continue
+                source = _clean_text2(node.findtext("source"), 40) or channel_title
+                source = source.split(":", 1)[0].strip() or channel_title
+                summary = _clean_text2(node.findtext("description"), 180)
+                items.append({
+                    "title": _translate_to_persian2(title),
+                    "source": source[:28],
+                    "summary": _translate_to_persian2(summary) if summary else "",
+                })
+                if len(items) >= limit:
+                    break
+        except Exception:
+            items = []
+        if items:
+            break
+    with NEWS_RSS_LOCK:
+        if items:
+            NEWS_RSS_CACHE["items"] = items
+            NEWS_RSS_CACHE["at"] = now
+        return list(items or NEWS_RSS_CACHE["items"])
 
 def serve(host: str | None = None, port: int | None = None) -> None:
     if host is None:
