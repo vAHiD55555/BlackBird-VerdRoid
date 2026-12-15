@@ -122,7 +122,10 @@ class ConfigGuard:
                requested_by: str = "operator",
                reason: str = "") -> ChangeRequest:
         """تاثیر تغییر متغیر را ارزیابی می‌کند."""
-        old_value = str(getattr(self.cfg, key.lower(), ""))
+        attr = key.lower()
+        if attr.startswith("blackbird_"):
+            attr = attr[len("blackbird_"):]
+        old_value = str(getattr(self.cfg, attr, ""))
         impact = self._compute_impact(key, old_value, new_value)
 
         req = ChangeRequest(
@@ -169,6 +172,15 @@ class ConfigGuard:
             risk = "high"
             desc = f"تغییر {self.CRITICAL_KEYS[key]} — تاثیر بر لایه امنیت و حاکمیت."
 
+        # سفت کردن limitهای ریسک (مقدار جدید <= مقدار فعلی) خودکار تایید می‌شود
+        if key in ("BLACKBIRD_RISK_PER_TRADE", "BLACKBIRD_DAILY_LOSS_LIMIT"):
+            try:
+                if float(new_value) <= float(old_value):
+                    risk = "medium"
+                    desc = f"سفت کردن {self.CRITICAL_KEYS.get(key, key)} — کاهش ریسک، تایید خودکار."
+            except (TypeError, ValueError):
+                pass
+
         if key == "BLACKBIRD_MODE":
             affected.append("cores")
             affected.append("broker")
@@ -186,14 +198,30 @@ class ConfigGuard:
         if key == "BLACKBIRD_RISK_PER_TRADE":
             affected.append("risk")
             affected.append("execution")
-            risk = "high"
-            desc = "تغییر ریسک هر معامله — تاثیر بر حجم معامله و سلامت سرمایه."
+            try:
+                if float(new_value) <= float(old_value):
+                    risk = "medium"
+                    desc = "سفت کردن ریسک هر معامله — کاهش ریسک، تایید خودکار."
+                else:
+                    risk = "high"
+                    desc = "تغییر ریسک هر معامله — تاثیر بر حجم معامله و سلامت سرمایه."
+            except (TypeError, ValueError):
+                risk = "high"
+                desc = "تغییر ریسک هر معامله — تاثیر بر حجم معامله و سلامت سرمایه."
 
         if key == "BLACKBIRD_DAILY_LOSS_LIMIT":
             affected.append("risk")
             affected.append("immune")
-            risk = "high"
-            desc = "تغییر حد ضرر روزانه — تاثیر بر سیستم ایمنی و توقف خودکار."
+            try:
+                if float(new_value) <= float(old_value):
+                    risk = "medium"
+                    desc = "سفت کردن حد ضرر روزانه — کاهش ریسک، تایید خودکار."
+                else:
+                    risk = "high"
+                    desc = "تغییر حد ضرر روزانه — تاثیر بر سیستم ایمنی و توقف خودکار."
+            except (TypeError, ValueError):
+                risk = "high"
+                desc = "تغییر حد ضرر روزانه — تاثیر بر سیستم ایمنی و توقف خودکار."
 
         if key in ("BLACKBIRD_PORT", "BLACKBIRD_HOST"):
             affected.append("network")
