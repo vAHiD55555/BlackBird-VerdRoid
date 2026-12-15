@@ -609,6 +609,10 @@ class AutoFeed:
             return rows
         raise self._fail(errors)
 
+    def fetch(self, symbol: str) -> MarketData:
+        """Provide the market snapshot expected by MarketHub."""
+        return self.market(symbol)
+
     def market(self, symbol: str) -> MarketData:
         """تیکر + کندل از یک منبع واحد (بدون ترکیب منابع در یک عکس)."""
         errors: List[str] = []
