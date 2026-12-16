@@ -1969,8 +1969,12 @@ def serve(host: str | None = None, port: int | None = None) -> None:
     if host is None:
         host = os.environ.get("HOST", "0.0.0.0")
     if port is None:
+        # PaaS hosts set their own port variable: PORT (Hostless, many) or
+        # SERVER_PORT (Bot-Hosting.net). PORT wins when both are present.
+        raw_port = (os.environ.get("PORT") or os.environ.get("SERVER_PORT")
+                    or "20089")
         try:
-            port = int(os.environ.get("PORT", "20089"))
+            port = int(raw_port)
         except ValueError:
             port = 20089
 
