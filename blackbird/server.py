@@ -41,7 +41,7 @@ from .live.bank import StrategyBank
 from .live.config import LiveConfig
 from .live.strategy import Strategy
 from .market import MarketHub, SyntheticProvider
-from .vercel_feed import VercelFeedProvider, is_vercel_environment
+from .vercel_feed import VercelFeedProvider
 from .live.engine_state import read_engine_state as _read_engine_state
 from .models import Account
 
@@ -93,17 +93,18 @@ CFG = LiveConfig.from_env()
 def _initial_market_provider():
     """انتخاب منبع داده در بارگذاری ماژول.
 
-    روی Vercel (بدون موتور دائمی) فید عمومی زندهٔ بدون کلید استفاده می‌شود؛
-    در غیر این صورت رفتار قبلی حفظ می‌شود (Synthetic برای دموی محلی روی داشبورد،
-    و مسیر موتور برای دادهٔ واقعی). ``synthetic`` صریح همیشه سنتتیک می‌ماند.
+    در حالت عملیاتی، فید عمومی زنده و بدون کلید استفاده می‌شود؛
+    Synthetic فقط با تنظیم صریح BLACKBIRD_FEED=synthetic فعال است.
+    اگر همهٔ منابع واقعی شکست بخورند، provider خطا می‌دهد و داشبورد no-data
+    نشان می‌دهد؛ هیچ قیمت ساختگی وارد چرخهٔ Paper نمی‌شود.
     """
     feed_mode = str(getattr(CFG, "feed", "auto") or "auto").strip().lower()
-    if feed_mode != "synthetic" and is_vercel_environment():
-        return VercelFeedProvider(
-            mode=feed_mode,
-            interval=str(getattr(CFG, "interval", "5") or "5"),
-        )
-    return SyntheticProvider(seed=11)
+    if feed_mode == "synthetic":
+        return SyntheticProvider(seed=11)
+    return VercelFeedProvider(
+        mode=feed_mode,
+        interval=str(getattr(CFG, "interval", "5") or "5"),
+    )
 
 
 STATE = {
