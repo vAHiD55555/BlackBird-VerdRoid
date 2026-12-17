@@ -1757,7 +1757,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _github_redirect_uri(self) -> str:
         configured = (os.environ.get("GITHUB_REDIRECT_URI", "") or "").strip()
-        host = (self.headers.get("Host", "") or "").split(",")[0].strip()
+        host = (self.headers.get("X-Forwarded-Host", "") or "").split(",")[0].strip()
+        if not host:
+            host = (self.headers.get("Host", "") or "").split(",")[0].strip()
         # Keep the callback on the host the user is actually on, so the gate
         # and session cookies (host-only) stay valid. The configured URI is
         # only a fallback for local requests without a public Host header.
