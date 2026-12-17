@@ -2,6 +2,31 @@
 import os, subprocess, sys, time, urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_dotenv():
+    """Load .env (KEY=VALUE) into os.environ without overriding existing vars."""
+    try:
+        with open(os.path.join(ROOT, ".env"), "r", encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].strip()
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_dotenv()
 PUBLIC_PORT = os.environ.get("PORT", "20089")
 INTERNAL_PORT = "20091"
 INTERNAL_URL = "http://127.0.0.1:" + INTERNAL_PORT
