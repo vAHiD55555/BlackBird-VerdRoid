@@ -28,6 +28,7 @@ from .performance_ai import (
     _router_analysis,
     _merge_intervals,
 )
+from .model_onduty import build_on_duty
 
 
 # ---------- intervals ----------
@@ -312,7 +313,12 @@ def build_performance(cfg: Any = None, *, now: Optional[float] = None,
             "floating_pnl": live.get("floating_pnl") if is_open else (0.0 if not is_open else None),
         })
 
+    if router is None:
+        router = fetch_ai_router()
     ai_vs_sys = _ai_vs_system(trades, live, cfg, snaps, router=router, now=now)
+    ai_vs_sys["model_on_duty"] = build_on_duty(
+        cfg, now=now, router=router, trades=trades, live=live
+    )
     missing = []
     for key, val in (("equity", equity), ("peak_equity", peak),
                      ("floating_pnl", live.get("floating_pnl")),
@@ -364,6 +370,15 @@ def build_performance(cfg: Any = None, *, now: Optional[float] = None,
             "notes": "همهٔ اعداد از پرونده‌های واقعی موتور و روتر خوانده می‌شوند؛ دادهٔ غایب نامشخص است.",
         },
     }
+
+
+def model_on_duty_payload(cfg: Any = None, *, now: Optional[float] = None,
+                          router: Optional[dict] = None) -> dict:
+    """Return model-on-duty state for GET /api/model/onduty."""
+    now = time.time() if now is None else float(now)
+    if router is None:
+        router = fetch_ai_router()
+    return build_on_duty(cfg, now=now, router=router)
 
 
 def trades_payload(cfg: Any = None, *, limit: int = 200, symbol: Optional[str] = None,
