@@ -191,5 +191,6 @@ copy.animate([{opacity:1,filter:'blur(0)'},{opacity:0,filter:'blur(8px)'}],{dura
 await move.finished;
 mark.style.display='none';dock.style.visibility='visible';dock.classList.add('arrived');splash.classList.add('hidden');$('#bottomNav').classList.add('hidden');
 }
-window.__bbBoot.then(function(u){if(u){enter(u.role,u.label);if(typeof loadNews==='function')loadNews();}else{showView('login');runIntro();}}).catch(function(){showView('login');runIntro();});
+window.__bbBoot.then(function(u){if(u){var sp=document.getElementById('splash');if(sp)sp.classList.add('hidden');var dk=document.getElementById('brandDock');if(dk){dk.style.display='block';dk.style.visibility='visible';dk.classList.add('arrived');}enter(u.role,u.label);if(typeof loadNews==='function')loadNews();}else{showView('login');runIntro();}}).catch(function(){showView('login');runIntro();});
+setTimeout(function(){var sp=document.getElementById('splash');if(sp&&!sp.classList.contains('hidden')){sp.classList.add('hidden');var dk=document.getElementById('brandDock');if(dk){dk.style.display='block';dk.style.visibility='visible';dk.classList.add('arrived');}}},12000);
 </script></body></html>
