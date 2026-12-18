@@ -7,6 +7,7 @@
 <title>کارنامه و عملکرد — بلک‌برد</title>
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/performance.css?v=__ASSET_VERSION__">
+<link rel="stylesheet" href="/static/onduty.css?v=__ASSET_VERSION__">
 </head>
 <body>
 <div class="perf-shell">
@@ -59,6 +60,14 @@
       </div>
     </section>
 
+    <section class="onduty-card" id="ondutySection" aria-labelledby="ondutyTitle" data-onduty-manual="1">
+      <div class="onduty-head">
+        <h2 id="ondutyTitle" class="onduty-title">مدل کشیک</h2>
+        <span class="onduty-badge" id="ondutyBadge">نامشخص</span>
+      </div>
+      <div class="onduty-body" id="ondutyBody"><p class="onduty-note">در حال خواندن وضعیت کشیک مدل…</p></div>
+    </section>
+
     <section aria-labelledby="aiTitle">
       <h2 id="aiTitle" class="sec-title">مقایسهٔ ساعات کار با مدل و سیستم بدون مدل</h2>
       <div class="panel ai-panel">
@@ -71,14 +80,14 @@
           <div class="side-card ai">
             <h3>کار با مدل هوش مصنوعی</h3>
             <div class="row"><span>ساعات فعال</span><b id="aiHours" class="ltr">نامشخص</b></div>
-            <div class="row"><span>تعداد معامله</span><b id="aiTrades">نامشخص</b></div>
+            <div class="row"><span>تعداد معامله</span><b id="aiTrades" class="">نامشخص</b></div>
             <div class="row"><span>سود تحقق‌یافته</span><b id="aiPnl" class="ltr">نامشخص</b></div>
             <div class="row"><span>سود به ازای هر ساعت فعال</span><b id="aiRate" class="ltr">نامشخص</b></div>
           </div>
           <div class="side-card sys">
             <h3>سیستم بدون مدل (قاعده‌محور)</h3>
             <div class="row"><span>ساعات فعال</span><b id="sysHours" class="ltr">نامشخص</b></div>
-            <div class="row"><span>تعداد معامله</span><b id="sysTrades">نامشخص</b></div>
+            <div class="row"><span>تعداد معامله</span><b id="sysTrades" class="">نامشخص</b></div>
             <div class="row"><span>سود تحقق‌یافته</span><b id="sysPnl" class="ltr">نامشخص</b></div>
             <div class="row"><span>سود به ازای هر ساعت فعال</span><b id="sysRate" class="ltr">نامشخص</b></div>
           </div>
@@ -128,6 +137,7 @@
     <p><a href="/dashboard">داشبورد کامل</a> · <a href="/mobile">داشبورد موبایل</a></p>
   </footer>
 </div>
+<script src="/static/model_onduty.js?v=__ASSET_VERSION__" defer></script>
 <script src="/static/performance.js?v=__ASSET_VERSION__" defer></script>
 </body>
 </html>

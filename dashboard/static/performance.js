@@ -339,7 +339,7 @@
     ctx.fillText("افت از سقف: " + fa(maxDD, 2) + "٪", cssW - padR, ddTop + 11);
   }
 
-  function render(perf, trades) {
+  function render(perf, trades, duty) {
     S.perf = perf; S.trades = trades;
     setText("updatedAt", "آخرین به‌روزرسانی: " + timeFa(perf && perf.generated_at));
     setText("modePill", "حالت: " + ((perf && perf.mode) || MISSING));
@@ -348,6 +348,9 @@
     renderSymbols(perf);
     renderTrades(trades);
     drawChart(perf);
+    if (window.BBOnduty && typeof window.BBOnduty.render === "function") {
+      window.BBOnduty.render(duty || (perf && perf.ai_vs_system && perf.ai_vs_system.model_on_duty) || null);
+    }
   }
 
   function handleAuth(res) {
@@ -364,16 +367,24 @@
     var btn = $("refreshBtn");
     if (btn) btn.disabled = true;
     showError("");
+    var dutyReq = fetch("/api/model/onduty", { credentials: "same-origin", cache: "no-store" })
+      .then(handleAuth)
+      .then(function (res) {
+        if (!res || !res.ok) return null;
+        return res.json().catch(function () { return null; });
+      })
+      .catch(function () { return null; });
     Promise.all([
       fetch("/api/performance", { credentials: "same-origin", cache: "no-store" }).then(handleAuth),
-      fetch("/api/performance/trades?limit=250", { credentials: "same-origin", cache: "no-store" }).then(handleAuth)
+      fetch("/api/performance/trades?limit=250", { credentials: "same-origin", cache: "no-store" }).then(handleAuth),
+      dutyReq
     ]).then(function (responses) {
       if (!responses[0] || !responses[1]) return null;
       if (!responses[0].ok || !responses[1].ok) throw new Error("پاسخ سرور نامعتبر بود");
-      return Promise.all([responses[0].json(), responses[1].json()]);
+      return Promise.all([responses[0].json(), responses[1].json(), Promise.resolve(responses[2])]);
     }).then(function (data) {
       if (!data) return;
-      render(data[0], data[1]);
+      render(data[0], data[1], data[2]);
     }).catch(function () {
       showError("دریافت دادهٔ عملکرد ناموفق بود. اتصال به سرور را بررسی کنید.");
     }).finally(function () {
