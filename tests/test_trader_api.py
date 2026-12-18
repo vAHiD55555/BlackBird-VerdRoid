@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import threading
 import time
@@ -11,13 +12,52 @@ import uuid
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
+
+
+class FakeFeed:
+    """Offline stand-in for AutoFeed with explicit per-symbol freshness status."""
+
+    def __init__(self, prices, *, stale=False, source="bybit", quality="real",
+                 age=0.0, stale_after=180.0, error=None):
+        self.prices = dict(prices)
+        self.stale = stale
+        self.source = source
+        self.quality = quality
+        self.age = age
+        self.stale_after = stale_after
+        self.error = error
+        self.requested = []
+        self.last_tick_at = time.time() - age
+
+    def ticker(self, symbol):
+        self.requested.append(symbol)
+        if self.error is not None:
+            raise self.error
+        if symbol not in self.prices:
+            raise RuntimeError(f"no price for {symbol}")
+        if self.age <= 0:
+            self.last_tick_at = time.time()
+        return float(self.prices[symbol])
+
+    def status_snapshot(self):
+        return {
+            "source": self.source,
+            "quality": self.quality,
+            "stale": self.stale,
+            "stale_after_sec": self.stale_after,
+            "last_tick_age_sec": self.age,
+            "last_tick_at": self.last_tick_at,
+        }
 
 
 class TestTraderApi(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from blackbird import server
+        from blackbird.live import trader_api
         cls.server = server
+        cls.trader_api = trader_api
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         cls.port = cls.httpd.server_address[1]
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
@@ -187,17 +227,19 @@ class TestTraderApi(unittest.TestCase):
         self.assertEqual(body["code"], "KILL_SWITCH")
 
     def test_stale_data_rejected(self):
-        self.write_engine_status(ts=time.time() - 600)
-        _, _, body = self.post_intent(self.intent())
-        self.assertEqual(body["code"], "STALE_DATA")
+        with mock.patch.object(self.trader_api, "_build_feed",
+                               side_effect=RuntimeError("offline")):
+            self.write_engine_status(ts=time.time() - 600)
+            _, _, body = self.post_intent(self.intent())
+            self.assertEqual(body["code"], "STALE_DATA")
 
-        self.write_engine_status(feed_stale=True)
-        _, _, body = self.post_intent(self.intent())
-        self.assertEqual(body["code"], "STALE_DATA")
+            self.write_engine_status(feed_stale=True)
+            _, _, body = self.post_intent(self.intent())
+            self.assertEqual(body["code"], "STALE_DATA")
 
-        (self.var / "engine_status.json").unlink()
-        _, _, body = self.post_intent(self.intent())
-        self.assertEqual(body["code"], "STALE_DATA")
+            (self.var / "engine_status.json").unlink()
+            _, _, body = self.post_intent(self.intent())
+            self.assertEqual(body["code"], "STALE_DATA")
 
     def test_invalid_fields_rejected(self):
         cases = [
@@ -317,6 +359,108 @@ class TestTraderApi(unittest.TestCase):
     def test_admin_session_also_allowed(self):
         _, _, body = self.post_intent(self.intent(), role="admin")
         self.assertTrue(body["accepted"], body)
+
+    # ---------- multi-symbol paper pricing ----------
+    def _open_eth(self, feed, *, size=0.4):
+        self.server.CFG.symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT"]
+        body = self.intent(symbol="ETHUSDT", size=size, entry=None,
+                           stop=2900.0, target=3200.0)
+        _, _, opened = self.post_intent(body)
+        return opened
+
+    def test_multi_symbol_open_uses_non_btc_mark(self):
+        feed = FakeFeed({"ETHUSDT": 3000.0, "BTCUSDT": 100_000.0})
+        with mock.patch.object(self.trader_api, "_build_feed", return_value=feed):
+            opened = self._open_eth(feed)
+        self.assertTrue(opened["accepted"], opened)
+        self.assertEqual(opened["symbol"], "ETHUSDT")
+        self.assertAlmostEqual(opened["entry"], 3000.0)
+        self.assertIn("ETHUSDT", feed.requested)
+        state = json.loads((self.var / "live_state.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["open"]["symbol"], "ETHUSDT")
+        self.assertAlmostEqual(state["open"]["entry"], 3000.0)
+        broker = json.loads((self.var / "broker_paper.json").read_text(encoding="utf-8"))
+        self.assertAlmostEqual(broker["entry"], 3000.0)
+        self.assertAlmostEqual(broker["qty"], 0.4)
+
+    def test_positions_returns_open_symbol_mark(self):
+        feed = FakeFeed({"ETHUSDT": 3000.0, "BTCUSDT": 100_000.0})
+        with mock.patch.object(self.trader_api, "_build_feed", return_value=feed):
+            opened = self._open_eth(feed)
+            self.assertTrue(opened["accepted"], opened)
+            feed.prices["ETHUSDT"] = 3100.0
+            _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertTrue(pos["ok"])
+        self.assertEqual(pos["symbol"], "ETHUSDT")
+        self.assertAlmostEqual(pos["mark"], 3100.0)
+        self.assertEqual(len(pos["positions"]), 1)
+        p = pos["positions"][0]
+        self.assertEqual(p["symbol"], "ETHUSDT")
+        self.assertAlmostEqual(p["mark"], 3100.0)
+        self.assertAlmostEqual(p["unrealized"], 40.0)
+        self.assertAlmostEqual(pos["account"]["entry"], 3000.0)
+        self.assertAlmostEqual(pos["account"]["qty"], 0.4)
+        self.assertAlmostEqual(pos["account"]["equity"], 10_039.76, places=4)
+        self.assertEqual(feed.requested, ["ETHUSDT", "ETHUSDT"])
+
+    def test_close_non_btc_position_uses_its_mark(self):
+        feed = FakeFeed({"ETHUSDT": 3000.0, "BTCUSDT": 100_000.0})
+        with mock.patch.object(self.trader_api, "_build_feed", return_value=feed):
+            opened = self._open_eth(feed)
+            self.assertTrue(opened["accepted"], opened)
+            feed.prices["ETHUSDT"] = 3100.0
+            mismatch = self.intent(action="close", side="sell", symbol="BTCUSDT",
+                                   size=0.4, stop=None, target=None,
+                                   technique_id="CLOSE")
+            _, _, bad = self.post_intent(mismatch)
+            self.assertFalse(bad["accepted"])
+            self.assertEqual(bad["code"], "INVALID_INTENT")
+            close_body = self.intent(action="close", side="sell", symbol="ETHUSDT",
+                                     size=0.4, entry=None, stop=None, target=None,
+                                     technique_id="CLOSE")
+            _, _, closed = self.post_intent(close_body)
+            self.assertTrue(closed["accepted"], closed)
+            self.assertEqual(closed["symbol"], "ETHUSDT")
+            self.assertAlmostEqual(closed["exit"], 3100.0)
+            self.assertAlmostEqual(closed["pnl"], 39.752, places=3)
+            _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertEqual(pos["positions"], [])
+        self.assertAlmostEqual(pos["account"]["qty"], 0.0)
+        self.assertAlmostEqual(pos["account"]["realized_pnl"], 39.752, places=3)
+        self.assertEqual(pos["account"]["trades"], 1)
+        self.assertEqual(pos["symbol"], "BTCUSDT")
+        self.assertAlmostEqual(pos["mark"], 100_000.0)
+
+    def test_unknown_symbol_rejected_with_multi_symbol_list(self):
+        self.server.CFG.symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT"]
+        _, _, body = self.post_intent(self.intent(symbol="ADAUSDT"))
+        self.assertFalse(body["accepted"])
+        self.assertEqual(body["code"], "SYMBOL_NOT_ALLOWED")
+
+    def test_non_btc_stale_or_unavailable_feed_rejected(self):
+        self.server.CFG.symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT"]
+        bad_feeds = [
+            FakeFeed({"ETHUSDT": 3000.0}, stale=True),
+            FakeFeed({"ETHUSDT": 3000.0}, age=600.0),
+            FakeFeed({"ETHUSDT": 3000.0}, quality="synthetic_fallback", source="synthetic"),
+            FakeFeed({}, stale=False),
+            FakeFeed({"ETHUSDT": 3000.0}, error=RuntimeError("feed down")),
+        ]
+        for feed in bad_feeds:
+            with mock.patch.object(self.trader_api, "_build_feed", return_value=feed):
+                _, _, body = self.post_intent(self.intent(
+                    symbol="ETHUSDT", size=0.4, entry=None, stop=2900.0, target=3200.0))
+            self.assertFalse(body["accepted"], body)
+            self.assertEqual(body["code"], "STALE_DATA", body)
+        _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertEqual(pos["positions"], [])
+
+    def test_env_symbols_accept_comma_list(self):
+        raw = "BTCUSDT,ETHUSDT,SOLUSDT,DOGEUSDT,LINKUSDT,SUIUSDT,XRPUSDT"
+        expected = raw.split(",")
+        with mock.patch.dict(os.environ, {"BLACKBIRD_SYMBOLS": raw}, clear=False):
+            self.assertEqual(self.trader_api.normalize_symbols(), expected)
+            self.assertTrue(set(expected).issubset(self.trader_api._allowed_symbols(self.server.CFG)))
 
     def test_short_open_and_close(self):
         body = self.intent(side="sell", stop=101_000.0, target=97_000.0,
