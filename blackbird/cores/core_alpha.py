@@ -12,7 +12,10 @@
 
 from __future__ import annotations
 
+import json
+import os
 import time
+from pathlib import Path
 from typing import Optional
 
 from ..core.killswitch import KillSwitch
@@ -23,15 +26,53 @@ from ..live.feeds import AutoFeed
 from ..live.http import LiveError
 from ..live.journal import DiskJournal
 from ..live.plugins import PluginRegistry, register_defaults
-from ..live.rulebook import RuleBook, RuleConfig
 from ..live.sessions import session_for_symbol
 from ..live.spool import Spool
 from ..live.state import Store
 from ..live.tracker import Tracker
 from ..monitor import LOAD_MONITOR
 from ..models import Account, Order, Proposal, Side
+from ..rules.engine import ConstitutionEngine
+from ..rules.schema import ConstitutionError
 
 CORE = "alpha"
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CONSTITUTION_PATH = ROOT / "constitution" / "constitution.yaml"
+CONSTITUTION_PATH = DEFAULT_CONSTITUTION_PATH
+MAX_HOLD_BARS = 12  # خروج زمانی A3.c1 هنوز در قانون اساسی نیست؛ رفتار قبلی tracker حفظ می‌شود
+
+
+def constitution_path() -> Path:
+    override = (os.environ.get("BLACKBIRD_CONSTITUTION_PATH") or "").strip()
+    return Path(override) if override else Path(CONSTITUTION_PATH)
+
+
+def _state_overrides(path: Path) -> dict:
+    state_path = path.parent / "state.json"
+    if not state_path.exists():
+        return {}
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ConstitutionError(f"وضعیت قانون اساسی نامعتبر است ({state_path}): {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ConstitutionError(f"وضعیت قانون اساسی باید نگاشت باشد ({state_path})")
+    overrides = raw.get("overrides") or {}
+    if not isinstance(overrides, dict):
+        raise ConstitutionError(f"بازنویسی‌های قانون اساسی باید نگاشت باشند ({state_path})")
+    return dict(overrides)
+
+
+def load_constitution_engine(path: Optional[Path] = None,
+                             overrides: Optional[dict] = None) -> ConstitutionEngine:
+    """ساخت موتور از قانون اساسی؛ در نبود یا نقص قانون، خطای صریح می‌دهد."""
+    target = Path(path) if path is not None else constitution_path()
+    if not target.is_file():
+        raise ConstitutionError(f"قانون اساسی پیدا نشد: {target}")
+    merged = _state_overrides(target)
+    if overrides:
+        merged.update(overrides)
+    return ConstitutionEngine.from_constitution(str(target), merged)
 
 
 class CoreAlpha:
@@ -45,22 +86,47 @@ class CoreAlpha:
         self.store = Store(self.cfg)
         self.spool = Spool(self.cfg)
         self.journal = DiskJournal(self.cfg, CORE)
-        self.rules = RuleBook(self.cfg)
+        self.rules: Optional[ConstitutionEngine] = None
+        self.rules_error: str = ""
+        self._reload_rules()
         self.bank = StrategyBank(self.cfg)
-        self.tracker = Tracker(self.cfg, self.store, self.broker,
-                               self.rules.rules.max_hold_bars)
+        self.tracker = Tracker(self.cfg, self.store, self.broker, MAX_HOLD_BARS)
         self.plugins = PluginRegistry(self.cfg)
         register_defaults(self.plugins)
         self.last: Optional[dict] = None
 
+    # ---------- قانون اساسی ----------
+    def _reload_rules(self) -> bool:
+        """بارگذاری مجدد قانون اساسی؛ هیچ fallback به RuleBook قدیمی وجود ندارد."""
+        try:
+            self.rules = load_constitution_engine()
+            self.rules_error = ""
+            return True
+        except (ConstitutionError, OSError, ValueError) as exc:
+            self.rules = None
+            self.rules_error = str(exc)
+            return False
+
+    def _rules_for_strategy(self, strategy) -> ConstitutionEngine:
+        if self.rules is None:
+            raise ConstitutionError(self.rules_error or "قانون اساسی بارگذاری نشد")
+        overrides = {}
+        for key, value in (getattr(strategy, "params", None) or {}).items():
+            if key in self.rules.params:
+                overrides[key] = value
+        return load_constitution_engine(overrides=overrides)
+
     # ---------- ابزار ----------
     def _account(self, equity: float) -> Account:
         st = self.store.state
+        params = self.rules.params if self.rules is not None else {}
+        daily_limit = float(params.get("daily_loss_limit", self.cfg.daily_loss_limit))
+        total_limit = float(params.get("total_loss_limit", self.cfg.total_loss_limit))
         return Account(equity=equity,
                        start_of_day_equity=st.start_of_day_equity,
                        peak_equity=st.peak_equity,
-                       daily_loss_limit=self.cfg.daily_loss_limit,
-                       total_loss_limit=self.cfg.total_loss_limit)
+                       daily_loss_limit=daily_limit,
+                       total_loss_limit=total_limit)
 
     def _guard(self, equity: float) -> Optional[str]:
         """KillSwitch + توقف اسپول. خروجی: دلیل توقف یا None."""
@@ -100,7 +166,7 @@ class CoreAlpha:
                     self.bank.record_result(opened_strategy, closed.r_multiple,
                                             closed.pnl)
                 self.spool.put("outcomes", {
-                    "scout": "rulebook", "correct": closed.pnl > 0,
+                    "scout": "constitution", "correct": closed.pnl > 0,
                     "pnl": closed.pnl, "r": closed.r_multiple,
                     "reason": closed.reason, "strategy": opened_strategy})
                 self.journal.append("closed", {
@@ -125,6 +191,13 @@ class CoreAlpha:
         if self.store.state.halted:
             return None
 
+        # قانون اساسی باید معتبر باشد؛ در غیر این صورت هیچ ورودی جدیدی مجاز نیست.
+        if not self._reload_rules():
+            self.journal.append("constitution_error", {
+                "error": self.rules_error, "source": str(constitution_path())})
+            self.store.save()
+            return None
+
         # گارد سشن بازار: ورود جدید در بازار بسته ممنوع؛ مدیریت خروج
         # (بالای همین متد) بدون قید سشن اجرا شده است.
         if getattr(self.cfg, "respect_market_session", True):
@@ -141,11 +214,25 @@ class CoreAlpha:
         # انتخاب ابزار از بانک براساس رژیم بازار
         strategy = self.bank.select(data.trend)
         if strategy is not None:
-            rules = RuleBook(self.cfg, RuleConfig.from_strategy(strategy))
+            try:
+                rules = self._rules_for_strategy(strategy)
+            except (ConstitutionError, OSError, ValueError) as exc:
+                self.rules_error = str(exc)
+                self.journal.append("constitution_error", {
+                    "error": str(exc), "strategy": strategy.id,
+                    "source": str(constitution_path())})
+                self.store.save()
+                return None
             strategy.mark_used()
         else:
             rules = self.rules
             strategy = None
+        if rules is None:
+            self.journal.append("constitution_error", {
+                "error": self.rules_error or "قانون اساسی بارگذاری نشد",
+                "source": str(constitution_path())})
+            self.store.save()
+            return None
         proposal = rules.evaluate(
             candles, mark, self.cfg.symbol, equity,
             self.store.state.trades_today, self.store.state.last_trade_ts,
@@ -168,7 +255,7 @@ class CoreAlpha:
             "confidence": proposal.confidence,
             "strategy": strategy.id if strategy else None})
         self.last = {"id": pid, "proposal": proposal, "equity": equity,
-                     "mark": mark, "strategy": strategy}
+                     "mark": mark, "strategy": strategy, "rules": rules}
         return self.last
 
     # ---------- گام ۲: اجرا (پس از تأیید بتا و گاما) ----------
@@ -208,7 +295,12 @@ class CoreAlpha:
         # پلاگین risk-overlay: ضریب را کاهش می‌دهد (هرگز افزایش)
         overlay = self._risk_overlay(self.last["mark"])
         mult = min(mult, overlay)
-        qty = self.rules.size(prop, self.last["equity"], mult)
+        rules = self.last.get("rules")
+        if rules is None:
+            self.journal.append("constitution_error", {
+                "id": pid, "error": "موتور قانون اساسی برای این پیشنهاد موجود نیست"})
+            return None
+        qty = rules.size(prop, self.last["equity"], mult)
         if qty <= 0:
             self.journal.append("no_size", {"id": pid, "mult": mult,
                                             "overlay": overlay})
@@ -283,6 +375,11 @@ class CoreAlpha:
             "trades_today": self.store.state.trades_today,
             "open_position": bool(self.store._open),
             "last": self.last,
+            "rules_engine": "constitution",
+            "rules_source": str(constitution_path()),
+            "rules_version": (self.rules.constitution_version
+                              if self.rules is not None else None),
+            "rules_error": self.rules_error,
         }
 
 
