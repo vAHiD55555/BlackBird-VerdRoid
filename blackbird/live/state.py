@@ -140,6 +140,16 @@ class Store:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(body, encoding="utf-8")
         os.replace(tmp, self.path)
+        # Append an equity snapshot so performance history survives restarts.
+        try:
+            from .performance import record_equity_snapshot
+            record_equity_snapshot(
+                self.cfg, ts=self.state.updated,
+                equity=self.state.equity,
+                peak_equity=self.state.peak_equity,
+            )
+        except Exception:
+            pass
 
     # ---------- گردش روز ----------
     def roll_day(self) -> bool:
