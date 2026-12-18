@@ -114,14 +114,16 @@ class Tracker:
                 if candle.high >= pos["stop"]:
                     exit_price, reason = pos["stop"], "stop"
 
-        # ۳. حد سود → لیمیت (maker)
+        # ۳. حد سود → لیمیت (maker) — هدف اختیاری است (۰ یا None یعنی بدون هدف)
         if exit_price is None and candle is not None:
-            if is_buy:
-                if candle.high >= pos["target"]:
-                    exit_price, reason = pos["target"], "target"
-            else:
-                if candle.low <= pos["target"]:
-                    exit_price, reason = pos["target"], "target"
+            target = pos.get("target")
+            if target:
+                if is_buy:
+                    if candle.high >= target:
+                        exit_price, reason = target, "target"
+                else:
+                    if candle.low <= target:
+                        exit_price, reason = target, "target"
 
         # ۴. توقف زمانی → بازار
         if exit_price is None and pos["bars"] >= self.max_hold_bars:
@@ -146,7 +148,7 @@ class Tracker:
         trade = ClosedTrade(
             id=str(pos["id"]), symbol=str(pos["symbol"]), side=str(pos["side"]),
             qty=qty, entry=float(pos["entry"]), exit=float(exit_price),
-            stop=float(pos["stop"]), target=float(pos["target"]),
+            stop=float(pos["stop"]), target=float(pos.get("target") or 0.0),
             opened=float(pos["opened"]), closed=time.time(),
             r_multiple=round(pnl / risk, 4), pnl=round(pnl, 6),
             fee=0.0, reason=reason,
