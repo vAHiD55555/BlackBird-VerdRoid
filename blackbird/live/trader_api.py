@@ -28,6 +28,7 @@ from .bank import StrategyBank
 from .brokers import PaperBroker, make_broker
 from .config import LiveConfig
 from .engine_state import read_engine_state
+from .feeds import LIVE_SOURCES, AutoFeed
 from .http import LiveError
 from .instruments import infer_market, normalize_symbol
 from .journal import DiskJournal
@@ -127,15 +128,38 @@ def technique_codes() -> set[str]:
     return out
 
 
+def normalize_symbols(value: Any = None) -> list[str]:
+    """Normalize a symbol list, or the BLACKBIRD_SYMBOLS env value when value is None."""
+    if value is None:
+        value = os.environ.get("BLACKBIRD_SYMBOLS", "")
+    raw: list[Any] = []
+    if isinstance(value, str):
+        for part in value.replace(";", ",").replace("\n", ",").split(","):
+            raw.extend(part.split())
+    else:
+        try:
+            raw = list(value or [])
+        except TypeError:
+            raw = [value]
+    out: list[str] = []
+    for item in raw:
+        n = normalize_symbol(item)
+        if n and n not in out:
+            out.append(n)
+    return out
+
+
 def _allowed_symbols(cfg: LiveConfig) -> set[str]:
     out: set[str] = set()
     try:
-        for item in cfg.normalized_symbols():
-            n = normalize_symbol(item)
-            if n:
-                out.add(n)
+        out.update(normalize_symbols(cfg.normalized_symbols()))
     except Exception:
         pass
+    try:
+        out.update(normalize_symbols(getattr(cfg, "symbols", None) or []))
+    except Exception:
+        pass
+    out.update(normalize_symbols(os.environ.get("BLACKBIRD_SYMBOLS")))
     n = normalize_symbol(cfg.symbol)
     if n:
         out.add(n)
@@ -158,12 +182,72 @@ def engine_context(cfg: LiveConfig) -> dict:
         "available": bool(engine.get("available")),
         "fresh": fresh,
         "price": price,
+        "symbol": normalize_symbol(snap.get("symbol") or ""),
         "timestamp": _num(snap.get("ts")),
         "age_seconds": engine.get("age_seconds"),
         "stale_after_seconds": engine.get("stale_after_seconds"),
         "mode": engine.get("mode"),
         "kill_switch": bool(snap.get("kill_switch")),
     }
+
+
+def _build_feed(cfg: LiveConfig):
+    """Build the existing live AutoFeed chain. Never use synthetic data for marks."""
+    mode = str(getattr(cfg, "feed", "auto") or "auto").strip().lower()
+    if mode not in ("auto", "live", "bybit", "okx", "bitget", "mexc", "binance"):
+        mode = "auto"
+    return AutoFeed(mode=mode, interval=str(getattr(cfg, "interval", "5") or "5"))
+
+
+def _fetch_live_mark(cfg: LiveConfig, symbol: str) -> Optional[float]:
+    """Fetch one symbol's own live price through AutoFeed with a strict freshness check."""
+    try:
+        feed = _build_feed(cfg)
+        price = _num(feed.ticker(symbol))
+        if price is None or price <= 0:
+            return None
+        status = feed.status_snapshot()
+    except Exception:
+        return None
+    if not isinstance(status, dict):
+        return None
+    if status.get("stale") is not False:
+        return None
+    if str(status.get("quality") or "") != "real":
+        return None
+    source = str(status.get("source") or "").strip().lower()
+    if source not in LIVE_SOURCES:
+        return None
+    limit = _num(status.get("stale_after_sec"))
+    age = _num(status.get("last_tick_age_sec"))
+    tick_at = _num(status.get("last_tick_at"))
+    if limit is None or limit <= 0 or age is None or tick_at is None:
+        return None
+    if age < 0 or age > limit:
+        return None
+    wall_age = time.time() - tick_at
+    if wall_age < -5.0 or wall_age > limit:
+        return None
+    return price
+
+
+def resolve_mark(cfg: LiveConfig, symbol: str, ctx: Optional[dict] = None) -> dict:
+    """Resolve the mark for one symbol.
+
+    Prefer the engine snapshot price only when its symbol matches the requested
+    symbol and it is fresh. Otherwise fetch that symbol's own live price.
+    """
+    wanted = normalize_symbol(symbol) or normalize_symbol(cfg.symbol)
+    ctx = ctx if ctx is not None else engine_context(cfg)
+    snap_symbol = normalize_symbol(ctx.get("symbol") or "")
+    snap_price = _num(ctx.get("price"))
+    if (ctx.get("fresh") and snap_symbol and snap_symbol == wanted
+            and snap_price is not None and snap_price > 0):
+        return {"price": snap_price, "source": "engine_snapshot", "fresh": True}
+    live = _fetch_live_mark(cfg, wanted)
+    if live is not None:
+        return {"price": live, "source": "live_feed", "fresh": True}
+    return {"price": None, "source": None, "fresh": False}
 
 
 def _paper_broker(cfg: LiveConfig):
@@ -182,9 +266,12 @@ def positions_payload(cfg: LiveConfig) -> dict:
     broker = _paper_broker(cfg)
     store = Store(cfg)
     st = store.state
-    mark = ctx["price"] if (ctx["fresh"] and ctx["price"] and ctx["price"] > 0) else None
-    eff_mark = mark if mark is not None else (broker.entry if broker.entry else None)
     meta = store._open if isinstance(store._open, dict) else {}
+    has_position = abs(broker.qty) > 1e-12
+    pos_symbol = normalize_symbol(meta.get("symbol") or cfg.symbol) if has_position else normalize_symbol(cfg.symbol)
+    resolved = resolve_mark(cfg, pos_symbol or cfg.symbol, ctx)
+    mark = resolved["price"] if resolved["fresh"] else None
+    eff_mark = mark if mark is not None else (broker.entry if broker.entry else None)
     spool_halt = ""
     try:
         spool_halt = Spool(cfg).halt_reason()
@@ -193,7 +280,7 @@ def positions_payload(cfg: LiveConfig) -> dict:
     halted = bool(st.halted or ctx["kill_switch"] or spool_halt)
 
     positions: list[dict] = []
-    if abs(broker.qty) > 1e-12:
+    if has_position:
         qty = abs(broker.qty)
         side = "buy" if broker.qty > 0 else "sell"
         entry = float(broker.entry or 0.0)
@@ -243,9 +330,10 @@ def positions_payload(cfg: LiveConfig) -> dict:
     return {
         "ok": True,
         "mode": cfg.mode,
-        "symbol": cfg.symbol,
+        "symbol": pos_symbol or cfg.symbol,
         "mark": mark,
         "mark_fresh": bool(mark is not None),
+        "mark_source": resolved["source"],
         "positions": positions,
         "account": account,
     }
@@ -351,7 +439,6 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
     store = Store(cfg)
     store.roll_day()
     ctx = engine_context(cfg)
-    mark = ctx["price"] if (ctx["fresh"] and ctx["price"] and ctx["price"] > 0) else None
     spool = Spool(cfg)
     snapshot_mode = str(ctx.get("mode") or "").strip().lower()
     if snapshot_mode and snapshot_mode != "paper":
@@ -359,6 +446,19 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
 
     if server_halted or store.state.halted or ctx["kill_switch"] or spool.halt_reason():
         return _reject("KILL_SWITCH", "Core kill switch or halt is active; intent refused.")
+
+    meta = store._open if isinstance(store._open, dict) else {}
+    if action == "close":
+        if abs(broker.qty) <= 1e-12:
+            return _reject("NO_POSITION", "No open paper position to close.")
+        mark_symbol = normalize_symbol(meta.get("symbol") or cfg.symbol) or normalize_symbol(cfg.symbol)
+        if symbol != mark_symbol:
+            return _reject("INVALID_INTENT", f"Open position symbol is {mark_symbol}.")
+    else:
+        mark_symbol = symbol
+    resolved = resolve_mark(cfg, mark_symbol, ctx)
+    mark = resolved["price"] if resolved["fresh"] else None
+
     if mark is not None:
         guard_account = Account(
             equity=float(store.state.equity),
@@ -377,8 +477,8 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
             spool.set_halt(reason_halt)
             return _reject("KILL_SWITCH", "Core kill switch or halt is active; intent refused.")
 
-    if not ctx["available"] or not ctx["fresh"] or mark is None or mark <= 0:
-        return _reject("STALE_DATA", "Core engine market data is missing or stale; intent refused.")
+    if mark is None or mark <= 0 or not resolved["fresh"]:
+        return _reject("STALE_DATA", f"Market data for {mark_symbol} is missing or stale; intent refused.")
 
     if action == "open":
         return _open_position(cfg, body, broker=broker, store=store, spool=spool,
