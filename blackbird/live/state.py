@@ -83,6 +83,7 @@ class Store:
         self.cfg = cfg
         self.path = cfg.var_dir / "live_state.json"
         self.trades_path = cfg.var_dir / "trades.jsonl"
+        self._open: Optional[dict] = None
         self.state = self._load()
 
     # ---------- پایه ----------
@@ -100,6 +101,8 @@ class Store:
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
             closed = [ClosedTrade(**t) for t in d.get("closed", [])]
+            op = d.get("open")
+            self._open = dict(op) if isinstance(op, dict) else None
             st = LiveState(
                 equity=float(d.get("equity", self.cfg.balance)),
                 day=str(d.get("day", self._today())),
@@ -132,6 +135,7 @@ class Store:
             "cycles": self.state.cycles,
             "updated": self.state.updated,
             "closed": [asdict(t) for t in self.state.closed[-200:]],
+            "open": self._open,
         }, ensure_ascii=False)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(body, encoding="utf-8")
@@ -193,8 +197,6 @@ class Store:
             "open": self._open,
             "updated": st.updated,
         }
-
-    _open: Optional[dict] = None
 
     def set_open(self, pos: Optional[dict]) -> None:
         self._open = pos
