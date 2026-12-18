@@ -1,0 +1,338 @@
+"""Tests for the paper-only trader API (GET /api/positions, POST /api/trader/intent)."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import threading
+import time
+import unittest
+import uuid
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+
+class TestTraderApi(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from blackbird import server
+        cls.server = server
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.thread.join(timeout=5)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.var = Path(self.tmp.name)
+        cfg = self.server.CFG
+        self._saved = {k: getattr(cfg, k) for k in (
+            "mode", "symbol", "symbols", "balance", "var_dir", "broker",
+            "risk_per_trade", "max_position_fraction", "max_trades_day",
+            "daily_loss_limit", "total_loss_limit", "cooldown_sec",
+            "maker_fee", "taker_fee",
+        )}
+        cfg.mode = "paper"
+        cfg.symbol = "BTCUSDT"
+        cfg.symbols = ["BTCUSDT"]
+        cfg.balance = 10_000.0
+        cfg.var_dir = self.var
+        cfg.broker = "paper"
+        cfg.risk_per_trade = 0.005
+        cfg.max_position_fraction = 0.20
+        cfg.max_trades_day = 30
+        cfg.daily_loss_limit = 0.04
+        cfg.total_loss_limit = 0.12
+        cfg.cooldown_sec = 600.0
+        cfg.maker_fee = 0.0002
+        cfg.taker_fee = 0.0006
+        self.server.STATE["bird"].account.halted = False
+        self.write_engine_status(price=100_000.0, ts=time.time())
+
+    def tearDown(self):
+        for k, v in self._saved.items():
+            setattr(self.server.CFG, k, v)
+        self.tmp.cleanup()
+
+    # ---------- helpers ----------
+    def write_engine_status(self, *, price=100_000.0, ts=None, kill_switch=False,
+                            feed_stale=False, mode="paper"):
+        ts = time.time() if ts is None else ts
+        path = self.var / "engine_status.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "at": "test",
+            "seconds": 0,
+            "executed": False,
+            "error": "",
+            "snapshot": {
+                "ts": ts, "price": price, "symbol": "BTCUSDT",
+                "stale_seconds": 180, "mode": mode,
+                "kill_switch": kill_switch, "feed_stale": feed_stale,
+            },
+        }), encoding="utf-8")
+
+    def write_live_state(self, **overrides):
+        data = {
+            "equity": 10_000.0, "day": time.strftime("%Y-%m-%d", time.gmtime()),
+            "start_of_day_equity": 10_000.0, "peak_equity": 10_000.0,
+            "trades_today": 0, "last_trade_ts": 0.0, "halted": False,
+            "halt_reason": "", "cycles": 0, "updated": time.time(),
+            "closed": [],
+        }
+        data.update(overrides)
+        (self.var / "live_state.json").write_text(json.dumps(data), encoding="utf-8")
+
+    def request(self, method, path, body=None, headers=None):
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=5)
+        hdrs = dict(headers or {})
+        raw = None
+        if body is not None:
+            raw = json.dumps(body).encode("utf-8")
+            hdrs.setdefault("Content-Type", "application/json")
+            hdrs["Content-Length"] = str(len(raw))
+        conn.request(method, path, body=raw, headers=hdrs)
+        response = conn.getresponse()
+        data = response.read()
+        try:
+            payload = json.loads(data.decode("utf-8")) if data else {}
+        except json.JSONDecodeError:
+            payload = {"_raw": data.decode("utf-8", "replace")}
+        result = (response.status, dict(response.getheaders()), payload)
+        conn.close()
+        return result
+
+    def cookie(self, role="user"):
+        sess = self.server.ACCESS.create_session(
+            f"{role}-trader@blackbird.ir", "Trader", "", f"sub-{role}-trader", role
+        )
+        return {"Cookie": f"bb_session={sess.token}"}
+
+    def intent(self, **overrides):
+        body = {
+            "idempotency_key": uuid.uuid4().hex,
+            "paper_only": True,
+            "action": "open",
+            "side": "buy",
+            "symbol": "BTCUSDT",
+            "size": 0.01,
+            "entry": 100_000.0,
+            "stop": 99_000.0,
+            "target": 103_000.0,
+            "technique_id": "T01",
+            "strategy_id": "",
+            "reason": "unit test",
+        }
+        body.update(overrides)
+        return body
+
+    def post_intent(self, body, role="user"):
+        return self.request("POST", "/api/trader/intent", body, self.cookie(role))
+
+    # ---------- tests ----------
+    def test_auth_required(self):
+        status, _, _ = self.request("GET", "/api/positions")
+        self.assertEqual(status, 401)
+        status, _, _ = self.request("POST", "/api/trader/intent",
+                                    self.intent(), {"Content-Type": "application/json"})
+        self.assertEqual(status, 401)
+        status, _, body = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["positions"], [])
+
+    def test_paper_only_and_live_flags_rejected(self):
+        bad = self.intent()
+        bad.pop("paper_only")
+        _, _, body = self.post_intent(bad)
+        self.assertFalse(body["accepted"])
+        self.assertEqual(body["code"], "LIVE_FORBIDDEN")
+
+        _, _, body = self.post_intent(self.intent(paper_only=False))
+        self.assertEqual(body["code"], "LIVE_FORBIDDEN")
+
+        _, _, body = self.post_intent(self.intent(live=True))
+        self.assertEqual(body["code"], "LIVE_FORBIDDEN")
+
+        _, _, body = self.post_intent(self.intent(mode="live"))
+        self.assertEqual(body["code"], "LIVE_FORBIDDEN")
+
+        cfg_mode = self.server.CFG.mode
+        self.server.CFG.mode = "live"
+        try:
+            _, _, body = self.post_intent(self.intent())
+            self.assertEqual(body["code"], "LIVE_FORBIDDEN")
+        finally:
+            self.server.CFG.mode = cfg_mode
+
+        _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertEqual(pos["positions"], [])
+
+    def test_kill_switch_rejected(self):
+        self.write_live_state(halted=True)
+        _, _, body = self.post_intent(self.intent())
+        self.assertFalse(body["accepted"])
+        self.assertEqual(body["code"], "KILL_SWITCH")
+
+        self.write_live_state(halted=False)
+        self.write_engine_status(kill_switch=True)
+        _, _, body = self.post_intent(self.intent())
+        self.assertEqual(body["code"], "KILL_SWITCH")
+
+    def test_stale_data_rejected(self):
+        self.write_engine_status(ts=time.time() - 600)
+        _, _, body = self.post_intent(self.intent())
+        self.assertEqual(body["code"], "STALE_DATA")
+
+        self.write_engine_status(feed_stale=True)
+        _, _, body = self.post_intent(self.intent())
+        self.assertEqual(body["code"], "STALE_DATA")
+
+        (self.var / "engine_status.json").unlink()
+        _, _, body = self.post_intent(self.intent())
+        self.assertEqual(body["code"], "STALE_DATA")
+
+    def test_invalid_fields_rejected(self):
+        cases = [
+            ({"action": "hold"}, "INVALID_INTENT"),
+            ({"side": "long"}, "INVALID_INTENT"),
+            ({"size": 0}, "INVALID_INTENT"),
+            ({"size": "abc"}, "INVALID_INTENT"),
+            ({"stop": None}, "INVALID_INTENT"),
+            ({"stop": 100_500.0}, "INVALID_INTENT"),
+            ({"target": 99_000.0}, "INVALID_INTENT"),
+            ({"technique_id": "T99"}, "TECHNIQUE_UNKNOWN"),
+            ({"technique_id": "CLOSE"}, "TECHNIQUE_UNKNOWN"),
+            ({"strategy_id": "missing-strategy"}, "STRATEGY_UNKNOWN"),
+            ({"idempotency_key": ""}, "INVALID_INTENT"),
+        ]
+        for overrides, code in cases:
+            _, _, body = self.post_intent(self.intent(**overrides))
+            self.assertFalse(body["accepted"], overrides)
+            self.assertEqual(body["code"], code, overrides)
+
+    def test_symbol_not_allowed(self):
+        _, _, body = self.post_intent(self.intent(symbol="DOGEUSDT"))
+        self.assertFalse(body["accepted"])
+        self.assertEqual(body["code"], "SYMBOL_NOT_ALLOWED")
+
+    def test_risk_limit_rejected(self):
+        _, _, body = self.post_intent(self.intent(size=0.05, stop=99_500.0))
+        self.assertFalse(body["accepted"])
+        self.assertEqual(body["code"], "RISK_LIMIT")
+        _, _, body = self.post_intent(self.intent(size=0.01, stop=94_000.0))
+        self.assertEqual(body["code"], "RISK_LIMIT")
+        _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertEqual(pos["positions"], [])
+
+    def test_open_positions_close_and_overview(self):
+        body = self.intent()
+        _, _, opened = self.post_intent(body)
+        self.assertTrue(opened["accepted"], opened)
+        self.assertTrue(opened["ok"])
+        self.assertTrue(opened["order_id"])
+
+        _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertTrue(pos["ok"])
+        self.assertEqual(pos["mode"], "paper")
+        self.assertEqual(len(pos["positions"]), 1)
+        p = pos["positions"][0]
+        self.assertEqual(p["side"], "buy")
+        self.assertAlmostEqual(p["size"], 0.01)
+        self.assertAlmostEqual(p["qty"], 0.01)
+        self.assertAlmostEqual(p["entry"], 100_000.0)
+        self.assertAlmostEqual(p["stop"], 99_000.0)
+        self.assertAlmostEqual(p["target"], 103_000.0)
+        self.assertAlmostEqual(p["mark"], 100_000.0)
+        self.assertTrue(p["opened_at"])
+        self.assertAlmostEqual(pos["account"]["qty"], 0.01)
+        self.assertAlmostEqual(pos["account"]["entry"], 100_000.0)
+        self.assertLess(pos["account"]["cash"], 10_000.0)
+
+        _, _, overview = self.request("GET", "/api/overview", headers=self.cookie("user"))
+        self.assertAlmostEqual(overview["account"]["qty"], 0.01)
+        self.assertAlmostEqual(overview["account"]["entry"], 100_000.0)
+        self.assertGreaterEqual(overview["journal"]["entries"], 1)
+
+        close_body = self.intent(
+            action="close", side="sell", size=0.01, stop=None,
+            target=None, technique_id="CLOSE", reason="close test",
+        )
+        _, _, closed = self.post_intent(close_body)
+        self.assertTrue(closed["accepted"], closed)
+        self.assertTrue(closed["order_id"])
+        _, _, pos2 = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertEqual(pos2["positions"], [])
+        self.assertEqual(pos2["account"]["qty"], 0.0)
+        self.assertEqual(pos2["account"]["trades"], 1)
+
+    def test_duplicate_idempotency_single_execution(self):
+        body = self.intent()
+        _, _, first = self.post_intent(body)
+        _, _, second = self.post_intent(body)
+        self.assertTrue(first["accepted"], first)
+        self.assertTrue(second["accepted"], second)
+        self.assertEqual(second["order_id"], first["order_id"])
+        self.assertTrue(second.get("duplicate"))
+
+        state = json.loads((self.var / "live_state.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["trades_today"], 1)
+        journal_lines = (self.var / "journal" / "alpha.jsonl").read_text(
+            encoding="utf-8").splitlines()
+        self.assertEqual(len(journal_lines), 1)
+        _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertEqual(len(pos["positions"]), 1)
+        self.assertAlmostEqual(pos["account"]["qty"], 0.01)
+
+    def test_close_without_position_rejected(self):
+        body = self.intent(action="close", side="sell", size=0.01,
+                           stop=None, target=None, technique_id="CLOSE")
+        _, _, result = self.post_intent(body)
+        self.assertFalse(result["accepted"])
+        self.assertEqual(result["code"], "NO_POSITION")
+
+    def test_oversized_and_wrong_close_rejected(self):
+        _, _, opened = self.post_intent(self.intent())
+        self.assertTrue(opened["accepted"], opened)
+        oversized = self.intent(action="close", side="sell", size=0.02,
+                                stop=None, target=None, technique_id="CLOSE")
+        _, _, result = self.post_intent(oversized)
+        self.assertFalse(result["accepted"])
+        self.assertEqual(result["code"], "INVALID_INTENT")
+        wrong_side = self.intent(action="close", side="buy", size=0.01,
+                                 stop=None, target=None, technique_id="CLOSE")
+        _, _, result2 = self.post_intent(wrong_side)
+        self.assertFalse(result2["accepted"])
+        self.assertEqual(result2["code"], "INVALID_INTENT")
+        _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertEqual(len(pos["positions"]), 1)
+
+    def test_admin_session_also_allowed(self):
+        _, _, body = self.post_intent(self.intent(), role="admin")
+        self.assertTrue(body["accepted"], body)
+
+    def test_short_open_and_close(self):
+        body = self.intent(side="sell", stop=101_000.0, target=97_000.0,
+                           technique_id="T01")
+        _, _, opened = self.post_intent(body)
+        self.assertTrue(opened["accepted"], opened)
+        _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertEqual(pos["positions"][0]["side"], "sell")
+        self.assertLess(pos["account"]["qty"], 0)
+        close_body = self.intent(action="close", side="buy", size=0.01,
+                                 stop=None, target=None, technique_id="CLOSE")
+        _, _, closed = self.post_intent(close_body)
+        self.assertTrue(closed["accepted"], closed)
+        _, _, pos2 = self.request("GET", "/api/positions", headers=self.cookie("user"))
+        self.assertEqual(pos2["positions"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
