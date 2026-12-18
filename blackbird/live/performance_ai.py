@@ -57,14 +57,14 @@ def clear_router_cache() -> None:
 
 
 def fetch_ai_router(force: bool = False) -> dict:
-    """Read-only fetch of router ``/stats`` and ``/logs``.
+    """Read-only fetch of router ``/stats``, ``/logs`` and ``/models/quality``.
 
     The token (if configured) stays server-side and is never returned.
     Responses are cached briefly so dashboard polling cannot hammer the router.
     """
     if (os.environ.get("BLACKBIRD_AI_ROUTER_DISABLE") or "").strip().lower() in ("1", "true", "yes", "on"):
         return {"ok": False, "base_url": _router_base_url(), "stats": None, "logs": None,
-                "errors": {"router": "disabled"}}
+                "quality": None, "errors": {"router": "disabled"}}
     base = _router_base_url()
     token = _router_token()
     key = (base, bool(token))
@@ -77,16 +77,20 @@ def fetch_ai_router(force: bool = False) -> dict:
     timeout = max(0.2, min(10.0, timeout))
     stats, stats_err = _http_get_json(base + "/stats", token, timeout)
     logs, logs_err = _http_get_json(base + "/logs", token, timeout)
+    quality, quality_err = _http_get_json(base + "/models/quality", token, timeout)
     errors = {}
     if stats_err:
         errors["stats"] = stats_err
     if logs_err:
         errors["logs"] = logs_err
+    if quality_err:
+        errors["quality"] = quality_err
     value = {
-        "ok": bool(stats is not None or logs is not None),
+        "ok": bool(stats is not None or logs is not None or quality is not None),
         "base_url": base,
         "stats": stats,
         "logs": logs,
+        "quality": quality,
         "errors": errors,
     }
     _ROUTER_CACHE["key"] = key

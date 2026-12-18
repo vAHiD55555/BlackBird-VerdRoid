@@ -14,12 +14,13 @@ from urllib.parse import parse_qs, urlparse
 _INSTALLED = False
 
 
-def _inject_links(raw: bytes, path_name: str) -> bytes:
-    """Add a discoverable link to /performance in existing dashboard HTML."""
+def _inject_links(raw: bytes, path_name: str, version: str = "") -> bytes:
+    """Add /performance links and the model-on-duty card to existing HTML."""
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         return raw
+    suffix = f"?v={version}" if version else ""
     if path_name == "mobile.html":
         text = text.replace(
             ".nav{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,1fr);",
@@ -34,6 +35,29 @@ def _inject_links(raw: bytes, path_name: str) -> bytes:
                 "<button type=\"button\" onclick=\"location.assign('/performance')\" "
                 "aria-label=\"عملکرد\"><svg viewBox=\"0 0 24 24\">"
                 "<path d=\"M4 20V10m6 10V4m6 16v-7m6 7H2\"/></svg>عملکرد</button></nav>",
+                1,
+            )
+        if "/static/onduty.css" not in text and "</head>" in text:
+            text = text.replace(
+                "</head>",
+                f'<link rel="stylesheet" href="/static/onduty.css{suffix}">\n</head>',
+                1,
+            )
+        hero_marker = '<div class="glass hero"><div class="hero-grid">'
+        if "ondutySection" not in text and hero_marker in text:
+            duty_html = (
+                '<section class="glass onduty-card" id="ondutySection" aria-labelledby="ondutyTitle">\n'
+                '<div class="onduty-head"><h2 id="ondutyTitle" class="onduty-title">مدل کشیک</h2>'
+                '<span class="onduty-badge" id="ondutyBadge">نامشخص</span></div>\n'
+                '<div class="onduty-body" id="ondutyBody"><p class="onduty-note">'
+                'در حال خواندن وضعیت کشیک مدل…</p></div>\n'
+                '</section>\n'
+            )
+            text = text.replace(hero_marker, duty_html + hero_marker, 1)
+        if "/static/model_onduty.js" not in text and "</body>" in text:
+            text = text.replace(
+                "</body>",
+                f'<script src="/static/model_onduty.js{suffix}" defer></script>\n</body>',
                 1,
             )
     elif path_name == "index.html":
@@ -66,7 +90,7 @@ def install(server_module, handler_cls) -> None:
         parsed = urlparse(getattr(self, "path", "") or "")
         path = parsed.path
         if path in ("/performance", "/performance/") or path in (
-            "/api/performance", "/api/performance/trades"
+            "/api/performance", "/api/performance/trades", "/api/model/onduty"
         ):
             token = self._access_login(self._cookie_token())
             decision = server_module.ACCESS.decide(
@@ -92,6 +116,9 @@ def install(server_module, handler_cls) -> None:
             if path == "/api/performance":
                 self._json(performance.build_performance(server_module.CFG))
                 return
+            if path == "/api/model/onduty":
+                self._json(performance.model_on_duty_payload(server_module.CFG))
+                return
             q = parse_qs(parsed.query)
             try:
                 limit = int(q.get("limit", ["200"])[0])
@@ -112,7 +139,8 @@ def install(server_module, handler_cls) -> None:
         def render_page(path):
             raw = original_render(path)
             try:
-                return _inject_links(raw, getattr(path, "name", ""))
+                version = str(getattr(server_module, "ASSET_VERSION", "") or "")
+                return _inject_links(raw, getattr(path, "name", ""), version)
             except Exception:
                 return raw
 
