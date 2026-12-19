@@ -174,7 +174,7 @@ class ForexPaperBroker:
         return order
 
     def close(self, qty: float, mark: float, reason: str, *, maker: bool = False) -> float:
-        """بستن پوزیشن فارکس؛ خروج فعلاً همیشه با نرخ Taker محاسبه می‌شود.""""
+        """بستن پوزیشن فارکس؛ خروج فعلاً همیشه با نرخ Taker محاسبه می‌شود."""
         if self.qty == 0:
             return 0.0
         q = min(abs(float(qty)), abs(self.qty))
