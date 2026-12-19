@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -73,6 +74,14 @@ def load_constitution_engine(path: Optional[Path] = None,
     if overrides:
         merged.update(overrides)
     return ConstitutionEngine.from_constitution(str(target), merged)
+
+
+def constitution_fingerprint(rules: ConstitutionEngine) -> str:
+    """Bind a proposal to both the Constitution file and its effective parameters."""
+    raw = Path(rules.source).read_bytes()
+    params = json.dumps(rules.params, sort_keys=True, separators=(",", ":"),
+                        ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(raw + b"\\0" + params).hexdigest()
 
 
 class CoreAlpha:
@@ -249,7 +258,10 @@ class CoreAlpha:
             "stop": proposal.stop, "target": proposal.target,
             "rationale": proposal.rationale,
             "confidence": proposal.confidence, "equity": equity,
-            "feed": self.feed.active, "strategy": strategy.id if strategy else None})
+            "feed": self.feed.active, "strategy": strategy.id if strategy else None,
+            "constitution_version": rules.constitution_version,
+            "constitution_fingerprint": constitution_fingerprint(rules),
+            "risk_overlay": self._risk_overlay(mark)})
         self.journal.append("proposal", {
             "id": pid, "side": proposal.side.value,
             "confidence": proposal.confidence,

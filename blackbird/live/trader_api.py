@@ -422,7 +422,8 @@ def _validate_core_approval(cfg: LiveConfig, body: dict, spool: Spool, *,
     if risk_multiplier is None or not 0.0 <= risk_multiplier <= 1.0:
         return _reject("CORE_DECISION_INVALID", "Beta risk_multiplier must be finite and within [0, 1].")
     try:
-        from ..cores.core_alpha import load_constitution_engine
+        from ..cores.core_alpha import (load_constitution_engine,
+                                         constitution_fingerprint)
         base_rules = load_constitution_engine()
         overrides = {}
         if proposal_strategy:
@@ -431,6 +432,14 @@ def _validate_core_approval(cfg: LiveConfig, body: dict, spool: Spool, *,
                 return _reject("STRATEGY_UNKNOWN", "The strategy attached to the Core proposal is no longer registered.")
             overrides = {k: v for k, v in (strategy.params or {}).items() if k in base_rules.params}
         rules = load_constitution_engine(overrides=overrides)
+        if (_num(proposal_data.get("constitution_version")) != rules.constitution_version
+                or proposal_data.get("constitution_fingerprint") != constitution_fingerprint(rules)):
+            return _reject("CONSTITUTION_CHANGED",
+                           "The active Constitution or effective strategy parameters changed after proposal creation.")
+        risk_overlay = _num(proposal_data.get("risk_overlay"))
+        if risk_overlay is None or not 0.0 < risk_overlay <= 1.0:
+            return _reject("CORE_PROPOSAL_INVALID", "Core proposal has no valid risk overlay.")
+        risk_multiplier = min(risk_multiplier, risk_overlay)
         prop = Proposal(scout="constitution", side=side, symbol=symbol,
                         entry=float(entry), stop=float(stop), target=float(target),
                         rationale=str(proposal_data.get("rationale") or "Core-approved proposal"),
@@ -540,8 +549,9 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
     if snapshot_mode and snapshot_mode != "paper":
         return _reject("LIVE_FORBIDDEN", f"Engine mode is {snapshot_mode}, not paper.")
 
-    if server_halted or store.state.halted or ctx["kill_switch"] or spool.halt_reason():
-        return _reject("KILL_SWITCH", "Core kill switch or halt is active; intent refused.")
+    if action == "open" and (server_halted or store.state.halted
+                             or ctx["kill_switch"] or spool.halt_reason()):
+        return _reject("KILL_SWITCH", "Core kill switch or halt is active; new entry refused.")
 
     meta = store._open if isinstance(store._open, dict) else {}
     if action == "close":
@@ -555,13 +565,19 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
     resolved = resolve_mark(cfg, mark_symbol, ctx)
     mark = resolved["price"] if resolved["fresh"] else None
 
-    if mark is not None:
+    if mark is not None and action == "open":
+        try:
+            from ..cores.core_alpha import load_constitution_engine
+            guard_rules = load_constitution_engine()
+        except Exception as exc:
+            return _reject("CONSTITUTION_INVALID",
+                           f"Constitution validation failed closed: {type(exc).__name__}.")
         guard_account = Account(
             equity=float(store.state.equity),
             start_of_day_equity=float(store.state.start_of_day_equity),
             peak_equity=float(store.state.peak_equity),
-            daily_loss_limit=float(cfg.daily_loss_limit),
-            total_loss_limit=float(cfg.total_loss_limit),
+            daily_loss_limit=float(guard_rules.params["daily_loss_limit"]),
+            total_loss_limit=float(guard_rules.params["total_loss_limit"]),
             halted=bool(store.state.halted),
         )
         ks = KillSwitch(guard_account)

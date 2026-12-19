@@ -176,6 +176,8 @@ class TestTraderApi(unittest.TestCase):
     def seed_core_approval(self, body, *, approved=True, allow=True):
         """Create a fresh, test-only Core proposal and matching Beta/Gamma records."""
         from blackbird.live.spool import Spool
+        from blackbird.cores.core_alpha import load_constitution_engine, constitution_fingerprint
+        rules = load_constitution_engine()
         symbol = body.get("symbol", "BTCUSDT")
         entry = body.get("entry")
         if entry is None:
@@ -191,6 +193,9 @@ class TestTraderApi(unittest.TestCase):
             "rationale": "test Constitution proposal",
             "confidence": 0.8,
             "strategy": body.get("strategy_id") or None,
+            "constitution_version": rules.constitution_version,
+            "constitution_fingerprint": constitution_fingerprint(rules),
+            "risk_overlay": 1.0,
         })
         spool.put("decisions", {
             "id": proposal_id, "approved": approved,
@@ -240,6 +245,18 @@ class TestTraderApi(unittest.TestCase):
         self.seed_core_approval(vetoed, allow=False)
         _, _, gamma_veto = self.post_intent(vetoed, seed_core=False)
         self.assertEqual(gamma_veto["code"], "CORE_VETO")
+
+    def test_constitution_change_invalidates_pending_proposal(self):
+        from blackbird.live.spool import Spool
+        body = self.intent()
+        proposal_id = self.seed_core_approval(body)
+        spool = Spool(self.server.CFG)
+        proposal = spool.get("proposals", proposal_id)
+        proposal["constitution_fingerprint"] = "stale-fingerprint"
+        spool.put("proposals", proposal)
+        _, _, result = self.post_intent(body, seed_core=False)
+        self.assertFalse(result["accepted"])
+        self.assertEqual(result["code"], "CONSTITUTION_CHANGED")
 
     def test_intent_cannot_modify_core_proposal(self):
         body = self.intent()
