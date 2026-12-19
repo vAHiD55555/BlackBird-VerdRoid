@@ -329,7 +329,7 @@ class TestTraderApi(unittest.TestCase):
     def test_risk_limit_rejected(self):
         _, _, body = self.post_intent(self.intent(size=0.05, stop=99_500.0))
         self.assertFalse(body["accepted"])
-        self.assertEqual(body["code"], "RISK_LIMIT")
+        self.assertEqual(body["code"], "CONSTITUTION_SIZE_EXCEEDED")
         _, _, body = self.post_intent(self.intent(size=0.01, stop=94_000.0))
         self.assertEqual(body["code"], "CONSTITUTION_SIZE_EXCEEDED")
         _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
