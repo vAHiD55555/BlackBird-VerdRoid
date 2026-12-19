@@ -125,7 +125,7 @@ class TestTraderApi(unittest.TestCase):
             "start_of_day_equity": 10_000.0, "peak_equity": 10_000.0,
             "trades_today": 0, "last_trade_ts": 0.0, "halted": False,
             "halt_reason": "", "cycles": 0, "updated": time.time(),
-            "closed": [],
+            "closed": [], "open": None,
         }
         data.update(overrides)
         (self.var / "live_state.json").write_text(json.dumps(data), encoding="utf-8")
