@@ -426,6 +426,19 @@ class TestPerformance(unittest.TestCase):
         self.assertEqual(intervals, [(1000.0, 2500.0)])
         self.assertEqual(sec, 999.0)
 
+    def test_incomplete_legacy_trade_is_not_counted_as_realized_pnl(self):
+        legacy = self.trade("legacy-incomplete", opened=1_000.0, closed=4_600.0)
+        legacy["accounting_complete"] = False
+        self.write_live(closed=[legacy])
+        self.write_broker(cash=10_000.0, fees=0.2, realized=0.0, trades=1, wins=0)
+        perf = self.call_perf(now=10_000.0)
+        summary = perf["summary"]
+        self.assertEqual(summary["closed_trades"], 1)
+        self.assertEqual(summary["accounting_complete_trades"], 0)
+        self.assertEqual(summary["accounting_incomplete_trades"], 1)
+        self.assertIsNone(summary["realized_pnl"])
+        self.assertIn("realized_pnl", perf["missing"])
+
     def test_floating_pnl_and_missing_mark(self):
         t0 = time.time() - 3600
         self.write_live(equity=10_005.0, peak=10_005.0, updated=t0,

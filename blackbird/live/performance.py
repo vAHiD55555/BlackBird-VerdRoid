@@ -216,7 +216,9 @@ def _ai_vs_system(trades: list[dict], live: dict, cfg: Any, snaps: list[dict],
             "realized_pnl": round(sys_pnl, 6) if sys_trades else None,
             "pnl_per_active_hour": round(sys_pnl / sys_seconds * 3600.0, 6) if sys_seconds > 0 and sys_trades else None,
         }
-        verdict = _compare(ai, system, len(trades), True, None, active_seconds)
+        accounted_count = sum(1 for t in trades
+                          if t.get("accounting_complete") and t.get("pnl") is not None)
+    verdict = _compare(ai, system, accounted_count, True, None, active_seconds)
         return {
             "available": True,
             "missing_reason": None,
