@@ -103,8 +103,20 @@ class Store:
             return self._default()
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
-            closed = [ClosedTrade(**t) for t in d.get("closed", [])]
+            if not isinstance(d, dict):
+                raise ValueError("state root must be an object")
+            required = {"equity", "day", "start_of_day_equity", "peak_equity",
+                        "trades_today", "last_trade_ts", "halted", "halt_reason",
+                        "cycles", "closed", "open"}
+            if not required.issubset(d):
+                raise ValueError("required live state fields are missing")
+            closed_data = d.get("closed")
             op = d.get("open")
+            if not isinstance(closed_data, list) or (op is not None and not isinstance(op, dict)):
+                raise ValueError("invalid open/closed state shape")
+            if any(not isinstance(t, dict) for t in closed_data):
+                raise ValueError("invalid closed trade record")
+            closed = [ClosedTrade(**t) for t in closed_data]
             self._open = dict(op) if isinstance(op, dict) else None
             st = LiveState(
                 equity=float(d.get("equity", self.cfg.balance)),
@@ -120,8 +132,8 @@ class Store:
                 closed=closed,
             )
             return st
-        except (json.JSONDecodeError, OSError, ValueError, TypeError):
-            return self._default()
+        except (json.JSONDecodeError, OSError, ValueError, TypeError) as exc:
+            raise RuntimeError("Live state is corrupt; refusing to reset equity, positions, or halt state.") from exc
 
     def save(self) -> None:
         self.cfg.var_dir.mkdir(parents=True, exist_ok=True)

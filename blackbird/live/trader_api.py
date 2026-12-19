@@ -94,9 +94,11 @@ def _load_intents(cfg: LiveConfig) -> dict:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError, ValueError):
-        return {}
+        if not isinstance(data, dict) or not data:
+            raise ValueError("idempotency state root must be a non-empty object")
+        return data
+    except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+        raise RuntimeError("trader idempotency state is corrupt") from exc
 
 
 def _save_intents(cfg: LiveConfig, data: dict) -> None:
@@ -469,7 +471,11 @@ def submit_intent(cfg: LiveConfig, body: Any, *, actor: str = "",
     key = key.strip()
 
     with _intent_lock(Path(cfg.var_dir)):
-        intents = _load_intents(cfg)
+        try:
+            intents = _load_intents(cfg)
+        except RuntimeError:
+            return _reject("IDEMPOTENCY_STATE_CORRUPT",
+                           "Trader idempotency ledger is corrupt; no order was submitted.")
         if key in intents:
             prior = intents[key]
             if isinstance(prior, dict):
@@ -481,13 +487,26 @@ def submit_intent(cfg: LiveConfig, body: Any, *, actor: str = "",
         intents[key] = {"ok": False, "accepted": False, "code": "DUPLICATE",
                         "reason": "This idempotency_key was already processed.",
                         "message": "This idempotency_key was already processed."}
-        _save_intents(cfg, intents)
+        try:
+            _save_intents(cfg, intents)
+        except OSError:
+            return _reject("IDEMPOTENCY_STATE_WRITE_FAILED",
+                           "Could not persist the idempotency guard; no order was submitted.")
 
         response = _process_intent(cfg, body, key=key, actor=actor,
                                    server_halted=server_halted, now=now)
-        intents = _load_intents(cfg)
-        intents[key] = dict(response)
-        _save_intents(cfg, intents)
+        try:
+            intents = _load_intents(cfg)
+            intents[key] = dict(response)
+            _save_intents(cfg, intents)
+        except Exception:
+            try:
+                from .spool import Spool
+                Spool(cfg).set_halt("trader idempotency persistence failed after intent processing")
+            except Exception:
+                pass
+            response = dict(response)
+            response["idempotency_persisted"] = False
         return response
 
 

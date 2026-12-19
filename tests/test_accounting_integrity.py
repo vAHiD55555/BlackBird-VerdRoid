@@ -1,4 +1,4 @@
-"""Regression tests for fee-aware Paper PnL and incomplete legacy accounting."""
+"""Regression tests for fee-aware Paper PnL and fail-closed persistence."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 from blackbird.live.brokers.paper import PaperBroker
 from blackbird.live.config import LiveConfig
 from blackbird.live.feeds import Candle
+from blackbird.live.http import LiveError
 from blackbird.live.state import Store
 from blackbird.live.tracker import Tracker
 from blackbird.models import Order, Proposal, Side
@@ -84,6 +85,18 @@ class PaperAccountingTests(unittest.TestCase):
         self.assertTrue(store.state.halted)
         self.assertEqual(broker.trades, 1)
         self.assertEqual(store.snapshot()["accounting_incomplete_trades"], 1)
+
+    def test_corrupt_paper_broker_state_does_not_reset_balance(self):
+        path = self.cfg.var_dir / "broker_paper.json"
+        path.write_text("{broken", encoding="utf-8")
+        with self.assertRaises(LiveError):
+            PaperBroker(10_000.0, path=path)
+
+    def test_corrupt_live_state_does_not_reset_equity_or_halt(self):
+        path = self.cfg.var_dir / "live_state.json"
+        path.write_text("{broken", encoding="utf-8")
+        with self.assertRaises(RuntimeError):
+            Store(self.cfg)
 
 
 if __name__ == "__main__":

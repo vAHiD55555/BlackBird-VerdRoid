@@ -266,6 +266,15 @@ class TestTraderApi(unittest.TestCase):
         self.assertFalse(result["accepted"])
         self.assertEqual(result["code"], "PROPOSAL_MISMATCH")
 
+    def test_corrupt_idempotency_ledger_rejects_before_order(self):
+        body = self.intent()
+        self.seed_core_approval(body)
+        path = self.server.CFG.var_dir / "trader_intents.json"
+        path.write_text("{broken", encoding="utf-8")
+        _, _, result = self.post_intent(body, seed_core=False)
+        self.assertFalse(result["accepted"])
+        self.assertEqual(result["code"], "IDEMPOTENCY_STATE_CORRUPT")
+
     def test_paper_only_and_live_flags_rejected(self):
         bad = self.intent()
         bad.pop("paper_only")

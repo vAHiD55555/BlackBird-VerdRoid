@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -57,15 +58,23 @@ class ForexPaperBroker:
             return
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
-            self.cash = float(d.get("cash", self.cash))
-            self.qty = float(d.get("qty", 0.0))
-            self.entry = float(d.get("entry", 0.0))
-            self.opened = float(d.get("opened", 0.0))
-            self.fees = float(d.get("fees", 0.0))
-            self.swaps = float(d.get("swaps", 0.0))
-            self.symbol = str(d.get("symbol", ""))
-        except (json.JSONDecodeError, OSError, ValueError):
-            pass
+            if not isinstance(d, dict):
+                raise ValueError("state root must be an object")
+            required = {"cash", "qty", "entry", "opened", "fees", "swaps", "symbol"}
+            if not required.issubset(d):
+                raise ValueError("required forex broker state fields are missing")
+            values = {k: float(d[k]) for k in ("cash", "qty", "entry", "opened", "fees", "swaps")}
+            if not all(math.isfinite(v) for v in values.values()):
+                raise ValueError("non-finite forex broker state")
+            if values["cash"] < 0 or values["fees"] < 0 or values["entry"] < 0:
+                raise ValueError("forex broker state invariant failed")
+            if abs(values["qty"]) > 1e-12 and values["entry"] <= 0:
+                raise ValueError("open forex position has no entry price")
+            self.cash, self.qty, self.entry = values["cash"], values["qty"], values["entry"]
+            self.opened, self.fees, self.swaps = values["opened"], values["fees"], values["swaps"]
+            self.symbol = str(d["symbol"])
+        except (json.JSONDecodeError, OSError, ValueError, TypeError) as exc:
+            raise LiveError("Forex paper broker state is corrupt; refusing to reset the account.") from exc
 
     def _save(self) -> None:
         if not self.path:
@@ -165,7 +174,7 @@ class ForexPaperBroker:
         return order
 
     def close(self, qty: float, mark: float, reason: str, *, maker: bool = False) -> float:
-        """بستن پوزیشن فارکس؛ خروج فعلاً همیشه با نرخ Taker محاسبه می‌شود."""
+        """بستن پوزیشن فارکس؛ خروج فعلاً همیشه با نرخ Taker محاسبه می‌شود.""""
         if self.qty == 0:
             return 0.0
         q = min(abs(float(qty)), abs(self.qty))
