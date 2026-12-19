@@ -266,6 +266,19 @@ class TestTraderApi(unittest.TestCase):
         self.assertFalse(result["accepted"])
         self.assertEqual(result["code"], "PROPOSAL_MISMATCH")
 
+    def test_broker_tracker_mismatch_blocks_intent(self):
+        from blackbird.live.brokers.paper import PaperBroker
+        from blackbird.models import Order, Side
+        broker = PaperBroker(
+            self.server.CFG.balance,
+            path=self.server.CFG.var_dir / "broker_paper.json")
+        broker.submit(Order(symbol="BTCUSDT", side=Side.BUY, quantity=0.01,
+                            price=100_000.0, maker=True))
+        body = self.intent()
+        _, _, result = self.post_intent(body)
+        self.assertFalse(result["accepted"])
+        self.assertEqual(result["code"], "STATE_RECONCILIATION_REQUIRED")
+
     def test_proposal_already_executed_is_rejected(self):
         from blackbird.live.spool import Spool
         body = self.intent()
