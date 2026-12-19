@@ -9,9 +9,168 @@ page renderer.  All existing behavior falls through to the original methods.
 
 from __future__ import annotations
 
+import re
 from urllib.parse import parse_qs, urlparse
 
 _INSTALLED = False
+
+_CROSS_NAV = (
+    '<nav class="bb-crossnav" aria-label="پنل‌های بلک‌برد">'
+    '<span class="bb-crossnav-title">پنل‌ها</span>'
+    '<a href="/dashboard"{dash}>داشبورد</a>'
+    '<a href="/openmind"{openmind}>ذهن باز</a>'
+    '<a href="/mobile"{mobile}>موبایل</a>'
+    '<a href="/performance"{performance}>عملکرد</a>'
+    '<a href="/accounting"{accounting}>حسابداری</a>'
+    '</nav>'
+)
+
+
+def _cross_nav(path_name: str) -> str:
+    current = {
+        "index.html": "dash",
+        "openmind.html": "openmind",
+        "mobile.html": "mobile",
+        "performance.html": "performance",
+        "accounting.html": "accounting",
+    }.get(path_name, "")
+    out = _CROSS_NAV
+    for key in ("dash", "openmind", "mobile", "performance", "accounting"):
+        out = out.replace("{" + key + "}",
+                          ' class="is-current" aria-current="page"' if key == current else "")
+    return out
+
+
+def _num(value):
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if out == out and abs(out) != float("inf") else None
+
+
+def _pick(*values):
+    for value in values:
+        out = _num(value)
+        if out is not None:
+            return out
+    return None
+
+
+def normalize_overview(data: dict, server_module) -> dict:
+    """Add the risk usage/limits aliases the dashboard UI reads.
+
+    Engine-mode overview used ``current``/aliases such as ``max_trades_day``
+    and ``risk_per_trade_pct``; the desktop page reads ``usage`` and the
+    canonical limit names, so fields silently showed 0.  Keep all original
+    keys and fill the canonical aliases from real state/config values.
+    """
+    if not isinstance(data, dict):
+        return data
+    account = data.get("account") if isinstance(data.get("account"), dict) else {}
+    risk = data.get("risk") if isinstance(data.get("risk"), dict) else {}
+    lim = dict(risk.get("limits") or {})
+    use = dict(risk.get("usage") or {})
+    cur = dict(risk.get("current") or {})
+    state = getattr(server_module, "STATE", {}) or {}
+    bird = state.get("bird") if isinstance(state, dict) else None
+    rl = getattr(bird, "risk_limits", None)
+    ba = getattr(bird, "account", None)
+    eng = getattr(bird, "engine", None)
+    eng_lim = getattr(eng, "limits", None)
+    cfg = getattr(server_module, "CFG", None)
+    def attr(obj, name):
+        return getattr(obj, name, None) if obj is not None else None
+    live_file = {}
+    try:
+        if cfg is not None and getattr(cfg, "var_dir", None):
+            from pathlib import Path
+            lp = Path(cfg.var_dir) / "live_state.json"
+            if lp.exists():
+                import json
+                loaded = json.loads(lp.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    live_file = loaded
+    except Exception:
+        live_file = {}
+
+    risk_per_trade = _pick(lim.get("risk_per_trade"), lim.get("risk_per_trade_pct"),
+                           attr(eng_lim, "max_risk_per_trade"), attr(cfg, "risk_per_trade"))
+    max_trades = _pick(lim.get("max_trades_per_day"), lim.get("max_trades_day"),
+                       attr(rl, "max_trades_per_day"), attr(cfg, "max_trades_day"))
+    drawdown_limit = _pick(lim.get("drawdown_pct"), lim.get("total_loss_pct"),
+                           attr(rl, "kill_switch_drawdown_pct"), attr(cfg, "total_loss_limit"))
+    daily_limit = _pick(lim.get("daily_loss_pct"), lim.get("max_daily_loss_pct"),
+                        attr(rl, "max_daily_loss_pct"), attr(cfg, "daily_loss_limit"))
+    limits = {
+        "daily_loss_pct": daily_limit,
+        "drawdown_pct": drawdown_limit,
+        "risk_per_trade": risk_per_trade,
+        "risk_per_trade_pct": risk_per_trade,
+        "max_position_fraction": _pick(lim.get("max_position_fraction"),
+                                       attr(eng_lim, "max_position_fraction"),
+                                       attr(cfg, "max_position_fraction")),
+        "max_trades_per_day": max_trades,
+        "max_trades_day": max_trades,
+        "max_consecutive_losses": _pick(lim.get("max_consecutive_losses"),
+                                        attr(rl, "max_consecutive_losses")),
+        "cooldown_sec": _pick(lim.get("cooldown_sec"), attr(cfg, "cooldown_sec"),
+                              (attr(rl, "cooldown_after_loss_ms") / 1000.0)
+                              if attr(rl, "cooldown_after_loss_ms") is not None else None),
+        "min_notional_usd": _pick(lim.get("min_notional_usd"), attr(rl, "min_notional_usd")),
+        "max_symbol_exposure_pct": _pick(lim.get("max_symbol_exposure_pct"),
+                                         attr(rl, "max_symbol_exposure_pct")),
+        "max_net_exposure_pct": _pick(lim.get("max_net_exposure_pct"),
+                                      attr(rl, "max_net_exposure_pct")),
+        "max_open_positions": _pick(lim.get("max_open_positions"),
+                                    attr(rl, "max_open_positions")),
+    }
+    # Keep any additional engine/future limit keys.
+    for key, value in lim.items():
+        if key not in limits:
+            limits[key] = value
+    eq = _num(account.get("equity"))
+    start = _num(account.get("start_of_day"))
+    peak = _num(account.get("peak"))
+    daily = _pick(use.get("daily_loss_pct"), cur.get("daily_loss_pct"))
+    if daily is None and eq is not None and start is not None and start > 0:
+        daily = max(0.0, (start - eq) / start)
+    drawdown = _pick(use.get("drawdown_pct"), cur.get("drawdown_pct"))
+    if drawdown is None and eq is not None and peak is not None and peak > 0:
+        drawdown = max(0.0, (peak - eq) / peak)
+    cooldown_remaining = _pick(use.get("cooldown_remaining_sec"))
+    if cooldown_remaining is None:
+        cooldown_until = _num(attr(ba, "cooldown_until"))
+        if cooldown_until is not None:
+            import time
+            cooldown_remaining = max(0.0, cooldown_until - time.time())
+        elif use.get("cooldown_ok") is True or cur.get("cooldown_ok") is True:
+            cooldown_remaining = 0.0
+    usage = {
+        "daily_loss_pct": daily,
+        "drawdown_pct": drawdown,
+        "headroom_daily_pct": _pick(use.get("headroom_daily_pct"),
+            max(0.0, limits["daily_loss_pct"] - daily)
+            if limits["daily_loss_pct"] is not None and daily is not None else None),
+        "headroom_drawdown_pct": _pick(use.get("headroom_drawdown_pct"),
+            max(0.0, limits["drawdown_pct"] - drawdown)
+            if limits["drawdown_pct"] is not None and drawdown is not None else None),
+        "trades_today": _pick(use.get("trades_today"), cur.get("trades_today"),
+                              live_file.get("trades_today"), attr(ba, "trades_today")),
+        "consecutive_losses": _pick(use.get("consecutive_losses"),
+                                    cur.get("consecutive_losses"), attr(ba, "consecutive_losses")),
+        "cooldown_remaining_sec": cooldown_remaining,
+        "cooldown_ok": use.get("cooldown_ok", cur.get("cooldown_ok")),
+    }
+    for key, value in use.items():
+        if key not in usage:
+            usage[key] = value
+    risk["limits"] = limits
+    risk["usage"] = usage
+    data["risk"] = risk
+    return data
 
 
 def _inject_links(raw: bytes, path_name: str, version: str = "") -> bytes:
@@ -69,6 +228,26 @@ def _inject_links(raw: bytes, path_name: str, version: str = "") -> bytes:
         )
         if marker in text and "href=\"/performance\"" not in text:
             text = text.replace(marker, link + marker, 1)
+        if "/static/dashboard_live.js" not in text and "</body>" in text:
+            text = text.replace(
+                "</body>",
+                f'<script src="/static/dashboard_live.js{suffix}" defer></script>\n</body>',
+                1,
+            )
+    # Shared cross-panel shortcuts on every non-mobile page (mobile has its own
+    # in-page copy of the same nav).  Only links + a stylesheet are injected so
+    # the pages keep their strict CSP.
+    if path_name.endswith(".html") and path_name != "mobile.html":
+        nav = _cross_nav(path_name)
+        if "bb-crossnav" not in text and re.search(r"<body[^>]*>", text, re.I):
+            text = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + "\n" + nav,
+                          text, count=1, flags=re.I)
+        if "/static/crossnav.css" not in text and "</head>" in text:
+            text = text.replace(
+                "</head>",
+                f'<link rel="stylesheet" href="/static/crossnav.css{suffix}">\n</head>',
+                1,
+            )
     return text.encode("utf-8")
 
 
@@ -81,6 +260,7 @@ def install(server_module, handler_cls) -> None:
 
     try:
         server_module.PAGES.setdefault("performance", server_module.DASH / "performance.html")
+        server_module.PAGES.setdefault("accounting", server_module.DASH / "accounting.html")
     except Exception:
         pass
 
@@ -91,7 +271,9 @@ def install(server_module, handler_cls) -> None:
         path = parsed.path
         if path in ("/performance", "/performance/") or path in (
             "/api/performance", "/api/performance/trades", "/api/model/onduty"
-        ):
+        ) or path in ("/accounting", "/accounting/") or path in (
+            "/api/accounting", "/api/accounting/reconcile"
+        ) or path in ("/api/overview", "/api/snapshot"):
             token = self._access_login(self._cookie_token())
             decision = server_module.ACCESS.decide(
                 self._remote_addr(), self.headers, path, token=token
@@ -109,8 +291,36 @@ def install(server_module, handler_cls) -> None:
                     return
                 self._html(server_module.PAGES["performance"])
                 return
+            if path in ("/accounting", "/accounting/"):
+                if not session:
+                    self._redirect("/")
+                    return
+                self._html(server_module.PAGES["accounting"])
+                return
             if not session:
                 self._json({"ok": False, "error": "احراز هویت سازمانی لازم است"}, 401)
+                return
+            if path in ("/api/overview", "/api/snapshot"):
+                try:
+                    data = server_module.build_overview(session)
+                    data = normalize_overview(data, server_module)
+                except Exception as exc:
+                    self._json({"ok": False, "error": type(exc).__name__}, 500)
+                    return
+                self._json(data)
+                return
+            if path in ("/api/accounting", "/api/accounting/reconcile"):
+                from . import accounting
+                account = None
+                try:
+                    overview = server_module.build_overview() or {}
+                    account = overview.get("account") if isinstance(overview, dict) else None
+                except Exception:
+                    account = None
+                if path == "/api/accounting/reconcile":
+                    self._json(accounting.build_reconcile(server_module.CFG, account=account))
+                else:
+                    self._json(accounting.build_accounting(server_module.CFG, account=account))
                 return
             from . import performance
             if path == "/api/performance":
