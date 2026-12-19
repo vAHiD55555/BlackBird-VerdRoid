@@ -173,7 +173,44 @@ class TestTraderApi(unittest.TestCase):
         body.update(overrides)
         return body
 
-    def post_intent(self, body, role="user"):
+    def seed_core_approval(self, body, *, approved=True, allow=True):
+        """Create a fresh, test-only Core proposal and matching Beta/Gamma records."""
+        from blackbird.live.spool import Spool
+        symbol = body.get("symbol", "BTCUSDT")
+        entry = body.get("entry")
+        if entry is None:
+            entry = 3000.0 if symbol == "ETHUSDT" else 100_000.0
+        spool = Spool(self.server.CFG)
+        proposal_id = spool.put("proposals", {
+            "scout": "constitution",
+            "side": body.get("side", "buy"),
+            "symbol": symbol,
+            "entry": entry,
+            "stop": body.get("stop"),
+            "target": body.get("target"),
+            "rationale": "test Constitution proposal",
+            "confidence": 0.8,
+            "strategy": body.get("strategy_id") or None,
+        })
+        spool.put("decisions", {
+            "id": proposal_id, "approved": approved,
+            "risk_multiplier": 1.0, "reason": "test approval",
+        })
+        spool.put("verdicts", {
+            "id": proposal_id, "allow": allow, "reason": "test verdict",
+            "checks": {
+                "dolphin": {"ok": allow},
+                "witness": {"ok": allow},
+                "lawyer": {"ok": allow},
+                "auditor": {"ok": allow},
+            },
+        })
+        body["proposal_id"] = proposal_id
+        return proposal_id
+
+    def post_intent(self, body, role="user", *, seed_core=True):
+        if body.get("action", "open") == "open" and seed_core and not body.get("proposal_id"):
+            self.seed_core_approval(body)
         return self.request("POST", "/api/trader/intent", body, self.cookie(role))
 
     # ---------- tests ----------
@@ -187,6 +224,30 @@ class TestTraderApi(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"])
         self.assertEqual(body["positions"], [])
+
+    def test_open_requires_fresh_core_proposal_and_approvals(self):
+        body = self.intent()
+        _, _, missing = self.post_intent(body, seed_core=False)
+        self.assertFalse(missing["accepted"])
+        self.assertEqual(missing["code"], "CORE_APPROVAL_REQUIRED")
+
+        rejected = self.intent()
+        self.seed_core_approval(rejected, approved=False)
+        _, _, beta_rejected = self.post_intent(rejected, seed_core=False)
+        self.assertEqual(beta_rejected["code"], "CORE_REJECTED")
+
+        vetoed = self.intent()
+        self.seed_core_approval(vetoed, allow=False)
+        _, _, gamma_veto = self.post_intent(vetoed, seed_core=False)
+        self.assertEqual(gamma_veto["code"], "CORE_VETO")
+
+    def test_intent_cannot_modify_core_proposal(self):
+        body = self.intent()
+        self.seed_core_approval(body)
+        body["stop"] = 99_500.0
+        _, _, result = self.post_intent(body, seed_core=False)
+        self.assertFalse(result["accepted"])
+        self.assertEqual(result["code"], "PROPOSAL_MISMATCH")
 
     def test_paper_only_and_live_flags_rejected(self):
         bad = self.intent()
@@ -270,7 +331,7 @@ class TestTraderApi(unittest.TestCase):
         self.assertFalse(body["accepted"])
         self.assertEqual(body["code"], "RISK_LIMIT")
         _, _, body = self.post_intent(self.intent(size=0.01, stop=94_000.0))
-        self.assertEqual(body["code"], "RISK_LIMIT")
+        self.assertEqual(body["code"], "CONSTITUTION_SIZE_EXCEEDED")
         _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
         self.assertEqual(pos["positions"], [])
 
@@ -363,7 +424,7 @@ class TestTraderApi(unittest.TestCase):
     # ---------- multi-symbol paper pricing ----------
     def _open_eth(self, feed, *, size=0.4):
         self.server.CFG.symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT"]
-        body = self.intent(symbol="ETHUSDT", size=size, entry=None,
+        body = self.intent(symbol="ETHUSDT", size=size, entry=3000.0,
                            stop=2900.0, target=3200.0)
         _, _, opened = self.post_intent(body)
         return opened

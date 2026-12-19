@@ -353,6 +353,100 @@ def _validate_paper_only(cfg: LiveConfig, body: dict) -> Optional[dict]:
     return None
 
 
+def _validate_core_approval(cfg: LiveConfig, body: dict, spool: Spool, *,
+                            broker, mark: float, size: float,
+                            now: float) -> dict:
+    """Require a fresh Constitution proposal plus Beta approval and Gamma veto clearance."""
+    proposal_id = str(body.get("proposal_id") or "").strip()
+    if not proposal_id or len(proposal_id) > 200:
+        return _reject("CORE_APPROVAL_REQUIRED", "A Core proposal_id is required; direct strategy intents are not executable.")
+    proposal_data = spool.get("proposals", proposal_id)
+    decision = spool.get("decisions", proposal_id)
+    verdict = spool.get("verdicts", proposal_id)
+    if not all(isinstance(x, dict) for x in (proposal_data, decision, verdict)):
+        return _reject("CORE_APPROVAL_REQUIRED", "The matching Core proposal, Beta decision, and Gamma verdict must all exist.")
+
+    def fresh(record: dict, max_age: float) -> bool:
+        ts = _num(record.get("ts"))
+        return ts is not None and ts <= now + 5.0 and now - ts <= max_age
+
+    if not fresh(proposal_data, 180.0):
+        return _reject("CORE_PROPOSAL_STALE", "The Core proposal is missing a valid timestamp or has expired.")
+    if not fresh(decision, 2.0):
+        return _reject("CORE_DECISION_STALE", "The Beta decision exceeded Core's 2-second execution window.")
+    if not fresh(verdict, 180.0):
+        return _reject("CORE_VERDICT_STALE", "The Gamma verdict is missing a valid timestamp or has expired.")
+    if str(proposal_data.get("scout") or "") != "constitution":
+        return _reject("CONSTITUTION_REQUIRED", "Only proposals produced by ConstitutionEngine may be executed.")
+    if decision.get("approved") is not True:
+        return _reject("CORE_REJECTED", "Beta did not approve this proposal.")
+    if verdict.get("allow") is not True:
+        return _reject("CORE_VETO", "Gamma vetoed this proposal.")
+    checks = verdict.get("checks")
+    if not isinstance(checks, dict) or not checks:
+        return _reject("CORE_VETO", "Gamma verdict has no auditable safety checks.")
+    if any(not isinstance(item, dict) or item.get("ok") is not True for item in checks.values()):
+        return _reject("CORE_VETO", "At least one Gamma safety check is not explicitly green.")
+
+    symbol = normalize_symbol(proposal_data.get("symbol"))
+    side_raw = str(proposal_data.get("side") or "").strip().lower()
+    side = Side.BUY if side_raw in ("buy", "long") else (Side.SELL if side_raw in ("sell", "short") else None)
+    entry, stop, target = (_num(proposal_data.get(k)) for k in ("entry", "stop", "target"))
+    if (not symbol or side is None or entry is None or entry <= 0 or stop is None or stop <= 0
+            or target is None or target <= 0):
+        return _reject("CORE_PROPOSAL_INVALID", "Core proposal has invalid symbol, side, entry, stop, or target.")
+
+    requested_symbol = normalize_symbol(body.get("symbol"))
+    requested_side = str(body.get("side") or "").strip().lower()
+    requested_strategy = str(body.get("strategy_id") or "").strip()
+    proposal_strategy = str(proposal_data.get("strategy") or "").strip()
+    if requested_symbol != symbol or requested_side != side.value.lower():
+        return _reject("PROPOSAL_MISMATCH", "Intent symbol/side does not match the approved Core proposal.")
+    if requested_strategy != proposal_strategy:
+        return _reject("PROPOSAL_MISMATCH", "Intent strategy does not match the approved Core proposal.")
+
+    def same_price(request_value, trusted_value) -> bool:
+        if request_value is None:
+            return True
+        value = _num(request_value)
+        return value is not None and abs(value - trusted_value) <= max(1e-8, abs(trusted_value) * 1e-8)
+
+    if not same_price(body.get("entry"), entry):
+        return _reject("PROPOSAL_MISMATCH", "Intent entry differs from the approved Core proposal.")
+    if not same_price(body.get("stop"), stop) or not same_price(body.get("target"), target):
+        return _reject("PROPOSAL_MISMATCH", "Intent stop/target differs from the approved Core proposal.")
+    if abs(mark - entry) / entry > max(0.0, float(cfg.slip_buffer)) + 1e-12:
+        return _reject("CORE_PROPOSAL_STALE", "Market price moved beyond the configured execution buffer.")
+
+    risk_multiplier = _num(decision.get("risk_multiplier"))
+    if risk_multiplier is None or not 0.0 <= risk_multiplier <= 1.0:
+        return _reject("CORE_DECISION_INVALID", "Beta risk_multiplier must be finite and within [0, 1].")
+    try:
+        from ..cores.core_alpha import load_constitution_engine
+        base_rules = load_constitution_engine()
+        overrides = {}
+        if proposal_strategy:
+            strategy = StrategyBank(cfg).get(proposal_strategy)
+            if strategy is None:
+                return _reject("STRATEGY_UNKNOWN", "The strategy attached to the Core proposal is no longer registered.")
+            overrides = {k: v for k, v in (strategy.params or {}).items() if k in base_rules.params}
+        rules = load_constitution_engine(overrides=overrides)
+        prop = Proposal(scout="constitution", side=side, symbol=symbol,
+                        entry=float(entry), stop=float(stop), target=float(target),
+                        rationale=str(proposal_data.get("rationale") or "Core-approved proposal"),
+                        confidence=float(_num(proposal_data.get("confidence")) or 0.5))
+        equity = float(broker.equity(mark))
+        max_size = float(rules.size(prop, equity, risk_multiplier))
+    except Exception as exc:
+        return _reject("CONSTITUTION_INVALID", f"Constitution or strategy validation failed closed: {type(exc).__name__}.")
+    if max_size <= 0 or size > max_size + max(1e-9, max_size * 1e-9):
+        return _reject("CONSTITUTION_SIZE_EXCEEDED",
+                       f"Requested size exceeds Constitution-approved maximum ({max_size:.8f}).")
+    return {"proposal_id": proposal_id, "proposal": prop, "rules": rules,
+            "risk_multiplier": risk_multiplier, "strategy_id": proposal_strategy,
+            "max_size": max_size}
+
+
 def submit_intent(cfg: LiveConfig, body: Any, *, actor: str = "",
                   server_halted: bool = False, now: Optional[float] = None) -> dict:
     """Validate and execute one paper trade intent. Fail closed on every check."""
@@ -481,11 +575,18 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
         return _reject("STALE_DATA", f"Market data for {mark_symbol} is missing or stale; intent refused.")
 
     if action == "open":
+        authorization = _validate_core_approval(cfg, body, spool, broker=broker,
+                                                mark=mark, size=size, now=now)
+        if authorization.get("accepted") is False:
+            return authorization
+        core_prop = authorization["proposal"]
         return _open_position(cfg, body, broker=broker, store=store, spool=spool,
                               ctx=ctx, mark=mark, key=key, actor=actor,
-                              symbol=symbol, side=side, size=size, stop=stop,
-                              target=target, entry_req=entry_req, technique_id=technique_id,
-                              strategy_id=strategy_id, reason=reason, now=now)
+                              symbol=core_prop.symbol, side=core_prop.side.value.lower(),
+                              size=size, stop=core_prop.stop, target=core_prop.target,
+                              entry_req=core_prop.entry, technique_id=technique_id,
+                              strategy_id=authorization["strategy_id"], reason=reason,
+                              now=now, authorization=authorization)
     return _close_position(cfg, body, broker=broker, store=store, spool=spool,
                            ctx=ctx, mark=mark, key=key, actor=actor,
                            symbol=symbol, side=side, size=size,
@@ -497,7 +598,9 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
                    mark: float, key: str, actor: str, symbol: str, side: str,
                    size: float, stop: Optional[float], target: Optional[float],
                    entry_req: Optional[float], technique_id: str, strategy_id: str,
-                   reason: str, now: float) -> dict:
+                   reason: str, now: float, authorization: dict) -> dict:
+    core_prop = authorization["proposal"]
+    params = authorization["rules"].params
     if abs(broker.qty) > 1e-12:
         return _reject("POSITION_EXISTS", "A paper position is already open; close it first.")
     if stop is None or stop <= 0:
@@ -519,21 +622,21 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
     equity = float(broker.equity(mark))
     st = store.state
     rl = RiskLimits()
-    if st.trades_today >= int(cfg.max_trades_day):
-        return _reject("RISK_LIMIT", f"Daily trade cap reached ({cfg.max_trades_day}).")
-    if st.last_trade_ts and (now - float(st.last_trade_ts)) < float(cfg.cooldown_sec):
-        return _reject("RISK_LIMIT", f"Cooldown active ({cfg.cooldown_sec}s after last trade).")
+    if st.trades_today >= int(params["max_trades_day"]):
+        return _reject("RISK_LIMIT", f"Daily trade cap reached ({params['max_trades_day']}).")
+    if st.last_trade_ts and (now - float(st.last_trade_ts)) < float(params["cooldown_sec"]):
+        return _reject("RISK_LIMIT", f"Cooldown active ({params['cooldown_sec']}s after last trade).")
     notional = size * exec_price
     if notional < float(rl.min_notional_usd):
         return _reject("RISK_LIMIT", f"Notional {notional:.2f} is below minimum {rl.min_notional_usd:.2f}.")
-    max_symbol_notional = equity * float(cfg.max_position_fraction)
+    max_symbol_notional = equity * float(params["max_position_fraction"])
     if notional > max_symbol_notional:
         return _reject("RISK_LIMIT", f"Notional {notional:.2f} exceeds max position {max_symbol_notional:.2f}.")
     max_exposure_notional = equity * float(rl.max_symbol_exposure_pct)
     if notional > max_exposure_notional:
         return _reject("RISK_LIMIT", f"Notional {notional:.2f} exceeds symbol exposure cap {max_exposure_notional:.2f}.")
     risk = size * abs(exec_price - stop)
-    risk_cap = equity * float(cfg.risk_per_trade)
+    risk_cap = equity * float(params["risk_per_trade"])
     if risk > risk_cap:
         return _reject("RISK_LIMIT", f"Trade risk {risk:.2f} exceeds per-trade cap {risk_cap:.2f}.")
 
@@ -546,10 +649,7 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         return _reject("RISK_LIMIT", f"Paper broker rejected the order: {exc}")
 
     order_id = f"trd-{int(now * 1000)}-{uuid.uuid4().hex[:8]}"
-    prop = Proposal(scout="trader_api", side=order_side, symbol=symbol,
-                    entry=exec_price, stop=stop,
-                    target=float(target) if target is not None else 0.0,
-                    rationale=reason or "trader intent", confidence=0.5)
+    prop = core_prop
     Tracker(cfg, store, broker).register(prop, order, order_id, strategy_id or None)
     store.note_trade_opened(now)
     store.mark(broker.equity(mark))
@@ -569,14 +669,17 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         "symbol": symbol, "side": side, "stop": stop,
         "target": target, "technique_id": technique_id,
         "reason": reason, "idempotency_key": key,
-        "actor": actor, "source": "trader_api",
+        "actor": actor, "source": "trader_api_core_approved",
+        "proposal_id": authorization["proposal_id"],
+        "constitution_version": authorization["rules"].constitution_version,
+        "risk_multiplier": authorization["risk_multiplier"],
     })
     return {
         "ok": True, "accepted": True, "order_id": order_id,
         "message": "Paper open accepted.",
         "action": "open", "symbol": symbol, "side": side,
         "size": size, "entry": exec_price, "stop": stop, "target": target,
-        "technique_id": technique_id,
+        "technique_id": technique_id, "proposal_id": authorization["proposal_id"],
     }
 
 
