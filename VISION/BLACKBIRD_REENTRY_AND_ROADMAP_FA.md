@@ -158,3 +158,19 @@ This document is a decision record and work plan, not proof that any implementat
 
 ### Next action
 Continue Phase 1 with the highest-risk execution boundaries: trace the trader API and Core broker construction paths, design shared Constitution validation, and add tests proving that invalid constitution state or a non-paper broker configuration cannot reach order acceptance. Do not start dashboard polish until these gates are addressed.
+
+
+### Additional P0 hardening — execution boundary
+- `LiveConfig.validate()` now rejects any mode other than `paper` and rejects `bybit`/`binance` broker selections.
+- `make_broker()` now rejects non-paper mode and explicit live exchange brokers before selecting any implementation.
+- Direct construction of `BybitBroker` and `BinanceBroker` is blocked in their shared REST broker base constructor; this prevents bypassing the factory.
+- `run_live.py` accepts only `--mode paper` and only Paper broker choices.
+- Added `tests/test_paper_only_boundary.py` for live-mode rejection, live-broker rejection even when mode says Paper, direct-constructor blocking, and valid Paper/auto broker behavior.
+- Latest code/test commit: `b80e27c2e0fae006b3cbf276380286a60e6b9646`.
+- GitHub Actions run #14 on that exact SHA: compile step and full unit-test step succeeded; job conclusion: success.
+- Run URL: https://github.com/vAHiD55555/BlackBird-VerdRoid/actions/runs/50535863963
+
+### Remaining P0/P1 work
+- Trader API still has not been shown to pass the same ConstitutionEngine/RuleBook checks as CoreAlpha. Do not treat its existing per-field/risk checks as equivalent constitutional validation.
+- Trader API close records still write `fee=0.0`; entry and exit fee attribution and net realized PnL require a coordinated ledger fix.
+- Do not infer the repository is universally safe solely from the current gates: inspect any alternative execution adapters, direct broker references, plugins, and runtime entry points before considering the Paper-only invariant complete.
