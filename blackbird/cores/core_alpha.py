@@ -258,14 +258,38 @@ class CoreAlpha:
                 "source": str(constitution_path())})
             self.store.save()
             return None
+        evaluation_ts = time.time()
+        trades_today = self.store.state.trades_today
+        last_trade_ts = self.store.state.last_trade_ts
         proposal = rules.evaluate(
             candles, mark, self.cfg.symbol, equity,
-            self.store.state.trades_today, self.store.state.last_trade_ts,
-            time.time())
+            trades_today, last_trade_ts, evaluation_ts)
+        compliance = rules.compliance() if callable(getattr(rules, "compliance", None)) else {}
+        blocked = compliance.get("blocked", {}) if isinstance(compliance, dict) else {}
+        reason_counts = {
+            key: int(value) for key, value in blocked.items()
+            if key not in ("evaluated", "proposals", "no_signal") and int(value) > 0
+        } if isinstance(blocked, dict) else {}
+        dominant_rejection = (max(reason_counts, key=reason_counts.get)
+                              if reason_counts else ("no_signal" if proposal is None else None))
+        self.journal.append("signal_evaluation", {
+            "ts": evaluation_ts, "symbol": self.cfg.symbol,
+            "timeframe": self.cfg.interval, "strategy": strategy.id if strategy else None,
+            "market_ts": market_ts, "price": mark, "equity": equity,
+            "trades_today": trades_today, "last_trade_ts": last_trade_ts,
+            "proposal_generated": proposal is not None,
+            "dominant_rejection": dominant_rejection,
+            "blocked": blocked,
+            "hit_rate_pct": compliance.get("hit_rate_pct") if isinstance(compliance, dict) else None,
+            "cost_round_trip_market_pct": compliance.get("cost_round_trip_market_pct") if isinstance(compliance, dict) else None,
+            "cost_round_trip_maker_pct": compliance.get("cost_round_trip_maker_pct") if isinstance(compliance, dict) else None,
+        })
         if proposal is None:
             self.journal.append("no_trade", {
                 "price": mark, "feed": self.feed.active,
-                "trades_today": self.store.state.trades_today})
+                "trades_today": trades_today,
+                "reason": dominant_rejection,
+                "blocked": blocked})
             return None
 
         risk_overlay = self._risk_overlay(mark)
