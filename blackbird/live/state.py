@@ -61,7 +61,8 @@ class LiveState:
 
     def _accounted(self) -> list[ClosedTrade]:
         return [t for t in self.closed
-                if t.accounting_complete and t.pnl is not None and t.r_multiple is not None]
+                if t.accounting_complete and t.pnl is not None
+                and t.r_multiple is not None and t.funding is not None]
 
     def expectancy_r(self) -> float:
         rows = self._accounted()

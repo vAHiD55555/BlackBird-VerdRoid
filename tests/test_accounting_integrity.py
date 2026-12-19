@@ -102,6 +102,19 @@ class PaperAccountingTests(unittest.TestCase):
         self.assertIsNone(trade.pnl)
         self.assertTrue(store.state.halted)
 
+    def test_trade_without_funding_record_is_not_accounted(self):
+        from blackbird.live.state import ClosedTrade
+        store = Store(self.cfg)
+        store.add_closed(ClosedTrade(
+            id="legacy-no-funding", symbol="BTCUSDT", side="BUY", qty=1.0,
+            entry=100.0, exit=101.0, stop=99.0, target=102.0,
+            opened=time.time() - 60, closed=time.time(),
+            r_multiple=1.0, pnl=1.0, fee=0.1, reason="target",
+            accounting_complete=True, funding=None,
+        ))
+        self.assertEqual(store.snapshot()["accounting_complete_trades"], 0)
+        self.assertEqual(store.snapshot()["accounting_incomplete_trades"], 1)
+
     def test_corrupt_paper_broker_state_does_not_reset_balance(self):
         path = self.cfg.var_dir / "broker_paper.json"
         path.write_text("{broken", encoding="utf-8")

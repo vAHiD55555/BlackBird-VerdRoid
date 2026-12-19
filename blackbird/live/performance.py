@@ -338,7 +338,8 @@ def build_performance(cfg: Any = None, *, now: Optional[float] = None,
     missing = []
     for key, val in (("equity", equity), ("peak_equity", peak),
                      ("floating_pnl", live.get("floating_pnl")),
-                     ("fees_paid", fees), ("realized_pnl", realized_pnl)):
+                     ("fees_paid", fees), ("realized_pnl", realized_pnl),
+                     ("funding_net", funding_net)):
         if val is None:
             missing.append(key)
     if not ai_vs_sys.get("available"):
