@@ -62,7 +62,10 @@ class CoreGamma:
             wr = self.witness.verify(a, b)
             checks["witness"] = {"ok": wr.ok, "detail": f"{src}: {wr.detail}"}
         except Exception as exc:
-            checks["witness"] = {"ok": True, "detail": f"fallback ({exc})"}
+            checks["witness"] = {
+                "ok": False,
+                "detail": f"independent witness unavailable; veto ({exc})",
+            }
 
         probe = Order(symbol=prop.symbol, side=prop.side, quantity=0.0,
                       price=prop.entry, maker=True)
