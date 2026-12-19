@@ -207,8 +207,8 @@ class LiveConfig:
     def validate(self) -> list[str]:
         """بررسی ناهماهنگی‌ها. لیستی از خطاها برمی‌گرداند (خالی = سالم)."""
         errors: list[str] = []
-        if self.mode not in ("paper", "live"):
-            errors.append(f"MODE نامعتبر: {self.mode!r} (باید paper یا live باشد)")
+        if self.mode != "paper":
+            errors.append("LIVE_TRADING_DISABLED: این نسخه فقط اجازهٔ Paper Trading دارد")
         if self.balance <= 0:
             errors.append(f"BALANCE باید مثبت باشد: {self.balance}")
         if not (0 < self.risk_per_trade <= 0.1):
@@ -229,6 +229,8 @@ class LiveConfig:
             errors.append(f"FEED نامعتبر: {self.feed}")
         if self.broker not in ("auto", "paper", "bybit", "binance", "forex_paper"):
             errors.append(f"BROKER نامعتبر: {self.broker}")
+        elif self.broker in ("bybit", "binance"):
+            errors.append("LIVE_BROKER_DISABLED: بروکر زنده در این نسخه مجاز نیست")
         if self.poll <= 0:
             errors.append(f"POLL باید مثبت باشد: {self.poll}")
         if self.verdict_timeout <= 0:
