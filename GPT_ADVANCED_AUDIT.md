@@ -127,3 +127,14 @@ This section supersedes earlier open-item statements below where the same issue 
 5. The AI Harness remains inactive. No model is given broker authority; event-driven AI must be evaluated against a no-AI baseline before enabling it.
 6. No strategy has been demonstrated profitable after realistic fees, funding, spread and slippage. No profit claim is supported.
 7. GitHub branch protection remains unconfigured. Keep `master` and the production integration branch untouched; do not merge without explicit user approval.
+
+
+### Signal-rejection telemetry — 2026-12-20
+
+- CoreAlpha now records one hash-chained `signal_evaluation` event for each actual ConstitutionEngine evaluation.
+- The event captures the strategy, symbol, timeframe, price/equity snapshot, proposal result, and the engine's exact rejection counters (daily cap, cooldown, warmup, ATR cost filter, EMA edge cost filter, and regime confirmation).
+- This is instrumentation only. It does not loosen filters, change EMA/ATR parameters, increase risk, or increase the trade cap.
+- Read-only report command: `python -m blackbird.live.signal_diagnostics --hours 48`.
+- The report aggregates rejection counts, hit rate, symbol/strategy breakdown, and UTC hour distribution. If there are no recorded evaluations, it explicitly returns `NO_DATA`.
+- CI on exact code commit `405db7ef66a51b0ee2226dcd58a968061838c68c`: https://github.com/vAHiD55555/BlackBird-VerdRoid/actions/runs/50544469698 — compile succeeded; **254 tests passed**.
+- This telemetry is the evidence required before deciding whether ATR, edge, cooldown, or another rule is the main reason for low trade frequency.

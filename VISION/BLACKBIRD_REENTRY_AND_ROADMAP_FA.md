@@ -213,3 +213,19 @@ Continue Phase 1 with the highest-risk execution boundaries: trace the trader AP
 5. ساخت AI Harness رویدادمحور بدون دسترسی مستقیم به Broker؛ ابتدا باید در برابر baseline بدون AI آزموده شود.
 6. آزمون استراتژی‌ها با Spread، Slippage، Funding و Fee واقعی؛ هنوز هیچ ادعای سوددهی مستند نیست.
 7. Branch protection هنوز فعال نیست. `master` و شاخهٔ production دست‌نخورده بمانند و هیچ merge بدون اجازهٔ صریح انجام نشود.
+
+
+### Signal diagnostics — اضافه‌شده در 2026-12-20
+
+برای جلوگیری از حدس‌زدن دربارهٔ علت کمبود معاملات، CoreAlpha اکنون شمارنده‌های واقعی رد سیگنال در ConstitutionEngine را در Journal زنجیره‌هش‌شده ثبت می‌کند. این تغییر هیچ پارامتر یا رفتار معاملاتی را تغییر نمی‌دهد.
+
+فرمان گزارش ۴۸ساعته:
+
+`python -m blackbird.live.signal_diagnostics --hours 48`
+
+خروجی شامل تعداد ارزیابی‌ها، Proposalهای پذیرفته‌شده، نرخ تبدیل، علت‌های رد، تفکیک نماد/استراتژی و ساعت UTC است. اگر داده‌ای ثبت نشده باشد، `NO_DATA` گزارش می‌شود.
+
+CI روی commit `405db7ef66a51b0ee2226dcd58a968061838c68c` موفق است: **۲۵۴ تست** و کامپایل کامل.  
+https://github.com/vAHiD55555/BlackBird-VerdRoid/actions/runs/50544469698
+
+**گام بعدی اندازه‌گیری است، نه تغییر پارامترها:** موتور باید در Paper اجرا شود تا گزارش ۴۸ساعته مشخص کند کدام فیلتر واقعاً بیشترین سیگنال را حذف می‌کند.

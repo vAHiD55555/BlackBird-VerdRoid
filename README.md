@@ -126,3 +126,19 @@ tests/                تست‌های واحد و امنیتی
   اجرا فقط Paper است و کلید صرافی لازم نیست.
 - وضعیت نشست/حساب درون‌حافظهٔ تابع است؛ Vercel برای مشاهدهٔ زنده و دمو مناسب است و اجرای
   موتور دائمی روی سرور (VPS) انجام می‌شود.
+
+
+## Paper safety and diagnostics
+
+The GPT-Advanced branch includes a read-only accounting inspector and signal-rejection report. These commands do not place orders or modify strategy parameters:
+
+```bash
+python -m blackbird.live.inspector
+python -m blackbird.live.inspector --mark PRICE
+python -m blackbird.live.signal_diagnostics --hours 48
+```
+
+- The Inspector returns `PASS` or `BLOCK` after reconciling broker state, fees, funding, PnL, and hash-chained journals.
+- Signal diagnostics reports the recorded reasons a ConstitutionEngine evaluation did not produce a proposal.
+- A `NO_DATA` result means the engine has not yet recorded evaluations in the requested window.
+- New entries remain Paper-only and are vetoed when the Inspector cannot reconcile the account.
