@@ -215,3 +215,20 @@ class IndependentInspector:
             "reasons": reasons,
             "as_of": time.time(),
         }
+
+
+def main(argv=None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Read-only BlackBird Paper account inspector")
+    parser.add_argument("--mark", type=float, default=None,
+                        help="Fresh market mark; required when a position is open")
+    args = parser.parse_args(argv)
+    cfg = LiveConfig.from_env()
+    result = IndependentInspector(cfg).inspect(mark=args.mark)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result.get("ok") else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

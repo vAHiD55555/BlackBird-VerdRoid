@@ -174,3 +174,42 @@ Continue Phase 1 with the highest-risk execution boundaries: trace the trader AP
 - Trader API still has not been shown to pass the same ConstitutionEngine/RuleBook checks as CoreAlpha. Do not treat its existing per-field/risk checks as equivalent constitutional validation.
 - Trader API close records still write `fee=0.0`; entry and exit fee attribution and net realized PnL require a coordinated ledger fix.
 - Do not infer the repository is universally safe solely from the current gates: inspect any alternative execution adapters, direct broker references, plugins, and runtime entry points before considering the Paper-only invariant complete.
+
+
+---
+
+## اجرای ادامه‌دار — وضعیت تا 2026-12-20
+
+این به‌روزرسانی، وضعیت موارد باز قبلی را در مواردی که صریحاً حل‌شده‌اند جایگزین می‌کند. تمام تغییرات فقط روی شاخه `GPT-Advanced` انجام شده‌اند.
+
+### تکمیل‌شده
+
+- Trader API اکنون باید همان Proposal صادرشده از Core را با Constitution version/fingerprint، strategy، risk overlay، تازگی داده و تأییدهای تازهٔ Beta/Gamma تطبیق دهد.
+- CoreAlpha و Trader API از قفل اجرایی مشترک استفاده می‌کنند؛ قبل از سفارش، Broker و Tracker را از دیسک تازه‌خوانی و تطبیق می‌کنند.
+- هر Proposal ID فقط یک بار قابل اجراست. اختلاف بین وضعیت پوزیشن Broker و Tracker موجب توقف می‌شود.
+- کارمزد ورود و خروج در PnL خالص لحاظ می‌شود؛ Maker/Taker خروج متناسب با نوع خروج انتخاب می‌شود.
+- Funding نامعلوم صفر فرض نمی‌شود. عبور از مرز تسویهٔ ۸ساعته بدون نرخ معتبر، حسابداری معامله را ناقص و ورود جدید را متوقف می‌کند.
+- خرابی فایل‌های Broker، Store، Idempotency یا Journal دیگر موجب reset خاموش یا نادیده‌گرفتن داده نمی‌شود.
+- دفتر معاملات JSONL با Journal زنجیره‌هش‌شده تطبیق داده می‌شود و تغییر ناسازگار، ورود جدید را مسدود می‌کند.
+- IndependentInspector فقط‌خواندنی برای تطبیق مستقل PnL، Fee، Funding، موجودی، شمارنده‌ها و وضعیت پوزیشن اضافه شده و پیش از ورود جدید اجرا می‌شود.
+- فرمان بررسی دستی در Termux:
+  `python -m blackbird.live.inspector`
+  در صورت بازبودن پوزیشن، قیمت تازه را نیز بده:
+  `python -m blackbird.live.inspector --mark PRICE`
+
+### شواهد تست
+
+- commit کد تأییدشده: `3d362f9bbe8f95201b3efde65607b28c6cd7aaec`
+- GitHub Actions: https://github.com/vAHiD55555/BlackBird-VerdRoid/actions/runs/50543787523
+- نتیجه روی همان SHA: کامپایل موفق و **۲۵۱ تست موفق**.
+- این نتیجه فقط CI مخزن را ثابت می‌کند؛ نه سلامت BotKeep، دسترسی واقعی به بازار، دقت Funding، کیفیت Fill یا سوددهی را.
+
+### اولویت‌های باقی‌مانده
+
+1. اتصال Funding واقعی از منبع معتبر صرافی؛ تا آن زمان پوزیشن عبورکننده از تسویه، ناقص و متوقف می‌ماند.
+2. تبدیل Inspector از گیت داخل فرایند به سرویس مستقل و فقط‌خواندنی.
+3. ساخت Risk Firewall / Order Gate مستقل با اختیار veto و fail-closed.
+4. طراحی حسابداری پرتفوی چندنمادی؛ PaperBroker فعلی برای فعال‌سازی هم‌زمان شش نماد اثبات نشده است.
+5. ساخت AI Harness رویدادمحور بدون دسترسی مستقیم به Broker؛ ابتدا باید در برابر baseline بدون AI آزموده شود.
+6. آزمون استراتژی‌ها با Spread، Slippage، Funding و Fee واقعی؛ هنوز هیچ ادعای سوددهی مستند نیست.
+7. Branch protection هنوز فعال نیست. `master` و شاخهٔ production دست‌نخورده بمانند و هیچ merge بدون اجازهٔ صریح انجام نشود.
