@@ -190,6 +190,8 @@ def _ai_vs_system(trades: list[dict], live: dict, cfg: Any, snaps: list[dict],
         ai_pnl = 0.0
         sys_pnl = 0.0
         for t in trades:
+            if not t.get("accounting_complete") or t.get("pnl") is None:
+                continue
             a, b = t.get("opened"), t.get("closed")
             overlap = 0.0
             if a is not None and b is not None and b > a and duty_intervals:
@@ -205,14 +207,14 @@ def _ai_vs_system(trades: list[dict], live: dict, cfg: Any, snaps: list[dict],
         ai = {
             "active_hours": ai_h,
             "trades": ai_trades,
-            "realized_pnl": round(ai_pnl, 6),
-            "pnl_per_active_hour": round(ai_pnl / ai_seconds * 3600.0, 6) if ai_seconds > 0 else None,
+            "realized_pnl": round(ai_pnl, 6) if ai_trades else None,
+            "pnl_per_active_hour": round(ai_pnl / ai_seconds * 3600.0, 6) if ai_seconds > 0 and ai_trades else None,
         }
         system = {
             "active_hours": sys_h,
             "trades": sys_trades,
-            "realized_pnl": round(sys_pnl, 6),
-            "pnl_per_active_hour": round(sys_pnl / sys_seconds * 3600.0, 6) if sys_seconds > 0 else None,
+            "realized_pnl": round(sys_pnl, 6) if sys_trades else None,
+            "pnl_per_active_hour": round(sys_pnl / sys_seconds * 3600.0, 6) if sys_seconds > 0 and sys_trades else None,
         }
         verdict = _compare(ai, system, len(trades), True, None, active_seconds)
         return {
@@ -267,15 +269,20 @@ def build_performance(cfg: Any = None, *, now: Optional[float] = None,
     series, series_max_dd = _build_series(snaps)
 
     closed_trades = len(trades)
-    wins = sum(1 for t in trades if t["pnl"] > 0)
-    losses = sum(1 for t in trades if t["pnl"] < 0)
-    breakeven = closed_trades - wins - losses
-    win_rate = (wins / closed_trades * 100.0) if closed_trades else None
-    realized_pnl = round(sum(t["pnl"] for t in trades), 6)
+    complete_trades = [t for t in trades
+                       if t.get("accounting_complete") and t.get("pnl") is not None]
+    complete_count = len(complete_trades)
+    incomplete_count = closed_trades - complete_count
+    wins = sum(1 for t in complete_trades if t["pnl"] > 0)
+    losses = sum(1 for t in complete_trades if t["pnl"] < 0)
+    breakeven = complete_count - wins - losses
+    win_rate = (wins / complete_count * 100.0) if complete_count else None
+    realized_pnl = round(sum(t["pnl"] for t in complete_trades), 6) if complete_count else None
 
     fees = live.get("fees")
     if fees is None:
-        fees = round(sum(t.get("fee") or 0.0 for t in trades), 6) if (trades or live.get("has_live") or live.get("has_broker")) else None
+        all_fees_known = bool(trades) and all(t.get("fee") is not None for t in trades)
+        fees = round(sum(t["fee"] for t in trades), 6) if all_fees_known else None
 
     equity = live.get("equity")
     peak = live.get("peak_equity")
@@ -299,16 +306,20 @@ def build_performance(cfg: Any = None, *, now: Optional[float] = None,
     per_symbol = []
     for sym in symbols:
         items = [t for t in trades if t["symbol"] == sym]
-        w = sum(1 for t in items if t["pnl"] > 0)
-        l = sum(1 for t in items if t["pnl"] < 0)
+        complete_items = [t for t in items
+                          if t.get("accounting_complete") and t.get("pnl") is not None]
+        w = sum(1 for t in complete_items if t["pnl"] > 0)
+        l = sum(1 for t in complete_items if t["pnl"] < 0)
         is_open = bool(live.get("has_position") and live.get("open_symbol") == sym)
         per_symbol.append({
             "symbol": sym,
             "trades": len(items),
+            "accounting_complete_trades": len(complete_items),
+            "accounting_incomplete_trades": len(items) - len(complete_items),
             "wins": w,
             "losses": l,
-            "win_rate_pct": round(w / len(items) * 100.0, 2) if items else None,
-            "realized_pnl": round(sum(t["pnl"] for t in items), 6),
+            "win_rate_pct": round(w / len(complete_items) * 100.0, 2) if complete_items else None,
+            "realized_pnl": round(sum(t["pnl"] for t in complete_items), 6) if complete_items else None,
             "open": is_open,
             "floating_pnl": live.get("floating_pnl") if is_open else (0.0 if not is_open else None),
         })
@@ -336,6 +347,8 @@ def build_performance(cfg: Any = None, *, now: Optional[float] = None,
         "currency": "USDT",
         "summary": {
             "closed_trades": closed_trades,
+            "accounting_complete_trades": complete_count,
+            "accounting_incomplete_trades": incomplete_count,
             "wins": wins,
             "losses": losses,
             "breakeven": breakeven,
@@ -367,7 +380,9 @@ def build_performance(cfg: Any = None, *, now: Optional[float] = None,
             "has_broker_file": bool(live.get("has_broker")),
             "equity_snapshots": len(snaps),
             "closed_trades": closed_trades,
-            "notes": "همهٔ اعداد از پرونده‌های واقعی موتور و روتر خوانده می‌شوند؛ دادهٔ غایب نامشخص است.",
+            "accounting_complete_trades": complete_count,
+            "accounting_incomplete_trades": incomplete_count,
+            "notes": "فقط معاملات دارای حسابداری کامل در PnL/نرخ برد وارد می‌شوند؛ دادهٔ ناقص نامشخص می‌ماند.",
         },
     }
 

@@ -40,7 +40,8 @@ class Tracker:
 
     # ---------- باز کردن ----------
     def register(self, proposal, order, trade_id: str,
-                 strategy_id: Optional[str] = None) -> None:
+                 strategy_id: Optional[str] = None,
+                 entry_fee: Optional[float] = None) -> None:
         self.store.set_open({
             "id": trade_id,
             "symbol": proposal.symbol,
@@ -54,6 +55,7 @@ class Tracker:
             "strategy": strategy_id,
             "risk": abs(proposal.entry - proposal.stop) * order.quantity,
             "risk_unit": abs(proposal.entry - proposal.stop),
+            "entry_fee": float(entry_fee) if entry_fee is not None else None,
             "best": order.price,
         })
 
@@ -141,18 +143,39 @@ class Tracker:
             return None
 
         qty = float(pos["qty"])
-        pnl = self.broker.close(qty, exit_price, reason)
-        if pnl == 0.0:
-            pnl = (exit_price - pos["entry"]) * qty * (1 if is_buy else -1)
+        fees_before = getattr(self.broker, "fees", None)
+        pnl_after_exit_costs = self.broker.close(
+            qty, exit_price, reason, maker=(reason == "target"))
+        fees_after = getattr(self.broker, "fees", None)
+        exit_fee = (float(fees_after) - float(fees_before)
+                    if fees_before is not None and fees_after is not None else None)
+        entry_fee = pos.get("entry_fee")
+        accounting_complete = entry_fee is not None and exit_fee is not None
+        pnl = (float(pnl_after_exit_costs) - float(entry_fee)
+               if accounting_complete else None)
+        fee_total = (float(entry_fee) + float(exit_fee)
+                     if accounting_complete else None)
         risk = max(1e-9, float(pos.get("risk", 0.0)))
+        if hasattr(self.broker, "record_trade"):
+            self.broker.record_trade(pnl)
         trade = ClosedTrade(
             id=str(pos["id"]), symbol=str(pos["symbol"]), side=str(pos["side"]),
             qty=qty, entry=float(pos["entry"]), exit=float(exit_price),
             stop=float(pos["stop"]), target=float(pos.get("target") or 0.0),
             opened=float(pos["opened"]), closed=time.time(),
-            r_multiple=round(pnl / risk, 4), pnl=round(pnl, 6),
-            fee=0.0, reason=reason,
+            r_multiple=round(pnl / risk, 4) if pnl is not None else None,
+            pnl=round(pnl, 6) if pnl is not None else None,
+            fee=round(fee_total, 8) if fee_total is not None else None,
+            reason=reason, accounting_complete=accounting_complete,
         )
         self.store.add_closed(trade)
         self.store.set_open(None)
+        if not accounting_complete:
+            reason_text = "trade accounting incomplete: entry or exit fee unavailable"
+            self.store.halt(reason_text)
+            try:
+                from .spool import Spool
+                Spool(self.cfg).set_halt(reason_text)
+            except Exception:
+                pass
         return trade

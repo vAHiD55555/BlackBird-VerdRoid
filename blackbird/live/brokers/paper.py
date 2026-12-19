@@ -110,12 +110,13 @@ class PaperBroker:
         self._save()
         return order
 
-    def close(self, qty: float, mark: float, reason: str) -> float:
-        """بستن پوزیشن باز و برگرداندن سود/زیان واقعی‌شده."""
+    def close(self, qty: float, mark: float, reason: str, *, maker: bool = False) -> float:
+        """بستن پوزیشن؛ فقط خروج هدفِ limit با maker=True کارمزد Maker دارد."""
         if self.qty == 0:
             return 0.0
         q = min(abs(qty), abs(self.qty))
-        fee = q * mark * (self.maker_fee)
+        fee_rate = self.maker_fee if maker else self.taker_fee
+        fee = q * mark * fee_rate
         if self.qty > 0:   # بلند → فروش برای بستن
             pnl = (mark - self.entry) * q - fee
             self.cash += q * mark - fee
@@ -129,11 +130,12 @@ class PaperBroker:
         return pnl
 
     # ---------- P&L و آمار ----------
-    def record_trade(self, pnl: float) -> None:
-        self.realized_pnl += float(pnl)
+    def record_trade(self, pnl: float | None) -> None:
         self.trades += 1
-        if pnl > 0:
-            self.wins += 1
+        if pnl is not None:
+            self.realized_pnl += float(pnl)
+            if pnl > 0:
+                self.wins += 1
         self._save()
 
     @property

@@ -185,7 +185,7 @@ def _quality_info(payload: Any, model: Optional[str]) -> dict:
 def _trade_result(trades: list[dict], start: Optional[float], end: Optional[float],
                   source_known: bool) -> dict:
     empty = {"realized_pnl": None, "trades": None, "wins": None, "losses": None,
-             "win_rate_pct": None}
+             "win_rate_pct": None, "accounting_incomplete_trades": None}
     if not source_known or start is None or end is None:
         return empty
     rows = []
@@ -196,15 +196,18 @@ def _trade_result(trades: list[dict], start: Optional[float], end: Optional[floa
         ts_val = float(ts)
         if start - 1e-6 <= ts_val <= end + 1e-6:
             rows.append(t)
-    pnl = sum(float(t.get("pnl") or 0.0) for t in rows)
-    wins = sum(1 for t in rows if float(t.get("pnl") or 0.0) > 0)
-    losses = sum(1 for t in rows if float(t.get("pnl") or 0.0) < 0)
+    complete = [t for t in rows
+                if t.get("accounting_complete") and t.get("pnl") is not None]
+    pnl = sum(float(t["pnl"]) for t in complete)
+    wins = sum(1 for t in complete if float(t["pnl"]) > 0)
+    losses = sum(1 for t in complete if float(t["pnl"]) < 0)
     return {
-        "realized_pnl": round(pnl, 6),
-        "trades": len(rows),
+        "realized_pnl": round(pnl, 6) if complete else None,
+        "trades": len(complete),
         "wins": wins,
         "losses": losses,
-        "win_rate_pct": round(wins / len(rows) * 100.0, 2) if rows else None,
+        "win_rate_pct": round(wins / len(complete) * 100.0, 2) if complete else None,
+        "accounting_incomplete_trades": len(rows) - len(complete),
     }
 
 

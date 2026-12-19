@@ -28,10 +28,11 @@ class ClosedTrade:
     target: float
     opened: float
     closed: float
-    r_multiple: float
-    pnl: float
-    fee: float
+    r_multiple: Optional[float]
+    pnl: Optional[float]
+    fee: Optional[float]
     reason: str
+    accounting_complete: bool = False
 
 
 @dataclass
@@ -57,20 +58,22 @@ class LiveState:
         peak = max(1e-9, self.peak_equity)
         return (peak - self.equity) / peak
 
+    def _accounted(self) -> list[ClosedTrade]:
+        return [t for t in self.closed
+                if t.accounting_complete and t.pnl is not None and t.r_multiple is not None]
+
     def expectancy_r(self) -> float:
-        if not self.closed:
-            return 0.0
-        return sum(t.r_multiple for t in self.closed) / len(self.closed)
+        rows = self._accounted()
+        return sum(float(t.r_multiple) for t in rows) / len(rows) if rows else 0.0
 
     def win_rate(self) -> float:
-        if not self.closed:
-            return 0.0
-        wins = sum(1 for t in self.closed if t.pnl > 0)
-        return wins / len(self.closed)
+        rows = self._accounted()
+        return (sum(1 for t in rows if float(t.pnl) > 0) / len(rows)) if rows else 0.0
 
     def profit_factor(self) -> float:
-        gains = sum(t.pnl for t in self.closed if t.pnl > 0)
-        losses = -sum(t.pnl for t in self.closed if t.pnl < 0)
+        rows = self._accounted()
+        gains = sum(float(t.pnl) for t in rows if float(t.pnl) > 0)
+        losses = -sum(float(t.pnl) for t in rows if float(t.pnl) < 0)
         if losses <= 0:
             return float("inf") if gains > 0 else 0.0
         return gains / losses
@@ -200,6 +203,8 @@ class Store:
             "halt_reason": st.halt_reason,
             "cycles": st.cycles,
             "closed_trades": len(st.closed),
+            "accounting_complete_trades": len(st._accounted()),
+            "accounting_incomplete_trades": len(st.closed) - len(st._accounted()),
             "expectancy_r": round(st.expectancy_r(), 4),
             "win_rate": round(st.win_rate(), 4),
             "profit_factor": (round(st.profit_factor(), 3)

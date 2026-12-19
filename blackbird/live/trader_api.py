@@ -661,6 +661,7 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
     order_side = Side.BUY if side == "buy" else Side.SELL
     order = Order(symbol=symbol, side=order_side, quantity=size,
                   price=exec_price, maker=True)
+    fees_before = getattr(broker, "fees", None)
     try:
         order = broker.submit(order)
     except (LiveError, ValueError) as exc:
@@ -668,7 +669,11 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
 
     order_id = f"trd-{int(now * 1000)}-{uuid.uuid4().hex[:8]}"
     prop = core_prop
-    Tracker(cfg, store, broker).register(prop, order, order_id, strategy_id or None)
+    fees_after = getattr(broker, "fees", None)
+    entry_fee = (float(fees_after) - float(fees_before)
+                 if fees_before is not None and fees_after is not None else None)
+    Tracker(cfg, store, broker).register(prop, order, order_id,
+                                          strategy_id or None, entry_fee=entry_fee)
     store.note_trade_opened(now)
     store.mark(broker.equity(mark))
     store.save()
@@ -728,39 +733,55 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
     target_val = float(meta.get("target") or 0.0)
     risk_unit = float(meta.get("risk") or abs(open_entry - stop_val) * open_qty or 1e-9)
 
+    fees_before = getattr(broker, "fees", None)
     try:
-        pnl = float(broker.close(open_qty, mark, reason or "trader_close"))
+        pnl_after_exit_costs = float(broker.close(open_qty, mark, reason or "trader_close"))
     except (LiveError, ValueError) as exc:
         return _reject("RISK_LIMIT", f"Paper broker close failed: {exc}")
-    broker.record_trade(pnl)
+    fees_after = getattr(broker, "fees", None)
+    exit_fee = (float(fees_after) - float(fees_before)
+                if fees_before is not None and fees_after is not None else None)
+    entry_fee = _num(meta.get("entry_fee"))
+    accounting_complete = entry_fee is not None and exit_fee is not None
+    pnl = pnl_after_exit_costs - entry_fee if accounting_complete else None
+    fee_total = entry_fee + exit_fee if accounting_complete else None
+    if hasattr(broker, "record_trade"):
+        broker.record_trade(pnl)
     trade = ClosedTrade(
         id=str(meta.get("id") or f"close-{int(now * 1000)}"),
         symbol=pos_symbol, side=open_side, qty=open_qty,
         entry=open_entry, exit=float(mark), stop=stop_val, target=target_val,
         opened=float(open_opened), closed=now,
-        r_multiple=round(pnl / max(1e-9, risk_unit), 4),
-        pnl=round(pnl, 6), fee=0.0,
-        reason=reason or "trader_close",
+        r_multiple=round(pnl / max(1e-9, risk_unit), 4) if pnl is not None else None,
+        pnl=round(pnl, 6) if pnl is not None else None,
+        fee=round(fee_total, 8) if fee_total is not None else None,
+        reason=reason or "trader_close", accounting_complete=accounting_complete,
     )
     store.add_closed(trade)
     store.set_open(None)
     store.mark(broker.equity(mark))
     store.save()
     order_id = f"trd-close-{int(now * 1000)}-{uuid.uuid4().hex[:8]}"
-    try:
-        spool.put("outcomes", {
-            "scout": "trader_api", "correct": pnl > 0, "pnl": pnl,
-            "r": trade.r_multiple, "reason": trade.reason,
-            "strategy": meta.get("strategy") or (strategy_id or None),
-        })
-    except Exception:
-        pass
+    if accounting_complete:
+        try:
+            spool.put("outcomes", {
+                "scout": "trader_api", "correct": pnl > 0, "pnl": pnl,
+                "r": trade.r_multiple, "reason": trade.reason,
+                "strategy": meta.get("strategy") or (strategy_id or None),
+            })
+        except Exception:
+            pass
+    else:
+        reason_text = "trade accounting incomplete: entry or exit fee unavailable"
+        store.halt(reason_text)
+        spool.set_halt(reason_text)
     journal = DiskJournal(cfg, "alpha")
     journal.append("closed", {
         "id": trade.id, "reason": trade.reason, "pnl": pnl,
         "r": trade.r_multiple, "strategy": meta.get("strategy") or (strategy_id or None),
         "symbol": pos_symbol, "side": open_side, "qty": open_qty,
         "entry": open_entry, "exit": float(mark),
+        "fee": trade.fee, "accounting_complete": trade.accounting_complete,
         "technique_id": technique_id, "idempotency_key": key,
         "actor": actor, "source": "trader_api",
     })
@@ -769,5 +790,6 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         "message": "Paper close accepted.",
         "action": "close", "symbol": pos_symbol, "side": side,
         "size": open_qty, "exit": float(mark), "pnl": pnl,
+        "fee": trade.fee, "accounting_complete": trade.accounting_complete,
         "technique_id": technique_id,
     }

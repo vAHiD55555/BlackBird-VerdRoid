@@ -265,17 +265,19 @@ def _normalize_trade(rec: dict) -> Optional[dict]:
     entry = _num(rec.get("entry"))
     exit_px = _num(rec.get("exit"))
     qty = _num(rec.get("qty") if rec.get("qty") is not None else rec.get("size"))
-    pnl = _num(rec.get("pnl") if rec.get("pnl") is not None else rec.get("pnl_usd"))
-    if entry is None or exit_px is None or qty is None or pnl is None:
+    reported_pnl = _num(rec.get("pnl") if rec.get("pnl") is not None else rec.get("pnl_usd"))
+    if entry is None or exit_px is None or qty is None:
         return None
+    accounting_complete = rec.get("accounting_complete") is True and reported_pnl is not None
+    pnl = reported_pnl if accounting_complete else None
     symbol = _normalize_symbol(rec.get("symbol"))
     side = _side_label(rec.get("side"))
     stop = _num(rec.get("stop"))
     target = _num(rec.get("target"))
-    fee = _num(rec.get("fee"))
-    r_mult = _num(rec.get("r_multiple"))
+    fee = _num(rec.get("fee")) if accounting_complete else None
+    r_mult = _num(rec.get("r_multiple")) if accounting_complete else None
     notional = abs(entry * qty)
-    pnl_pct = (pnl / notional * 100.0) if notional > 0 else None
+    pnl_pct = (pnl / notional * 100.0) if pnl is not None and notional > 0 else None
     opened_ts = opened if opened is not None else closed
     closed_ts = closed if closed is not None else opened_ts
     return {
@@ -295,10 +297,12 @@ def _normalize_trade(rec: dict) -> Optional[dict]:
         "closed_at": _iso(closed_ts),
         "time": _iso(closed_ts),
         "r_multiple": float(r_mult) if r_mult is not None else None,
-        "pnl": float(pnl),
-        "pnl_usd": float(pnl),
+        "pnl": float(pnl) if pnl is not None else None,
+        "pnl_usd": float(pnl) if pnl is not None else None,
+        "reported_pnl": float(reported_pnl) if reported_pnl is not None else None,
         "pnl_pct": float(pnl_pct) if pnl_pct is not None else None,
-        "fee": float(fee) if fee is not None else 0.0,
+        "fee": float(fee) if fee is not None else None,
+        "accounting_complete": accounting_complete,
         "reason": str(rec.get("reason") or "").strip() or "close",
     }
 

@@ -322,16 +322,20 @@ class CoreAlpha:
 
         order = Order(symbol=prop.symbol, side=prop.side, quantity=qty,
                       price=prop.entry, maker=True)
+        fees_before = getattr(self.broker, "fees", None)
         try:
             order = self.broker.submit(order)
         except LiveError as exc:
             self.journal.append("broker_error", {"id": pid, "error": str(exc)})
             return None
 
+        fees_after = getattr(self.broker, "fees", None)
+        entry_fee = (float(fees_after) - float(fees_before)
+                     if fees_before is not None and fees_after is not None else None)
         self.store.note_trade_opened(time.time())
         strat = self.last.get("strategy") if self.last else None
         self.tracker.register(prop, order, pid,
-                              strat.id if strat else None)
+                              strat.id if strat else None, entry_fee=entry_fee)
         self.store.mark(self.broker.equity(self.last["mark"]))
         self.store.save()
         self.spool.put("orders", {

@@ -1,0 +1,90 @@
+"""Regression tests for fee-aware Paper PnL and incomplete legacy accounting."""
+
+from __future__ import annotations
+
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from blackbird.live.brokers.paper import PaperBroker
+from blackbird.live.config import LiveConfig
+from blackbird.live.feeds import Candle
+from blackbird.live.state import Store
+from blackbird.live.tracker import Tracker
+from blackbird.models import Order, Proposal, Side
+
+
+class PaperAccountingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg = LiveConfig()
+        self.cfg.var_dir = Path(self.tmp.name) / "var"
+        self.cfg.mode = "paper"
+        self.cfg.broker = "paper"
+        self.cfg.symbol = "BTCUSDT"
+        self.cfg.ensure_dirs()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _open(self):
+        broker = PaperBroker(10_000.0, maker_fee=0.0002, taker_fee=0.0006,
+                             path=self.cfg.var_dir / "broker_paper.json")
+        store = Store(self.cfg)
+        tracker = Tracker(self.cfg, store, broker)
+        proposal = Proposal(
+            scout="constitution", side=Side.BUY, symbol="BTCUSDT",
+            entry=100.0, stop=99.0, target=102.0,
+            rationale="accounting test", confidence=0.8,
+        )
+        order = Order(symbol="BTCUSDT", side=Side.BUY, quantity=1.0,
+                      price=100.0, maker=True)
+        before = broker.fees
+        broker.submit(order)
+        entry_fee = broker.fees - before
+        tracker.register(proposal, order, "accounting-test", entry_fee=entry_fee)
+        return broker, store, tracker
+
+    def test_target_exit_uses_maker_and_records_both_fees(self):
+        broker, store, tracker = self._open()
+        candle = Candle(ts=time.time(), open=100.0, high=102.0,
+                        low=100.0, close=102.0, volume=10.0)
+        trade = tracker.check(candle, 102.0)
+        self.assertIsNotNone(trade)
+        self.assertTrue(trade.accounting_complete)
+        self.assertAlmostEqual(trade.fee, 0.02 + 102.0 * 0.0002, places=8)
+        self.assertAlmostEqual(trade.pnl, 2.0 - 102.0 * 0.0002 - 0.02, places=8)
+        self.assertAlmostEqual(broker.realized_pnl, trade.pnl, places=8)
+        self.assertEqual(broker.trades, 1)
+        self.assertFalse(store.state.halted)
+
+    def test_stop_exit_uses_taker_and_records_both_fees(self):
+        broker, store, tracker = self._open()
+        candle = Candle(ts=time.time(), open=100.0, high=100.0,
+                        low=98.0, close=99.0, volume=10.0)
+        trade = tracker.check(candle, 99.0)
+        self.assertIsNotNone(trade)
+        self.assertTrue(trade.accounting_complete)
+        expected_exit_fee = 99.0 * 0.0006
+        self.assertAlmostEqual(trade.fee, 0.02 + expected_exit_fee, places=8)
+        self.assertAlmostEqual(trade.pnl, -1.0 - expected_exit_fee - 0.02, places=8)
+        self.assertAlmostEqual(broker.realized_pnl, trade.pnl, places=8)
+
+    def test_missing_legacy_entry_fee_is_unknown_and_halts_new_entries(self):
+        broker, store, tracker = self._open()
+        store._open["entry_fee"] = None
+        candle = Candle(ts=time.time(), open=100.0, high=102.0,
+                        low=100.0, close=102.0, volume=10.0)
+        trade = tracker.check(candle, 102.0)
+        self.assertIsNotNone(trade)
+        self.assertFalse(trade.accounting_complete)
+        self.assertIsNone(trade.pnl)
+        self.assertIsNone(trade.fee)
+        self.assertTrue(store.state.halted)
+        self.assertEqual(broker.trades, 1)
+        self.assertEqual(store.snapshot()["accounting_incomplete_trades"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
