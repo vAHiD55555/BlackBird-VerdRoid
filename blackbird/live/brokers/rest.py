@@ -25,9 +25,8 @@ class _RestBroker:
     quote = "USDT"
 
     def __init__(self, cfg: LiveConfig) -> None:
-        if not (cfg.api_key and cfg.api_secret):
-            raise LiveError(f"{self.name}: کلید API لازم است (BLACKBIRD_API_KEY).")
-        self.cfg = cfg
+        # Defense in depth: direct class construction must not bypass make_broker().
+        raise LiveError("LIVE_BROKER_DISABLED: direct live broker construction is disabled in this build.")
         self.key = cfg.api_key
         self.secret = cfg.api_secret
 
