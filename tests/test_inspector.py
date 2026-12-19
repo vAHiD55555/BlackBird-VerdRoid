@@ -85,7 +85,7 @@ class IndependentInspectorTests(unittest.TestCase):
         record = json.loads(lines[-1])
         record["pnl"] = changed_pnl
         lines[-1] = json.dumps(record, ensure_ascii=False)
-        store.trades_path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        store.trades_path.write_text(chr(10).join(lines) + chr(10), encoding="utf-8")
         from blackbird.live.journal import DiskJournal
         journal_path = self.cfg.var_dir / "journal" / "ledger.jsonl"
         journal_path.unlink()
