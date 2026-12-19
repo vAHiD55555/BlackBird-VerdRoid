@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 
 from blackbird.live.brokers import make_broker
+from blackbird.live.brokers.rest import BybitBroker, BinanceBroker
 from blackbird.live.config import LiveConfig
 from blackbird.live.http import LiveError
 
@@ -23,6 +24,12 @@ class TestPaperOnlyBoundary(unittest.TestCase):
         self.assertTrue(any("LIVE_BROKER_DISABLED" in item for item in errors))
         with self.assertRaisesRegex(LiveError, "LIVE_BROKER_DISABLED"):
             make_broker(cfg)
+
+    def test_direct_live_broker_constructors_are_blocked(self):
+        cfg = LiveConfig(mode="paper", broker="paper", api_key="x", api_secret="y")
+        for broker_type in (BybitBroker, BinanceBroker):
+            with self.assertRaisesRegex(LiveError, "LIVE_BROKER_DISABLED"):
+                broker_type(cfg)
 
     def test_auto_and_paper_configurations_remain_paper(self):
         for broker in ("auto", "paper"):
