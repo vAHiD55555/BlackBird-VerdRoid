@@ -528,6 +528,8 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
     target = _num(body.get("target")) if body.get("target") is not None else None
     if body.get("target") is not None and (target is None or target <= 0):
         return _reject("INVALID_INTENT", "target must be a positive number when provided.")
+    if action == "open" and (stop is None or stop <= 0):
+        return _reject("INVALID_INTENT", "stop is required and must be positive for open.")
 
     broker = _paper_broker(cfg)
     store = Store(cfg)
