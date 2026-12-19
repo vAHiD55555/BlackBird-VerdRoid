@@ -59,7 +59,9 @@ class IndependentInspectorTests(unittest.TestCase):
         self.assertEqual(result["status"], "PASS")
 
     def test_complete_trade_reconciles(self):
-        self._complete_trade()
+        _, _, trade = self._complete_trade()
+        self.assertTrue(trade.accounting_complete, repr(trade))
+        self.assertIsNotNone(trade.r_multiple)
         result = IndependentInspector(self.cfg).inspect(mark=102.0)
         self.assertTrue(result["ok"], result["reasons"])
         self.assertEqual(result["status"], "PASS")

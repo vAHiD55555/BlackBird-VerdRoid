@@ -41,6 +41,7 @@ class DiskJournal:
             raise RuntimeError(f"Journal hash chain verification failed: {self.path}")
 
     def append(self, kind: str, payload: dict) -> JournalEntry:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         entry = self.journal.append(kind, payload)
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({"index": entry.index, "kind": entry.kind,
