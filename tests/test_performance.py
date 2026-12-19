@@ -94,7 +94,7 @@ class TestPerformance(unittest.TestCase):
             "entry": entry, "exit": exit, "stop": stop, "target": target,
             "opened": opened, "closed": closed, "r_multiple": 1.0,
             "pnl": pnl, "fee": fee, "reason": reason,
-            "accounting_complete": True,
+            "accounting_complete": True, "funding": 0.0,
         }
 
     def write_live(self, *, equity=10_000.0, peak=10_000.0, closed=None,
@@ -475,7 +475,8 @@ class TestPerformance(unittest.TestCase):
             id="store-t1", symbol="BTCUSDT", side="BUY", qty=1.0,
             entry=100.0, exit=105.0, stop=95.0, target=105.0,
             opened=1_400_000.0, closed=1_500_000.0, r_multiple=1.0,
-            pnl=5.0, fee=0.1, reason="target", accounting_complete=True,
+            pnl=5.0, fee=0.1, reason="target", funding=0.0,
+            accounting_complete=True,
         )
         store.add_closed(trade)
         # fresh performance store sees the trade from JSONL even without state.closed

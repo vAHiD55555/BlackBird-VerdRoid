@@ -281,6 +281,9 @@ def build_performance(cfg: Any = None, *, now: Optional[float] = None,
     win_rate = (wins / complete_count * 100.0) if complete_count else None
     realized_pnl = round(sum(t["pnl"] for t in complete_trades), 6) if complete_count else None
 
+    funding_net = (round(sum(float(t["funding"]) for t in complete_trades), 6)
+                   if complete_count else None)
+
     fees = live.get("fees")
     if fees is None:
         all_fees_known = bool(trades) and all(t.get("fee") is not None for t in trades)
@@ -357,6 +360,7 @@ def build_performance(cfg: Any = None, *, now: Optional[float] = None,
             "win_rate_pct": round(win_rate, 2) if win_rate is not None else None,
             "realized_pnl": realized_pnl,
             "fees_paid": round(fees, 6) if fees is not None else None,
+            "funding_net": funding_net,
             "floating_pnl": round(live["floating_pnl"], 6) if live.get("floating_pnl") is not None else None,
             "equity": round(equity, 6) if equity is not None else None,
             "peak_equity": round(peak, 6) if peak is not None else None,

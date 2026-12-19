@@ -54,6 +54,7 @@ class PaperAccountingTests(unittest.TestCase):
         trade = tracker.check(candle, 102.0)
         self.assertIsNotNone(trade)
         self.assertTrue(trade.accounting_complete)
+        self.assertEqual(trade.funding, 0.0)
         self.assertAlmostEqual(trade.fee, 0.02 + 102.0 * 0.0002, places=8)
         self.assertAlmostEqual(trade.pnl, 2.0 - 102.0 * 0.0002 - 0.02, places=8)
         self.assertAlmostEqual(broker.realized_pnl, trade.pnl, places=8)
@@ -67,6 +68,7 @@ class PaperAccountingTests(unittest.TestCase):
         trade = tracker.check(candle, 99.0)
         self.assertIsNotNone(trade)
         self.assertTrue(trade.accounting_complete)
+        self.assertEqual(trade.funding, 0.0)
         expected_exit_fee = 99.0 * 0.0006
         self.assertAlmostEqual(trade.fee, 0.02 + expected_exit_fee, places=8)
         self.assertAlmostEqual(trade.pnl, -1.0 - expected_exit_fee - 0.02, places=8)
@@ -85,6 +87,20 @@ class PaperAccountingTests(unittest.TestCase):
         self.assertTrue(store.state.halted)
         self.assertEqual(broker.trades, 1)
         self.assertEqual(store.snapshot()["accounting_incomplete_trades"], 1)
+
+    def test_funding_settlement_without_rate_makes_pnl_unknown_and_halts(self):
+        from unittest import mock
+        broker, store, tracker = self._open()
+        store._open["opened"] = 8 * 60 * 60 - 60
+        candle = Candle(ts=8 * 60 * 60 + 1, open=100.0, high=102.0,
+                        low=100.0, close=102.0, volume=10.0)
+        with mock.patch("blackbird.live.tracker.time.time", return_value=8 * 60 * 60 + 1):
+            trade = tracker.check(candle, 102.0)
+        self.assertIsNotNone(trade)
+        self.assertFalse(trade.accounting_complete)
+        self.assertIsNone(trade.funding)
+        self.assertIsNone(trade.pnl)
+        self.assertTrue(store.state.halted)
 
     def test_corrupt_paper_broker_state_does_not_reset_balance(self):
         path = self.cfg.var_dir / "broker_paper.json"

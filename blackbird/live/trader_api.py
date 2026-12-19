@@ -752,18 +752,23 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
     target_val = float(meta.get("target") or 0.0)
     risk_unit = float(meta.get("risk") or abs(open_entry - stop_val) * open_qty or 1e-9)
 
+    from .accounting import funding_cost_for_close
     fees_before = getattr(broker, "fees", None)
+    swaps_before = getattr(broker, "swaps", None)
     try:
         pnl_after_exit_costs = float(broker.close(open_qty, mark, reason or "trader_close"))
     except (LiveError, ValueError) as exc:
         return _reject("RISK_LIMIT", f"Paper broker close failed: {exc}")
     fees_after = getattr(broker, "fees", None)
+    swaps_after = getattr(broker, "swaps", None)
     exit_fee = (float(fees_after) - float(fees_before)
                 if fees_before is not None and fees_after is not None else None)
     entry_fee = _num(meta.get("entry_fee"))
-    accounting_complete = entry_fee is not None and exit_fee is not None
+    funding = funding_cost_for_close(broker, open_opened, now, swaps_before, swaps_after)
+    fees_complete = entry_fee is not None and exit_fee is not None
+    accounting_complete = fees_complete and funding is not None
     pnl = pnl_after_exit_costs - entry_fee if accounting_complete else None
-    fee_total = entry_fee + exit_fee if accounting_complete else None
+    fee_total = entry_fee + exit_fee if fees_complete else None
     if hasattr(broker, "record_trade"):
         broker.record_trade(pnl)
     trade = ClosedTrade(
@@ -774,7 +779,9 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         r_multiple=round(pnl / max(1e-9, risk_unit), 4) if pnl is not None else None,
         pnl=round(pnl, 6) if pnl is not None else None,
         fee=round(fee_total, 8) if fee_total is not None else None,
-        reason=reason or "trader_close", accounting_complete=accounting_complete,
+        reason=reason or "trader_close",
+        funding=round(funding, 8) if funding is not None else None,
+        accounting_complete=accounting_complete,
     )
     store.add_closed(trade)
     store.set_open(None)
@@ -791,7 +798,9 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         except Exception:
             pass
     else:
-        reason_text = "trade accounting incomplete: entry or exit fee unavailable"
+        reason_text = ("funding settlement crossed but rate is unavailable"
+                       if funding is None else
+                       "trade accounting incomplete: entry or exit fee unavailable")
         store.halt(reason_text)
         spool.set_halt(reason_text)
     journal = DiskJournal(cfg, "alpha")
@@ -800,7 +809,8 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         "r": trade.r_multiple, "strategy": meta.get("strategy") or (strategy_id or None),
         "symbol": pos_symbol, "side": open_side, "qty": open_qty,
         "entry": open_entry, "exit": float(mark),
-        "fee": trade.fee, "accounting_complete": trade.accounting_complete,
+        "fee": trade.fee, "funding": trade.funding,
+        "accounting_complete": trade.accounting_complete,
         "technique_id": technique_id, "idempotency_key": key,
         "actor": actor, "source": "trader_api",
     })
@@ -809,6 +819,7 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         "message": "Paper close accepted.",
         "action": "close", "symbol": pos_symbol, "side": side,
         "size": open_qty, "exit": float(mark), "pnl": pnl,
-        "fee": trade.fee, "accounting_complete": trade.accounting_complete,
+        "fee": trade.fee, "funding": trade.funding,
+        "accounting_complete": trade.accounting_complete,
         "technique_id": technique_id,
     }

@@ -96,7 +96,7 @@ class TestModelOnDuty(unittest.TestCase):
             "entry": 100.0, "exit": 100.0 + pnl, "stop": 95.0, "target": 120.0,
             "opened": opened, "closed": closed, "r_multiple": 1.0,
             "pnl": pnl, "fee": 0.1, "reason": "target" if pnl > 0 else "stop",
-            "accounting_complete": True,
+            "accounting_complete": True, "funding": 0.0,
         }
 
     def duty(self, router, now):

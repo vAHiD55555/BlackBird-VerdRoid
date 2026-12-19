@@ -32,6 +32,7 @@ class ClosedTrade:
     pnl: Optional[float]
     fee: Optional[float]
     reason: str
+    funding: Optional[float] = None
     accounting_complete: bool = False
 
 

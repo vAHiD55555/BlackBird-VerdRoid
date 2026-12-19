@@ -143,18 +143,25 @@ class Tracker:
             return None
 
         qty = float(pos["qty"])
+        from .accounting import funding_cost_for_close
         fees_before = getattr(self.broker, "fees", None)
+        swaps_before = getattr(self.broker, "swaps", None)
         pnl_after_exit_costs = self.broker.close(
             qty, exit_price, reason, maker=(reason == "target"))
+        closed_at = time.time()
         fees_after = getattr(self.broker, "fees", None)
+        swaps_after = getattr(self.broker, "swaps", None)
         exit_fee = (float(fees_after) - float(fees_before)
                     if fees_before is not None and fees_after is not None else None)
         entry_fee = pos.get("entry_fee")
-        accounting_complete = entry_fee is not None and exit_fee is not None
+        funding = funding_cost_for_close(self.broker, pos.get("opened"), closed_at,
+                                         swaps_before, swaps_after)
+        fees_complete = entry_fee is not None and exit_fee is not None
+        accounting_complete = fees_complete and funding is not None
         pnl = (float(pnl_after_exit_costs) - float(entry_fee)
                if accounting_complete else None)
         fee_total = (float(entry_fee) + float(exit_fee)
-                     if accounting_complete else None)
+                     if fees_complete else None)
         risk = max(1e-9, float(pos.get("risk", 0.0)))
         if hasattr(self.broker, "record_trade"):
             self.broker.record_trade(pnl)
@@ -162,16 +169,19 @@ class Tracker:
             id=str(pos["id"]), symbol=str(pos["symbol"]), side=str(pos["side"]),
             qty=qty, entry=float(pos["entry"]), exit=float(exit_price),
             stop=float(pos["stop"]), target=float(pos.get("target") or 0.0),
-            opened=float(pos["opened"]), closed=time.time(),
+            opened=float(pos["opened"]), closed=closed_at,
             r_multiple=round(pnl / risk, 4) if pnl is not None else None,
             pnl=round(pnl, 6) if pnl is not None else None,
             fee=round(fee_total, 8) if fee_total is not None else None,
-            reason=reason, accounting_complete=accounting_complete,
+            reason=reason, funding=round(funding, 8) if funding is not None else None,
+            accounting_complete=accounting_complete,
         )
         self.store.add_closed(trade)
         self.store.set_open(None)
         if not accounting_complete:
-            reason_text = "trade accounting incomplete: entry or exit fee unavailable"
+            reason_text = ("funding settlement crossed but rate is unavailable"
+                           if funding is None else
+                           "trade accounting incomplete: entry or exit fee unavailable")
             self.store.halt(reason_text)
             try:
                 from .spool import Spool
