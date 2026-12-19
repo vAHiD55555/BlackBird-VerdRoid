@@ -394,6 +394,15 @@ class CoreAlpha:
 
             equity = float(self.broker.equity(mark))
             self.store.mark(equity)
+            from ..live.inspector import IndependentInspector
+            audit = IndependentInspector(self.cfg).inspect(mark)
+            if not audit.get("ok"):
+                reason = "Independent Inspector blocked entry"
+                self.store.halt(reason)
+                self.spool.set_halt(reason)
+                self.journal.append("inspector_veto", {
+                    "id": pid, "reasons": audit.get("reasons", [])})
+                return None
             guard_account = Account(
                 equity=equity,
                 start_of_day_equity=float(self.store.state.start_of_day_equity),

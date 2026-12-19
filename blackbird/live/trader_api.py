@@ -590,6 +590,14 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
     mark = resolved["price"] if resolved["fresh"] else None
 
     if mark is not None and action == "open":
+        from .inspector import IndependentInspector
+        audit = IndependentInspector(cfg).inspect(mark)
+        if not audit.get("ok"):
+            reason = "Independent Inspector blocked entry"
+            store.halt(reason)
+            spool.set_halt(reason)
+            return _reject("INSPECTOR_VETO",
+                           "; ".join(audit.get("reasons", [])[:3]) or reason)
         try:
             from ..cores.core_alpha import load_constitution_engine
             guard_rules = load_constitution_engine()

@@ -26,17 +26,19 @@ class DiskJournal:
     def _load(self) -> None:
         if not self.path.exists():
             return
-        for line in self.path.read_text(encoding="utf-8").splitlines():
+        for line_number, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
             if not line.strip():
-                continue
+                raise RuntimeError(f"Journal corruption: blank record at line {line_number}")
             try:
                 d = json.loads(line)
                 self.journal.entries.append(JournalEntry(
                     index=int(d["index"]), kind=str(d["kind"]),
                     payload=str(d["payload"]), prev_hash=str(d["prev_hash"]),
                     hash=str(d["hash"])))
-            except (json.JSONDecodeError, KeyError, ValueError):
-                continue   # خط خراب → از ژورنال سلامت شروع می‌کنیم
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                raise RuntimeError(f"Journal corruption at line {line_number}") from exc
+        if not self.journal.verify():
+            raise RuntimeError(f"Journal hash chain verification failed: {self.path}")
 
     def append(self, kind: str, payload: dict) -> JournalEntry:
         entry = self.journal.append(kind, payload)
