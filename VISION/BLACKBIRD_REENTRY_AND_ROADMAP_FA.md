@@ -126,3 +126,35 @@ At the start of the next session:
 
 ---
 This document is a decision record and work plan, not proof that any implementation or runtime verification has already been completed.
+
+
+## 9. Progress log — 2026-12-19 (re-entry session)
+
+### Completed in this session
+- Created this `VISION` decision record before further source changes.
+- Rebased the working branch's tree onto the exact `gpt-6/blackbird-continuation` code snapshot (`6129ec7323a55961ddf07795a38d0e20d40fa493`) while preserving the audit, branch review and CI workflow documents.
+- Current implementation branch: `GPT-Advanced`; the initial consolidation commit was `691c858103e3a8dcbe44dc59b9a196e92a9ee491`.
+- Fixed the independent-witness fail-open path:
+  - `AutoFeed.dual()` now raises when fewer than two providers return quotes instead of duplicating one quote.
+  - `CoreGamma.review()` now marks witness errors as a veto, not an approval.
+  - Added `tests/test_independent_witness_safety.py` for one-provider rejection, two-provider success, and Gamma veto behavior.
+- Relevant source commits: `957f5d3b6db9d29a833a799f9abcacf2ad0c8699`, `07132f37f338a925b1308f610f40b7921178128d`, `eb14909ea0084abc2d67b265d433969d45afb8d6`.
+
+### Verification evidence
+- GitHub Actions workflow `GPT-Advanced Baseline`, run #7, tested exact HEAD `eb14909ea0084abc2d67b265d433969d45afb8d6`.
+- Compile step: success.
+- Full `python -m unittest discover -s tests -v` step: success.
+- Run URL: https://github.com/vAHiD55555/BlackBird-VerdRoid/actions/runs/50535651325
+- This is CI evidence for that exact commit only. It does not establish BotKeep runtime health, external feed reachability, production behavior or profitability.
+
+### Still open — do not mark complete
+- Enforce Constitution/RuleBook equivalently on the trader-intent API path.
+- Enforce the paper-only boundary at every reachable broker/execution constructor; `run_live.py` and `make_broker()` still expose a live configuration path in the inspected source.
+- Correct the trader API's `ClosedTrade.fee=0.0` and reconcile entry fee, exit fee and net realized PnL without silently treating unknown historical fees as zero.
+- Review all close paths and the canonical ledger so fees/funding/slippage are consistent across trader API, Core and Inspector.
+- Replace time-overlap AI attribution with causal decision IDs (or relabel it as temporal overlap).
+- Inspect and selectively port integration-branch code only after checking source independence, accounting and shared-file conflicts.
+- Run a fresh full CI after each subsequent code change; do not infer test status from this earlier run.
+
+### Next action
+Continue Phase 1 with the highest-risk execution boundaries: trace the trader API and Core broker construction paths, design shared Constitution validation, and add tests proving that invalid constitution state or a non-paper broker configuration cannot reach order acceptance. Do not start dashboard polish until these gates are addressed.
