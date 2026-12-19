@@ -1,0 +1,101 @@
+/* BlackBird accounting — RTL Persian, mobile-first, paper ledger. */
+:root {
+  --bg: #070b14;
+  --panel: rgba(15, 23, 42, .88);
+  --panel-2: rgba(30, 41, 59, .58);
+  --ink: #eef4ff;
+  --muted: #94a3b8;
+  --line: rgba(148, 163, 184, .22);
+  --blue: #38bdf8;
+  --green: #34d399;
+  --red: #fb7185;
+  --amber: #fbbf24;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body.acc-body {
+  background: radial-gradient(1100px 520px at 85% -10%, rgba(37, 99, 235, .25), transparent 60%), var(--bg);
+  color: var(--ink);
+  font-family: Vazirmatn, "Segoe UI", Tahoma, sans-serif;
+  min-height: 100vh;
+}
+.acc-shell { max-width: 1180px; margin: 0 auto; padding: 18px 14px 56px; }
+.acc-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 6px 0 12px; }
+.eyebrow { margin: 0; color: var(--blue); font-size: 11.5px; letter-spacing: .2px; }
+.acc-head h1 { margin: 4px 0 4px; font-size: 28px; }
+.acc-sub { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.9; max-width: 680px; }
+.acc-btn {
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--ink);
+  border-radius: 999px; padding: 9px 16px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.acc-btn:hover { border-color: var(--blue); }
+.acc-btn:disabled { opacity: .5; cursor: not-allowed; }
+.status-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+.pill {
+  display: inline-flex; align-items: center; padding: 5px 10px; border-radius: 999px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); font-size: 11.5px;
+}
+.pill.paper { color: var(--green); border-color: rgba(52, 211, 153, .4); }
+.error-box {
+  background: rgba(251, 113, 133, .12); border: 1px solid rgba(251, 113, 133, .5);
+  color: #fecdd3; border-radius: 14px; padding: 11px 13px; margin-bottom: 12px; font-size: 13px;
+}
+.error-box[hidden] { display: none; }
+section { margin-top: 22px; }
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
+.sec-head h2 { margin: 0; font-size: 16px; }
+.recon-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.acc-card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+  padding: 15px; box-shadow: 0 12px 34px rgba(0, 0, 0, .25);
+}
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
+.card-head h3 { margin: 0 0 3px; font-size: 15px; }
+.card-sub { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.8; }
+.value-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.value-row span { color: var(--muted); }
+.value-row b { font-variant-numeric: tabular-nums; font-size: 14px; }
+.diff-row b { color: var(--amber); }
+.formula { margin: 8px 0 0; color: var(--muted); font-size: 10.5px; background: var(--panel-2); padding: 7px 9px; border-radius: 9px; direction: ltr; text-align: left; overflow-x: auto; }
+.tag {
+  display: inline-flex; align-items: center; padding: 5px 11px; border-radius: 999px;
+  font-size: 12px; font-weight: 800; white-space: nowrap; border: 1px solid var(--line);
+}
+.tag.match { color: #052e16; background: var(--green); border-color: transparent; }
+.tag.mismatch { color: #450a0a; background: var(--red); border-color: transparent; }
+.tag.missing { color: var(--muted); background: var(--panel-2); }
+.diag-card { border-color: rgba(251, 191, 36, .28); }
+.diag-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.diag-grid > div { background: var(--panel-2); border-radius: 11px; padding: 9px 10px; display: grid; gap: 4px; min-width: 0; }
+.diag-grid span { color: var(--muted); font-size: 11px; }
+.diag-grid b { font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.diag-note { margin: 11px 0 0; font-size: 12px; color: #fde68a; line-height: 1.9; }
+.summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 11px 12px; display: grid; gap: 5px; }
+.stat span { color: var(--muted); font-size: 11px; }
+.stat b { font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.table-card { padding: 0; overflow: hidden; }
+.table-wrap { overflow-x: auto; }
+.ledger-table { width: 100%; border-collapse: collapse; min-width: 760px; font-size: 12.5px; }
+.ledger-table th { text-align: right; color: var(--muted); font-weight: 600; font-size: 11px; padding: 11px 12px; border-bottom: 1px solid var(--line); background: rgba(2, 6, 23, .35); white-space: nowrap; }
+.ledger-table td { padding: 10px 12px; border-bottom: 1px solid rgba(148, 163, 184, .12); vertical-align: top; }
+.ledger-table tr:last-child td { border-bottom: 0; }
+.ledger-table td.amount { font-variant-numeric: tabular-nums; direction: ltr; text-align: left; font-weight: 700; white-space: nowrap; }
+.ledger-table td.pos { color: var(--green); }
+.ledger-table td.neg { color: var(--red); }
+.type-badge { display: inline-flex; padding: 3px 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); font-size: 11px; white-space: nowrap; }
+.empty-cell { text-align: center; color: var(--muted); padding: 22px 12px !important; }
+.foot-note { margin: 0; padding: 11px 13px; color: var(--muted); font-size: 11px; line-height: 1.9; border-top: 1px solid var(--line); }
+.ltr { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) {
+  .recon-grid { grid-template-columns: 1fr; }
+  .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .diag-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .acc-shell { padding: 14px 10px 44px; }
+  .acc-head h1 { font-size: 23px; }
+  .acc-card { padding: 13px; border-radius: 15px; }
+  .diag-grid { grid-template-columns: 1fr; }
+  .value-row { font-size: 12px; }
+}
