@@ -266,6 +266,15 @@ class TestTraderApi(unittest.TestCase):
         self.assertFalse(result["accepted"])
         self.assertEqual(result["code"], "PROPOSAL_MISMATCH")
 
+    def test_proposal_already_executed_is_rejected(self):
+        from blackbird.live.spool import Spool
+        body = self.intent()
+        proposal_id = self.seed_core_approval(body)
+        Spool(self.server.CFG).put("orders", {"id": proposal_id, "qty": 0.01})
+        _, _, result = self.post_intent(body, seed_core=False)
+        self.assertFalse(result["accepted"])
+        self.assertEqual(result["code"], "PROPOSAL_ALREADY_EXECUTED")
+
     def test_corrupt_idempotency_ledger_rejects_before_order(self):
         body = self.intent()
         self.seed_core_approval(body)

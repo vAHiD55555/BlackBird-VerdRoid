@@ -47,6 +47,27 @@ class PaperAccountingTests(unittest.TestCase):
         tracker.register(proposal, order, "accounting-test", entry_fee=entry_fee)
         return broker, store, tracker
 
+    def test_reconcile_detects_broker_position_without_tracker_metadata(self):
+        broker = PaperBroker(10_000.0, path=self.cfg.var_dir / "broker_paper.json")
+        order = Order(symbol="BTCUSDT", side=Side.BUY, quantity=1.0,
+                      price=100.0, maker=True)
+        broker.submit(order)
+        store = Store(self.cfg)
+        tracker = Tracker(self.cfg, store, broker)
+        self.assertFalse(tracker.reconcile())
+        self.assertTrue(store.state.halted)
+
+    def test_reconcile_accepts_matching_position(self):
+        broker, store, tracker = self._open()
+        self.assertTrue(tracker.reconcile())
+        self.assertFalse(store.state.halted)
+
+    def test_reconcile_detects_mismatched_quantity(self):
+        broker, store, tracker = self._open()
+        store._open["qty"] = 2.0
+        self.assertFalse(tracker.reconcile())
+        self.assertTrue(store.state.halted)
+
     def test_target_exit_uses_maker_and_records_both_fees(self):
         broker, store, tracker = self._open()
         candle = Candle(ts=time.time(), open=100.0, high=102.0,

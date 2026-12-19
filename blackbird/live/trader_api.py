@@ -365,6 +365,8 @@ def _validate_core_approval(cfg: LiveConfig, body: dict, spool: Spool, *,
     proposal_data = spool.get("proposals", proposal_id)
     decision = spool.get("decisions", proposal_id)
     verdict = spool.get("verdicts", proposal_id)
+    if spool.get("orders", proposal_id) is not None:
+        return _reject("PROPOSAL_ALREADY_EXECUTED", "This Core proposal already has an execution record.")
     if not all(isinstance(x, dict) for x in (proposal_data, decision, verdict)):
         return _reject("CORE_APPROVAL_REQUIRED", "The matching Core proposal, Beta decision, and Gamma verdict must all exist.")
 
@@ -564,6 +566,9 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
     store.roll_day()
     ctx = engine_context(cfg)
     spool = Spool(cfg)
+    if not Tracker(cfg, store, broker).reconcile():
+        return _reject("STATE_RECONCILIATION_REQUIRED",
+                       "Broker and tracker state disagree; execution is halted for manual reconciliation.")
     snapshot_mode = str(ctx.get("mode") or "").strip().lower()
     if snapshot_mode and snapshot_mode != "paper":
         return _reject("LIVE_FORBIDDEN", f"Engine mode is {snapshot_mode}, not paper.")
@@ -691,13 +696,16 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
     fees_after = getattr(broker, "fees", None)
     entry_fee = (float(fees_after) - float(fees_before)
                  if fees_before is not None and fees_after is not None else None)
-    Tracker(cfg, store, broker).register(prop, order, order_id,
-                                          strategy_id or None, entry_fee=entry_fee)
+    Tracker(cfg, store, broker).register(
+        prop, order, order_id, strategy_id or None, entry_fee=entry_fee,
+        proposal_id=str(authorization.get("proposal_id") or ""))
     store.note_trade_opened(now)
     store.mark(broker.equity(mark))
     store.save()
     try:
         spool.put("orders", {
+            "id": str(authorization.get("proposal_id") or order_id),
+            "proposal_id": str(authorization.get("proposal_id") or ""),
             "symbol": order.symbol, "side": order.side.value,
             "qty": order.quantity, "price": order.price,
             "filled": order.filled, "broker": broker.name,
