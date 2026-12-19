@@ -212,13 +212,13 @@ class BinanceBroker(_RestBroker):
 
 
 def make_broker(cfg: LiveConfig, path=None):
-    """انتخاب بروکر بر اساس بازار نماد فعال؛ فارکس همیشه Paper است.
-
-    - نماد فارکس: ForexPaperBroker (هیچ بروکر زندهٔ فارکس وصل نیست؛
-      انتخاب bybit/binance در حالت live برای فارکس صریحاً رد می‌شود).
-    - نماد کریپتو: رفتار قبلی (paper / bybit / binance / auto).
-    """
-    choice = (cfg.broker or "auto").lower()
+    """ساخت بروکر در نسخهٔ Paper-only؛ هر مسیر زنده در مرز اجرا رد می‌شود."""
+    mode = str(getattr(cfg, "mode", "") or "").strip().lower()
+    choice = str(getattr(cfg, "broker", "auto") or "auto").strip().lower()
+    if mode != "paper":
+        raise LiveError("LIVE_TRADING_DISABLED: this build accepts Paper mode only.")
+    if choice in ("bybit", "binance"):
+        raise LiveError("LIVE_BROKER_DISABLED: live exchange brokers are disabled in this build.")
     market = infer_market(getattr(cfg, "symbol", "BTCUSDT"))
     if market == "forex":
         if choice in ("bybit", "binance") and cfg.is_live:
