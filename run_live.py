@@ -2,7 +2,7 @@
 
   python run_live.py                 # سه هسته، حالت کاغذی (پیش‌فرض)
   python run_live.py --once          # یک چرخهٔ کامل، بدون فرآیند جدا
-  BLACKBIRD_MODE=live python run_live.py   # ورود واقعی (نیازمند کلید)
+  Live mode is disabled in this build; Paper mode only.
 """
 
 from __future__ import annotations
@@ -18,12 +18,12 @@ from blackbird.cores.supervisor import Supervisor, run_once, run_simulation
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="BlackBird live infrastructure")
-    ap.add_argument("--mode", default=None, help="paper | live")
+    ap.add_argument("--mode", default=None, choices=("paper",), help="paper only; live trading is disabled")
     ap.add_argument("--symbol", default=None)
     ap.add_argument("--symbols", default=None,
                     help="فهرست جداشده با کاما، مثل BTCUSDT,ETHUSDT,EURUSD")
     ap.add_argument("--balance", type=float, default=None)
-    ap.add_argument("--broker", default=None, help="auto | paper | forex_paper | bybit | binance")
+    ap.add_argument("--broker", default=None, choices=("auto", "paper", "forex_paper"), help="Paper brokers only; live brokers are disabled")
     ap.add_argument("--feed", default=None, help="auto | bybit | binance | frankfurter | synthetic")
     ap.add_argument("--interval", default=None)
     ap.add_argument("--once", action="store_true")
