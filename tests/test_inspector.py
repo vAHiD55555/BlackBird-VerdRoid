@@ -71,6 +71,21 @@ class IndependentInspectorTests(unittest.TestCase):
         result = IndependentInspector(self.cfg).inspect(mark=102.0)
         self.assertFalse(result["ok"])
         self.assertEqual(result["status"], "BLOCK")
+        self.assertTrue(any("ledger" in reason.lower() for reason in result["reasons"]))
+
+    def test_tampered_append_only_ledger_pnl_is_recomputed_and_blocked(self):
+        import json
+        _, store, trade = self._complete_trade()
+        changed_pnl = float(trade.pnl) + 0.5
+        store.state.closed[-1].pnl = changed_pnl
+        store.save()
+        lines = store.trades_path.read_text(encoding="utf-8").splitlines()
+        record = json.loads(lines[-1])
+        record["pnl"] = changed_pnl
+        lines[-1] = json.dumps(record, ensure_ascii=False)
+        store.trades_path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        result = IndependentInspector(self.cfg).inspect(mark=102.0)
+        self.assertFalse(result["ok"])
         self.assertTrue(any("PnL" in reason for reason in result["reasons"]))
 
     def test_incomplete_trade_is_blocked(self):

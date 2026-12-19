@@ -197,6 +197,7 @@ class Store:
             self.state.closed = self.state.closed[-500:]
         with self.trades_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(asdict(trade), ensure_ascii=False) + "\n")
+        self.save()
 
     def halt(self, reason: str) -> None:
         self.state.halted = True
@@ -229,3 +230,4 @@ class Store:
 
     def set_open(self, pos: Optional[dict]) -> None:
         self._open = pos
+        self.save()

@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import math
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Optional
 
 from .brokers.paper import PaperBroker
 from .config import LiveConfig
 from .journal import DiskJournal
-from .state import Store
+from .state import ClosedTrade, Store
 
 
 class IndependentInspector:
@@ -62,7 +63,35 @@ class IndependentInspector:
             if not checks["idempotency_ledger"]:
                 reasons.append("Trader idempotency ledger is empty or invalid.")
 
-            trades = list(store.state.closed)
+            ledger: dict[str, ClosedTrade] = {}
+            if store.trades_path.exists():
+                for line_number, line in enumerate(store.trades_path.read_text(encoding="utf-8").splitlines(), 1):
+                    if not line.strip():
+                        raise RuntimeError(f"trade ledger contains a blank line at {line_number}")
+                    record = json.loads(line)
+                    trade = ClosedTrade(**record)
+                    if trade.id in ledger:
+                        raise RuntimeError(f"duplicate trade id in append-only ledger: {trade.id}")
+                    ledger[trade.id] = trade
+            state_trades = list(store.state.closed)
+            ledger_ids = list(ledger)
+            state_ids = [trade.id for trade in state_trades]
+            if ledger:
+                expected_state_ids = ledger_ids[-500:]
+                state_matches = state_ids == expected_state_ids
+                if state_matches:
+                    ledger_tail = [asdict(ledger[trade_id]) for trade_id in expected_state_ids]
+                    state_matches = [asdict(trade) for trade in state_trades] == ledger_tail
+                checks["live_state_trade_ledger"] = state_matches
+                if not state_matches:
+                    reasons.append("Live-state closed trades differ from the append-only trade ledger.")
+                trades = list(ledger.values())
+            else:
+                checks["live_state_trade_ledger"] = not state_trades
+                trades = state_trades
+                if state_trades:
+                    reasons.append("Live-state closed trades exist but the append-only trade ledger is missing.")
+
             complete = [
                 trade for trade in trades
                 if trade.accounting_complete and trade.pnl is not None
