@@ -1,0 +1,128 @@
+# BlackBird — Re-entry Rationale, Vision & Execution Plan
+Date: 2026-12-19
+Working branch: `GPT-Advanced`
+Repository: `vAHiD55555/BlackBird-VerdRoid`
+
+## 1. Why this work is being resumed
+
+This is not a restart and not a cosmetic dashboard pass. The repository has accumulated several parallel implementations, and the next risk is losing continuity or combining them without preserving their useful work. The immediate reason for re-entry is to establish one auditable engineering path that can safely consolidate the strongest work from the continuation and live-paper/dashboard branches while keeping the production deployment untouched.
+
+The first deliverable is this durable decision record. It records the current assessment, boundaries, destination architecture, and order of work so a later session can resume without reconstructing tonight's reasoning.
+
+## 2. Current assessment (evidence status)
+
+The assessment below is based on the branch review recorded on 2026-12-19 and GitHub source/metadata inspection. It is not a claim that runtime tests, exchange connectivity, BotKeep state, or profitability have been independently verified.
+
+### Branches
+- `master` is the protected-by-process baseline for this work; it must not be changed directly.
+- `gpt-6/blackbird-continuation` is the best current code foundation: it is 33 commits ahead of master and contains Constitution integration, a paper-intent API, idempotency/freshness/kill-switch controls, and performance views. PR #5 is Draft. GitHub previously reported it clean/mergeable, but this is not equivalent to passing CI or a safety review.
+- `integration/live-paper-dashboard` contains valuable mobile/dashboard, public-feed fallback, single-provider market snapshot, Paper setup and deployment documentation. It is 11 commits ahead and 4 behind master, and PR #4 has conflicts. It is also reported by the user to be the currently deployed production branch; do not modify or deploy it during this work.
+- `GPT-Advanced` was originally based on an older master snapshot. It contains the initial architecture audit and branch review, but must be advanced to the gpt-6 code foundation before it can serve as the consolidated working branch.
+
+### Blocking engineering findings
+1. The repository still exposes a live runner/broker construction path. Paper-only must be enforced at the execution and broker boundary, not inferred from one launcher.
+2. The AI trader-intent API has not yet been proven to enforce the same complete Constitution/RuleBook checks as the main Core pipeline.
+3. A dual-feed witness must never count one provider's response twice as independent corroboration. Missing independent evidence must fail closed for order approval.
+4. Per-trade fee records and aggregate accounting need reconciliation; a hard-coded zero fee in a close record makes the trade ledger incomplete.
+5. AI-on-duty time overlap is not proof that AI caused or influenced a trade. Attribution needs a decision/correlation ID, or the UI must label the metric as temporal overlap only.
+6. Dashboard values must come from authoritative APIs/ledger events. Unknown data must remain unknown, not be replaced with demo/manual numbers or zero.
+7. Existing test-count claims in branch notes are not a substitute for fresh CI runs on the exact candidate commit.
+8. The repository's branch protection/ruleset state was reported disabled, and the available GitHub connection does not provide a verified way to change those policies. Exclusive edit permission for this branch is not configured.
+
+## 3. Product and operating vision
+
+BlackBird's target is a robust, independently auditable perpetual-USDT paper-trading system whose net performance is measured after all costs. The immediate objective is not to maximize trade frequency or claim returns; it is to prove that market data, decisions, execution simulation, risk controls, and accounting agree.
+
+The core should be autonomous in its safe Paper domain: it must continue to observe public market data, evaluate deterministic rules, manage simulated positions, persist state, and recover without requiring an AI service. AI is an optional constrained co-pilot, never the source of truth for risk limits or broker authority.
+
+### Four-server architecture
+1. **BlackBird Core / BotKeep Cloud:** canonical constitution, deterministic strategy/rule engine, public market-data adapters, local state, PaperBroker, journal and recovery. No live trading in this phase.
+2. **AI Harness:** analysis and typed, expiring proposals only. It may recommend or steer within hard constitutional limits in Paper mode; it has no exchange credentials and no direct broker access.
+3. **Independent Inspector:** read-only, separately maintained audit ledger. Independently recomputes fills, fees, funding, slippage, realized/unrealized PnL, equity, exposure and drawdown from raw events; reports discrepancies without silently rewriting source data.
+4. **Independent Risk Firewall / Order Gate:** separate pre-trade veto. Validates constitution version/hash, symbol, side, quantity/notional, stop/target, fee-adjusted edge, exposure, loss limits, data freshness, idempotency and kill-switch state. Missing, stale, inconsistent or unverifiable inputs mean reject. If the gate is unavailable, no new order is accepted.
+
+### User control and safety
+- STOP/kill switch remains immediate and always accessible.
+- Increases to risk, leverage, trade frequency or loss limits; rule/mode/credential changes; and resume after a halt require a proposal, impact preview, cooling-off period, independent validation and explicit user confirmation.
+- No one-step override of hard limits. No AI, dashboard or admin endpoint may bypass the constitution or order gate.
+- Explain every block with a stable reason code and a safe next action.
+- Live trading, live credentials, real orders and production deployment are out of scope unless the user later gives separate, explicit authorization.
+
+## 4. Chosen starting point and why
+
+Start by making `GPT-Advanced` the consolidated engineering branch, using `gpt-6/blackbird-continuation` as its code base. This avoids building further on the stale master-derived snapshot and preserves the strongest current Core/Constitution work.
+
+Then selectively port reviewed components from `integration/live-paper-dashboard`. Do not merge that branch wholesale: it diverges, conflicts in shared files, and contains unresolved feed/accounting/attribution concerns. Preserve its production state and treat it as a read-only source for this integration.
+
+## 5. Execution plan (ordered; do not skip gates)
+
+### Phase 0 — Preserve continuity
+- Keep this document and the branch audit in `GPT-Advanced`.
+- Move the working branch onto the gpt-6 continuation tree while preserving the audit/roadmap documents and CI configuration.
+- Record exact source and resulting commit SHAs.
+
+### Phase 1 — Establish a trustworthy Paper boundary (P0)
+- Trace every route from API intent to broker acceptance and position mutation.
+- Enforce Paper-only at the broker/execution constructor and all entry points; reject live mode regardless of environment flags or UI.
+- Ensure trader API and main Core both call the same Constitution/RuleBook validation path.
+- Require stable cycle/intent IDs, idempotency and structured rejection codes.
+- Ensure stale, mixed-source, unavailable or invalid market data blocks new entries; operational Paper mode must not fall back to synthetic prices.
+- Make the independent price witness genuinely independent and fail closed when unavailable.
+
+### Phase 2 — Make accounting independently reconcilable (P1)
+- Define canonical raw events for intents, accepted/rejected orders, fills, fees, funding, position changes and balance/equity snapshots.
+- Preserve actual per-trade fees and all execution costs; never write a zero placeholder when the cost is unknown.
+- Build the Inspector as a read-only independent calculation path.
+- Reconcile trade-level and account-level net PnL, equity, exposure and drawdown. Any unexplained discrepancy blocks performance claims.
+
+### Phase 3 — Trustworthy observability and dashboard (P1/P2)
+- Replace hand-entered/sample values with authoritative API-backed values.
+- Render unavailable fields as unknown, with source and last-updated time.
+- Use causal AI decision IDs for AI attribution; until implemented, label overlap metrics explicitly as temporal correlation, not AI-caused results.
+- Retain and selectively port the mobile dashboard and useful presentation work after API contracts are stable.
+
+### Phase 4 — Constitutional and operational hardening (P2)
+- Make the constitution the runtime source of truth; detect hash/version/config drift and fail closed.
+- Resolve or explicitly disable every clause currently marked unproven/not enforced.
+- Add the independent Risk Firewall as a mandatory gate before PaperBroker acceptance.
+- Add recovery, restart, duplicate-intent, stale-feed, provider-failure, kill-switch and accounting-discrepancy tests.
+
+### Phase 5 — AI Harness and release evidence (P3)
+- Accept typed, scoped, expiring proposals; Core validates them deterministically.
+- AI may abstain or reduce risk, never increase hard limits or directly submit broker orders.
+- Core must remain functional if AI Harness or Inspector is offline; new orders still require the Risk Firewall.
+- Run tests and CI on the exact candidate SHA; attach test evidence, limitations and a reviewable diff.
+- Prepare a Draft PR to master only after gates pass. Do not merge without the user's explicit approval.
+
+## 6. Definition of done for this engineering stage
+
+- All reachable execution paths are demonstrably Paper-only.
+- No order can bypass Constitution/RuleBook or the independent Risk Firewall.
+- Data freshness/source failures stop new entries.
+- Dual-source confirmation is truly independent or explicitly unavailable.
+- Per-trade and aggregate accounting reconcile, including every known fee/funding/slippage component.
+- Dashboard numbers are API/ledger-derived and unknowns remain unknown.
+- Tests and CI pass on the exact candidate commit; no unverified test-count claims.
+- The production branch/deployment has not been changed.
+- No live order, credential, or deployment action has occurred.
+- A Draft PR and evidence report are ready for user review; merge remains a user decision.
+
+## 7. Explicit non-claims and constraints
+
+- No claim that BlackBird is profitable, production-ready, or independently validated until evidence supports it.
+- No claim that BotKeep is currently healthy or running a specific commit without a fresh read-only check.
+- No assumption that the reported historical test totals still pass.
+- No dependency on a single external AI provider for Core safety or basic operation.
+- No direct change to `master`, no force-push, no production deployment and no live trading as part of this plan.
+
+## 8. Session handoff checklist
+
+At the start of the next session:
+1. Read this file and `GPT_ADVANCED_AUDIT.md`.
+2. Verify the current `GPT-Advanced` HEAD and compare it with `gpt-6/blackbird-continuation`.
+3. Confirm that the gpt-6 tree is the code base and that audit/vision files remain present.
+4. Continue Phase 1 from the execution boundary outward; do not start with cosmetic dashboard changes.
+5. Record every change, test command, result, commit SHA and unresolved risk here or in a linked dated report.
+
+---
+This document is a decision record and work plan, not proof that any implementation or runtime verification has already been completed.
