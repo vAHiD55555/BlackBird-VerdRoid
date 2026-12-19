@@ -48,7 +48,7 @@ class IndependentInspector:
             if store.state.halted:
                 reasons.append("Account is halted: " + str(store.state.halt_reason or "no reason recorded"))
 
-            for core in ("alpha", "beta", "gamma"):
+            for core in ("alpha", "beta", "gamma", "ledger"):
                 journal = DiskJournal(self.cfg, core)
                 checks[f"{core}_journal"] = journal.verify()
                 if not checks[f"{core}_journal"]:
@@ -73,6 +73,17 @@ class IndependentInspector:
                     if trade.id in ledger:
                         raise RuntimeError(f"duplicate trade id in append-only ledger: {trade.id}")
                     ledger[trade.id] = trade
+            ledger_journal = DiskJournal(self.cfg, "ledger")
+            journal_closed = []
+            for entry in ledger_journal.journal.entries:
+                if entry.kind == "closed_trade":
+                    journal_closed.append(json.loads(entry.payload))
+            if journal_closed != [asdict(ledger[trade_id]) for trade_id in ledger]:
+                checks["hash_chained_trade_ledger"] = False
+                reasons.append("Append-only trade records differ from the hash-chained ledger journal.")
+            else:
+                checks["hash_chained_trade_ledger"] = True
+
             state_trades = list(store.state.closed)
             ledger_ids = list(ledger)
             state_ids = [trade.id for trade in state_trades]

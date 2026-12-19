@@ -197,6 +197,8 @@ class Store:
             self.state.closed = self.state.closed[-500:]
         with self.trades_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(asdict(trade), ensure_ascii=False) + "\n")
+        from .journal import DiskJournal
+        DiskJournal(self.cfg, "ledger").append("closed_trade", asdict(trade))
         self.save()
 
     def halt(self, reason: str) -> None:

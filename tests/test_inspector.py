@@ -84,6 +84,10 @@ class IndependentInspectorTests(unittest.TestCase):
         record["pnl"] = changed_pnl
         lines[-1] = json.dumps(record, ensure_ascii=False)
         store.trades_path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        from blackbird.live.journal import DiskJournal
+        journal_path = self.cfg.var_dir / "journal" / "ledger.jsonl"
+        journal_path.unlink()
+        DiskJournal(self.cfg, "ledger").append("closed_trade", record)
         result = IndependentInspector(self.cfg).inspect(mark=102.0)
         self.assertFalse(result["ok"])
         self.assertTrue(any("PnL" in reason for reason in result["reasons"]))
