@@ -122,6 +122,19 @@ class LiveConstitutionTests(unittest.TestCase):
         self.assertEqual(alpha.snapshot()["rules_engine"], "constitution")
         self.assertEqual(alpha.snapshot()["rules_error"], "")
 
+    def test_proposal_binds_constitution_and_risk_overlay(self):
+        from blackbird.cores.core_alpha import constitution_fingerprint
+        alpha = self._alpha()
+        alpha.bank.select = lambda regime: None
+        prep = alpha.prepare()
+        self.assertIsNotNone(prep)
+        payload = alpha.spool.get("proposals", prep["id"])
+        self.assertEqual(payload["constitution_version"], prep["rules"].constitution_version)
+        self.assertEqual(payload["constitution_fingerprint"], constitution_fingerprint(prep["rules"]))
+        self.assertAlmostEqual(payload["risk_overlay"], prep["risk_overlay"])
+        self.assertGreater(payload["risk_overlay"], 0.0)
+        self.assertLessEqual(payload["risk_overlay"], 1.0)
+
     def test_changing_constitution_parameter_changes_live_decision(self):
         target = self._temp_constitution()
         self._patch_constitution_path(target)

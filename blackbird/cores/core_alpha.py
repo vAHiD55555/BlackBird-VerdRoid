@@ -252,6 +252,7 @@ class CoreAlpha:
                 "trades_today": self.store.state.trades_today})
             return None
 
+        risk_overlay = self._risk_overlay(mark)
         pid = self.spool.put("proposals", {
             "scout": proposal.scout, "side": proposal.side.value,
             "symbol": proposal.symbol, "entry": proposal.entry,
@@ -261,13 +262,14 @@ class CoreAlpha:
             "feed": self.feed.active, "strategy": strategy.id if strategy else None,
             "constitution_version": rules.constitution_version,
             "constitution_fingerprint": constitution_fingerprint(rules),
-            "risk_overlay": self._risk_overlay(mark)})
+            "risk_overlay": risk_overlay})
         self.journal.append("proposal", {
             "id": pid, "side": proposal.side.value,
             "confidence": proposal.confidence,
             "strategy": strategy.id if strategy else None})
         self.last = {"id": pid, "proposal": proposal, "equity": equity,
-                     "mark": mark, "strategy": strategy, "rules": rules}
+                     "mark": mark, "strategy": strategy, "rules": rules,
+                     "risk_overlay": risk_overlay}
         return self.last
 
     # ---------- گام ۲: اجرا (پس از تأیید بتا و گاما) ----------
@@ -305,7 +307,7 @@ class CoreAlpha:
 
         mult = float(decision.get("risk_multiplier", 0.0))
         # پلاگین risk-overlay: ضریب را کاهش می‌دهد (هرگز افزایش)
-        overlay = self._risk_overlay(self.last["mark"])
+        overlay = float(self.last.get("risk_overlay", 1.0))
         mult = min(mult, overlay)
         rules = self.last.get("rules")
         if rules is None:
