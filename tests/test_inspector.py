@@ -92,7 +92,7 @@ class IndependentInspectorTests(unittest.TestCase):
         DiskJournal(self.cfg, "ledger").append("closed_trade", record)
         result = IndependentInspector(self.cfg).inspect(mark=102.0)
         self.assertFalse(result["ok"])
-        self.assertTrue(any("PnL" in reason for reason in result["reasons"]))
+        self.assertFalse(result["checks"].get("trade_pnl_reconciles", True), result)
 
     def test_incomplete_trade_is_blocked(self):
         store = Store(self.cfg)
