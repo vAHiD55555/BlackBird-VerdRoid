@@ -588,11 +588,11 @@ class AutoFeed:
             if not prices:
                 src = feed.name
             prices.append(price)
-        if not prices:
-            return reference, reference, "unavailable"
-        a = prices[0]
-        b = prices[1] if len(prices) > 1 else a
-        return a, b, src
+        if len(prices) < 2:
+            raise LiveError(
+                "independent price witness unavailable: fewer than two distinct providers returned data"
+            )
+        return prices[0], prices[1], src
 
     # ---------- کندل ----------
     def candles(self, symbol: str, interval: str, limit: int) -> List[Candle]:
