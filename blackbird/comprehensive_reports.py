@@ -206,6 +206,30 @@ def build_report_text(overview: dict, config: Any = None,
         f"منابع فید: {_fmt(_pick(engine_data, 'feed_sources'))}",
     ])
 
+    lines.extend([
+        "",
+        "۴) آخرین چرخه و ژورنال",
+        f"چرخه: {_fmt(_pick(cycle, 'id', 'cycle_id', 'number'))}",
+        f"تصمیم: {_fmt(_pick(cycle, 'decision', 'action', 'step'))}",
+        f"علت: {_fmt(_pick(cycle, 'reason', 'explanation'))}",
+        f"تعداد رویدادهای ژورنال: {_fmt(_pick(journal, 'entries', 'count'))}",
+        f"یکپارچگی ژورنال: {_fmt(_pick(journal, 'ok', 'integrity'))}",
+    ])
+    recent_entries = _pick(journal, "recent", "entries_recent")
+    if isinstance(recent_entries, list) and recent_entries:
+        lines.extend(["", "رویدادهای اخیر ژورنال (حداکثر ۲۰ مورد)"])
+        for item in recent_entries[-20:]:
+            if not isinstance(item, dict):
+                continue
+            fields_out = []
+            for key in ("ts", "timestamp", "kind", "event", "side", "symbol",
+                        "price", "reason", "decision", "status"):
+                value = item.get(key)
+                if value is not None and isinstance(value, (str, int, float, bool)):
+                    fields_out.append(f"{key}={_fmt(value)}")
+            if fields_out:
+                lines.append("- " + " | ".join(fields_out))
+
     trade_rows = trades if isinstance(trades, list) else []
     known_pnl = [float(t["pnl"]) for t in trade_rows
                  if isinstance(t, dict) and isinstance(t.get("pnl"), (int, float))]
@@ -239,32 +263,7 @@ def build_report_text(overview: dict, config: Any = None,
                 ])
             )
 
-    lines.extend([
-        "",
-        "۴) آخرین چرخه و ژورنال",
-        f"چرخه: {_fmt(_pick(cycle, 'id', 'cycle_id', 'number'))}",
-        f"تصمیم: {_fmt(_pick(cycle, 'decision', 'action', 'step'))}",
-        f"علت: {_fmt(_pick(cycle, 'reason', 'explanation'))}",
-        f"تعداد رویدادهای ژورنال: {_fmt(_pick(journal, 'entries', 'count'))}",
-        f"یکپارچگی ژورنال: {_fmt(_pick(journal, 'ok', 'integrity'))}",
-        "",
-        "۶) وضعیت ماژول‌ها",
-    ])
-    recent_entries = _pick(journal, "recent", "entries_recent")
-    if isinstance(recent_entries, list) and recent_entries:
-        lines.extend(["", "رویدادهای اخیر ژورنال (حداکثر ۲۰ مورد)"])
-        for item in recent_entries[-20:]:
-            if not isinstance(item, dict):
-                continue
-            fields_out = []
-            for key in ("ts", "timestamp", "kind", "event", "side", "symbol",
-                        "price", "reason", "decision", "status"):
-                value = item.get(key)
-                if value is not None and isinstance(value, (str, int, float, bool)):
-                    fields_out.append(f"{key}={_fmt(value)}")
-            if fields_out:
-                lines.append("- " + " | ".join(fields_out))
-
+    lines.extend(["", "۶) وضعیت ماژول‌ها"])
     if isinstance(sections, dict):
         for name, value in sections.items():
             if isinstance(value, dict):
