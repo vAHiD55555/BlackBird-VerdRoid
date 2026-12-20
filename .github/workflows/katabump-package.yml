@@ -2,7 +2,7 @@ name: KataBump staging package
 
 on:
   push:
-    branches: [GPT-Advanced]
+    branches: [GPT-Advanced, gpt-6/katabump-audit-stabilization]
     paths:
       - ".github/workflows/katabump-package.yml"
       - ".env.katabump.example"
@@ -54,7 +54,7 @@ jobs:
               "python": ">=3.11",
               "git_commit": os.environ.get("GITHUB_SHA", ""),
               "secrets_included": False,
-              "built_from": "GPT-Advanced",
+              "built_from": os.environ.get("GITHUB_REF_NAME", ""),
           }
           (root / "KATABUMP_BUILD_MANIFEST.json").write_text(
               json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
