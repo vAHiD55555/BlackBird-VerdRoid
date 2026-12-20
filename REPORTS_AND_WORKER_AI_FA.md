@@ -21,7 +21,7 @@
 ## فایل‌ها
 - `blackbird/comprehensive_reports.py`: تولید، ذخیره، بازیابی، خواندن فقط-خواندنی دفتر معاملات و فراخوانی Worker.
 - `blackbird/server.py`: API احراز هویت‌شده تولید و دریافت گزارش.
-- `dashboard/index.html`, `dashboard/static/reports.js`, `dashboard/static/app.js`, `dashboard/static/app.css`: رابط کاربری.
+- `dashboard/index.html` و `dashboard/mobile.html`، به‌همراه `dashboard/static/reports.js`, `dashboard/static/app.js`, `dashboard/static/app.css`: رابط کاربری دسکتاپ/واکنش‌گرا و موبایل.
 - `workers/report-review/`: Worker مستقل و راهنمای استقرار.
 - `tests/test_comprehensive_reports.py`: تست‌های واحد.
 
@@ -36,3 +36,6 @@
 
 ## وضعیت تأیید
 CI روی commit `5207a17c00855fa6eb672a714c6b264d5fd77df7` موفق شد: compile و **261 تست** سبز شدند. بسته Katabump staging نیز ساخته و ZIP آن با موفقیت اعتبارسنجی شد. Worker هنوز در حساب Cloudflare کاربر deploy و به Katabump متصل نشده است؛ این مرحله نیازمند تنظیم secret و URL است. Paper-only بدون تغییر باقی مانده است.
+
+## نمای موبایل
+نمای «گزارش» در داشبورد موبایل نیز به API گزارش متصل شده و همان دو حالت تولید گزارش پایه و ارزیابی اختیاری Worker را ارائه می‌کند.
