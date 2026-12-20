@@ -93,6 +93,14 @@ class RuleBookEdgeEfficiencyTests(unittest.TestCase):
             "non_finite_candle:119",
         )
 
+    def test_future_candle_fails_closed_when_age_limit_is_enabled(self):
+        candles = rising_candles()
+        now = candles[-1].ts - 31
+        self.assertEqual(
+            candle_data_quality_reason(candles, now, max_age_sec=900),
+            "future_candle",
+        )
+
     def test_net_rr_charges_round_trip_cost_on_both_sides(self):
         ratio = net_reward_risk(
             entry=100.0, stop=98.0, target=104.0,
