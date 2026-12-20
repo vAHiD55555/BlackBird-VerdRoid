@@ -19,7 +19,7 @@
 - BlackBird برای جلوگیری از مصرف ناخواسته، بین درخواست‌های Worker حداقل ۴۵ ثانیه فاصله می‌گذارد.
 
 ## فایل‌ها
-- `blackbird/comprehensive_reports.py`: تولید، ذخیره، بازیابی و فراخوانی Worker.
+- `blackbird/comprehensive_reports.py`: تولید، ذخیره، بازیابی، خواندن فقط-خواندنی دفتر معاملات و فراخوانی Worker.
 - `blackbird/server.py`: API احراز هویت‌شده تولید و دریافت گزارش.
 - `dashboard/index.html`, `dashboard/static/reports.js`, `dashboard/static/app.js`, `dashboard/static/app.css`: رابط کاربری.
 - `workers/report-review/`: Worker مستقل و راهنمای استقرار.
@@ -35,4 +35,4 @@
 در صورت عدم پیکربندی، فقط گزارش پایه فعال است. Workers AI ممکن است مشمول سهمیه یا هزینه حساب Cloudflare باشد.
 
 ## وضعیت تأیید
-کد و تست‌ها به شاخه افزوده شده‌اند؛ هنوز CI کامل و استقرار واقعی Worker/Katabump تأیید نشده است. پیش از deploy، workflow و تست‌های کامل باید سبز شوند. Paper-only بدون تغییر باقی مانده است.
+CI روی commit `5207a17c00855fa6eb672a714c6b264d5fd77df7` موفق شد: compile و **261 تست** سبز شدند. بسته Katabump staging نیز ساخته و ZIP آن با موفقیت اعتبارسنجی شد. Worker هنوز در حساب Cloudflare کاربر deploy و به Katabump متصل نشده است؛ این مرحله نیازمند تنظیم secret و URL است. Paper-only بدون تغییر باقی مانده است.
