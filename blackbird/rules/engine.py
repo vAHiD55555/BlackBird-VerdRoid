@@ -1,8 +1,7 @@
-"""موتور قاعدهٔ اعلانی — همان منطق RuleBook، ولی پارامترها از قانون اساسی می‌آید.
+"موتور قاعدهٔ اعلانی — همان منطق RuleBook، ولی پارامترها از قانون اساسی می‌آید.
 
-هیچ عدد ثابتی در این فایل نیست: هر آستانه از `constitution.yaml` خوانده می‌شود
-و در برابر بازهٔ اعلام‌شده اعتبارسنجی می‌گردد. منطق تصمیم عیناً با RuleBook
-یکی است (همان ترتیب فیلترها، همان گردکردن‌ها) تا آزمون هم‌ارزی معنا پیدا کند.
+قواعد جدید ایمنی داده و سربه‌سرشدن خالص، با RuleBook مشترک‌اند تا
+بک‌تست، موتور اصلی و آزمون هم‌ارزی از یک منطق واحد استفاده کنند.
 """
 
 from __future__ import annotations
@@ -11,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
 from ..live.feeds import Candle
-from ..live.rulebook import atr, ema
+from ..live.rulebook import atr, candle_data_quality_reason, ema, net_reward_risk
 from ..models import Proposal, Side
 from .schema import ConstitutionError, load_constitution, resolved_parameters
 
@@ -26,8 +25,10 @@ class BlockCounts:
     daily_trade_cap: int = 0
     cooldown: int = 0
     warmup: int = 0
+    data_quality: int = 0
     atr_too_small: int = 0
     edge_too_small: int = 0
+    net_rr_too_low: int = 0
     wrong_regime: int = 0
     proposals: int = 0
 
@@ -38,22 +39,14 @@ class BlockCounts:
         return {
             "daily_trade_cap": "سقف معاملات روز (A7)",
             "cooldown": "خنک‌شدن بین معاملات (A7)",
+            "data_quality": "کیفیت/تازگی/پیوستگی داده نامعتبر",
             "atr_too_small": "نوسان کمتر از هزینه (A2)",
             "edge_too_small": "لبه کمتر از ۱.۵× هزینه (A1)",
+            "net_rr_too_low": "پاداش خالص پس از هزینه از ریسک خالص بیشتر نیست",
             "wrong_regime": "رژیم/شیب ناهم‌سو (A2)",
             "warmup": "تاریخچهٔ ناکافی",
             "zero_equity_or_price": "سرمایه یا قیمت نامعتبر",
         }
-
-
-@dataclass
-class ConstitutionEngine:
-    """آربایتر سیگنال؛ پارامترها اعلانی‌اند و هیچ‌کدام سخت‌کد نشده."""
-
-    params: Dict[str, Any]
-    source: str = "constitution/constitution.yaml"
-    constitution_version: int = 1
-    blocked: BlockCounts = field(default_factory=BlockCounts)
 
     # ---------- ساخت ----------
     @classmethod
@@ -95,6 +88,9 @@ class ConstitutionEngine:
         if len(candles) < p["ema_slow"] + p["slope_lookback"]:
             b.warmup += 1
             return None
+        if candle_data_quality_reason(candles, now) is not None:
+            b.data_quality += 1
+            return None
 
         closes = [c.close for c in candles]
         fast_series = ema(closes, p["ema_fast"])
@@ -127,13 +123,19 @@ class ConstitutionEngine:
             stop = price + stop_dist
             target = price - p["rr"] * stop_dist
 
+        net_rr = net_reward_risk(price, stop, target, side, cost)
+        if net_rr < 1.0:
+            b.net_rr_too_low += 1
+            return None
+
         edge_ratio = self.edge(fast, slow) / max(1e-9, cost)
         confidence = max(0.5, min(0.9, 0.5 + 0.1 * (edge_ratio - p["min_edge_mult"]) / 3))
         rationale = (
             f"قانون A1-A3: EMA{p['ema_fast']} {'>' if side == Side.BUY else '<'} "
             f"EMA{p['ema_slow']} با شیب هم‌سو؛ edge={self.edge(fast, slow):.2f} "
             f"({edge_ratio:.1f}× هزینهٔ {self.round_trip_cost()*100:.2f}٪)؛ "
-            f"ATR={a:.2f} ≥ {p['min_atr_mult']}× هزینه؛ R:R={p['rr']}:1؛ "
+            f"ATR={a:.2f} ≥ {p['min_atr_mult']}× هزینه؛ "
+            f"gross RR={p['rr']}:1؛ net RR={net_rr:.2f} پس از کارمزد و لغزش؛ "
             f"ریسک={p['risk_per_trade']:.2%}."
         )
         b.proposals += 1
