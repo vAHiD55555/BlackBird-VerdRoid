@@ -6,7 +6,7 @@ import unittest
 
 from blackbird.live.config import LiveConfig
 from blackbird.live.feeds import Candle
-from blackbird.live.rulebook import RuleBook, RuleConfig, net_reward_risk
+from blackbird.live.rulebook import RuleBook, RuleConfig, candle_data_quality_reason, net_reward_risk
 from blackbird.models import Side
 
 
@@ -81,7 +81,7 @@ class RuleBookEdgeEfficiencyTests(unittest.TestCase):
     def test_stale_candles_fail_closed(self):
         candles = rising_candles()
         self.assertEqual(
-            self.book.data_quality_reason(candles, candles[-1].ts + 901),
+            candle_data_quality_reason(candles, candles[-1].ts + 901, max_age_sec=900),
             "stale_candles",
         )
 
