@@ -1,18 +1,19 @@
 """RuleBook: conservative, cost-aware Paper-only signal proposals.
 
 A proposal is emitted only after data integrity, volatility, trend, and
-net-of-cost reward/risk checks pass. This module never places orders.
+net-of-cost break-even reward/risk checks pass. This module never places orders.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from statistics import median
 from typing import List, Optional, Sequence
 
 from ..models import Proposal, Side
 from .config import LiveConfig
-from .feeds import Candle, interval_seconds
+from .feeds import Candle
 
 
 @dataclass
@@ -24,7 +25,6 @@ class RuleConfig:
     rr: float = 2.0
     min_edge_mult: float = 1.5
     min_atr_mult: float = 1.2
-    min_net_rr: float = 1.25
     max_hold_bars: int = 12
     slope_lookback: int = 3
 
@@ -35,18 +35,19 @@ class RuleConfig:
         return cls(**params)
 
     def valid(self) -> bool:
-        return (
-            isinstance(self.ema_fast, int) and isinstance(self.ema_slow, int)
-            and isinstance(self.atr_period, int) and isinstance(self.slope_lookback, int)
-            and self.ema_fast >= 2 and self.ema_slow > self.ema_fast
-            and self.atr_period >= 2 and self.slope_lookback >= 1
-            and all(math.isfinite(float(v)) for v in
-                    (self.atr_mult, self.rr, self.min_edge_mult,
-                     self.min_atr_mult, self.min_net_rr))
-            and self.atr_mult > 0 and self.rr > 0
-            and self.min_edge_mult > 0 and self.min_atr_mult > 0
-            and self.min_net_rr > 0
-        )
+        try:
+            numeric = (self.atr_mult, self.rr, self.min_edge_mult, self.min_atr_mult)
+            return (
+                isinstance(self.ema_fast, int) and isinstance(self.ema_slow, int)
+                and isinstance(self.atr_period, int) and isinstance(self.slope_lookback, int)
+                and self.ema_fast >= 2 and self.ema_slow > self.ema_fast
+                and self.atr_period >= 2 and self.slope_lookback >= 1
+                and all(math.isfinite(float(v)) for v in numeric)
+                and self.atr_mult > 0 and self.rr > 0
+                and self.min_edge_mult > 0 and self.min_atr_mult > 0
+            )
+        except (TypeError, ValueError):
+            return False
 
 
 def ema(values: Sequence[float], period: int) -> List[float]:
@@ -74,6 +75,77 @@ def atr(candles: Sequence[Candle], period: int) -> float:
     return sum(window) / len(window) if window else 0.0
 
 
+def candle_data_quality_reason(candles: Sequence[Candle], now: float) -> Optional[str]:
+    """Fail closed on malformed, unordered, gapped, or stale OHLCV input."""
+    if len(candles) < 2:
+        return "insufficient_candles"
+    deltas = []
+    previous_ts = None
+    for index, candle in enumerate(candles):
+        try:
+            values = (
+                float(candle.ts), float(candle.open), float(candle.high),
+                float(candle.low), float(candle.close), float(candle.volume),
+            )
+        except (TypeError, ValueError, AttributeError):
+            return f"invalid_candle:{index}"
+        if not all(math.isfinite(value) for value in values):
+            return f"non_finite_candle:{index}"
+        ts, open_p, high_p, low_p, close_p, volume = values
+        if min(open_p, high_p, low_p, close_p) <= 0:
+            return f"non_positive_price:{index}"
+        if volume < 0:
+            return f"negative_volume:{index}"
+        if high_p < max(open_p, close_p, low_p):
+            return f"invalid_high:{index}"
+        if low_p > min(open_p, close_p, high_p):
+            return f"invalid_low:{index}"
+        if previous_ts is not None:
+            delta = ts - previous_ts
+            if delta <= 0:
+                return f"non_increasing_timestamp:{index}"
+            deltas.append(delta)
+        previous_ts = ts
+
+    typical_interval = median(deltas[-20:]) if deltas else 0.0
+    if typical_interval <= 0:
+        return "invalid_interval"
+    max_gap = max(typical_interval * 3.0, typical_interval + 30.0)
+    if any(delta > max_gap for delta in deltas):
+        return "missing_candles_gap"
+    age = float(now) - float(candles[-1].ts)
+    if age < -30.0:
+        return "future_candle"
+    if age > max_gap:
+        return "stale_candles"
+    return None
+
+
+def net_reward_risk(entry: float, stop: float, target: float,
+                    side: Side, round_trip_cost: float) -> float:
+    """Net reward / risk after charging full round-trip fees and slippage."""
+    try:
+        if not all(math.isfinite(float(v)) for v in
+                   (entry, stop, target, round_trip_cost)):
+            return 0.0
+        entry, stop, target, cost = map(
+            float, (entry, stop, target, round_trip_cost)
+        )
+    except (TypeError, ValueError):
+        return 0.0
+    if entry <= 0 or cost < 0:
+        return 0.0
+    if side == Side.BUY:
+        gross_risk, gross_reward = entry - stop, target - entry
+    else:
+        gross_risk, gross_reward = stop - entry, entry - target
+    net_risk = gross_risk + cost
+    net_reward = gross_reward - cost
+    if gross_risk <= 0 or gross_reward <= 0 or net_reward <= 0:
+        return 0.0
+    return net_reward / net_risk if net_risk > 0 else 0.0
+
+
 class RuleBook:
     """Generate a Proposal or None. Execution remains outside this class."""
 
@@ -90,63 +162,8 @@ class RuleBook:
     def edge(self, fast: float, slow: float) -> float:
         return abs(fast - slow)
 
-    def data_quality_reason(
-        self, candles: Sequence[Candle], now: float
-    ) -> Optional[str]:
-        """Fail closed on malformed, unordered, gapped, or stale OHLCV input."""
-        if not candles:
-            return "no_candles"
-        interval = interval_seconds(getattr(self.cfg, "interval", "5"))
-        max_gap = max(interval * 3, interval + 30)
-        previous_ts = None
-        for index, candle in enumerate(candles):
-            values = (
-                candle.ts, candle.open, candle.high,
-                candle.low, candle.close, candle.volume,
-            )
-            if not all(math.isfinite(float(value)) for value in values):
-                return f"non_finite_candle:{index}"
-            if min(candle.open, candle.high, candle.low, candle.close) <= 0:
-                return f"non_positive_price:{index}"
-            if candle.volume < 0:
-                return f"negative_volume:{index}"
-            if candle.high < max(candle.open, candle.close, candle.low):
-                return f"invalid_high:{index}"
-            if candle.low > min(candle.open, candle.close, candle.high):
-                return f"invalid_low:{index}"
-            if previous_ts is not None:
-                delta = candle.ts - previous_ts
-                if delta <= 0:
-                    return f"non_increasing_timestamp:{index}"
-                if delta > max_gap:
-                    return f"missing_candles_gap:{index}"
-            previous_ts = candle.ts
-
-        age = float(now) - float(candles[-1].ts)
-        if age < -30:
-            return "future_candle"
-        if age > max_gap:
-            return "stale_candles"
-        return None
-
-    @staticmethod
-    def net_reward_risk(entry: float, stop: float, target: float,
-                        side: Side, round_trip_cost: float) -> float:
-        """Net reward / risk after charging the full round-trip cost once."""
-        if not all(math.isfinite(float(v)) for v in
-                   (entry, stop, target, round_trip_cost)):
-            return 0.0
-        if entry <= 0 or round_trip_cost < 0:
-            return 0.0
-        if side == Side.BUY:
-            gross_risk, gross_reward = entry - stop, target - entry
-        else:
-            gross_risk, gross_reward = stop - entry, entry - target
-        net_risk = gross_risk + round_trip_cost
-        net_reward = gross_reward - round_trip_cost
-        if gross_risk <= 0 or gross_reward <= 0 or net_reward <= 0:
-            return 0.0
-        return net_reward / net_risk if net_risk > 0 else 0.0
+    def data_quality_reason(self, candles: Sequence[Candle], now: float) -> Optional[str]:
+        return candle_data_quality_reason(candles, now)
 
     def evaluate(self, candles: Sequence[Candle], price: float, symbol: str,
                  equity: float, trades_today: int, last_trade_ts: float,
@@ -155,7 +172,11 @@ class RuleBook:
         rules = self.rules
         if not rules.valid():
             return None
-        if not all(math.isfinite(float(v)) for v in (price, equity, now)):
+        try:
+            if not all(math.isfinite(float(v)) for v in (price, equity, now)):
+                return None
+            price, equity, now = float(price), float(equity), float(now)
+        except (TypeError, ValueError):
             return None
         if equity <= 0 or price <= 0:
             return None
@@ -201,8 +222,9 @@ class RuleBook:
         if stop <= 0 or target <= 0:
             return None
 
-        net_rr = self.net_reward_risk(price, stop, target, side, cost)
-        if net_rr < rules.min_net_rr:
+        net_rr = net_reward_risk(price, stop, target, side, cost)
+        # Net reward must exceed net risk after round-trip fees and slippage.
+        if net_rr < 1.0:
             return None
 
         edge_ratio = edge / cost
