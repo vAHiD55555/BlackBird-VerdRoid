@@ -1,0 +1,9 @@
+name = "blackbird-report-review"
+main = "src/index.js"
+compatibility_date = "2026-12-20"
+
+[ai]
+binding = "AI"
+
+[vars]
+REPORT_MODEL = "@cf/zai-org/glm-4.7-flash"
