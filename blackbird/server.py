@@ -45,6 +45,7 @@ from .market import MarketHub, SyntheticProvider
 from .vercel_feed import VercelFeedProvider
 from .live.engine_state import read_engine_state as _read_engine_state
 from .models import Account
+from .comprehensive_reports import build_report_text, save_report, read_report, worker_review
 
 ROOT = Path(__file__).resolve().parent.parent
 DASH = ROOT / "dashboard"
@@ -1023,6 +1024,18 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": False, "error": "احراز هویت سازمانی لازم است"}, 401)
             return
 
+        report_file_match = re.fullmatch(r"/api/reports/file/([0-9a-f]{32})", path)
+        if report_file_match:
+            report_bytes = read_report(report_file_match.group(1))
+            if report_bytes is None:
+                self._json({"ok": False, "error": "گزارش پیدا نشد"}, 404)
+            else:
+                self._send(200, report_bytes, "text/plain; charset=utf-8", {
+                    "Content-Disposition": 'attachment; filename="blackbird-report-' +
+                    report_file_match.group(1) + '.txt"'
+                })
+            return
+
         if path == "/api/news":
             try:
                 _snap = MEDIA.snapshot() if hasattr(MEDIA, "snapshot") else {}
@@ -1410,6 +1423,36 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
         except ValueError as exc:
             self._json({"ok": False, "error": str(exc)}, 400)
+            return
+
+        if path == "/api/reports/generate":
+            overview = build_overview(session)
+            engine_state = read_engine_state(cfg=CFG)
+            try:
+                security_state = LOCAL_WATCH.snapshot()
+            except Exception:
+                security_state = {"overall": "unknown", "failed_count": None, "checks": []}
+            report_text = build_report_text(
+                overview, config=CFG, engine=engine_state, security=security_state
+            )
+            include_ai = bool(body.get("include_ai", False))
+            ai_review = worker_review(report_text) if include_ai else {
+                "available": False, "status": "not_requested",
+                "message": "ارزیابی مدل در این درخواست انتخاب نشده است."
+            }
+            if ai_review.get("available") and ai_review.get("review"):
+                report_text += (
+                    "\\n\\n۹) نظر کارشناسی مدل مستقل (صرفاً مشورتی)\\n"
+                    + "مدل: " + str(ai_review.get("model") or "Worker AI") + "\\n"
+                    + str(ai_review["review"]) + "\\n"
+                    + "تذکر: این نظر فرمان اجرایی یا مجوز معامله نیست.\\n"
+                )
+            report_id, filename = save_report(report_text)
+            self._json({
+                "ok": True, "report_id": report_id, "filename": filename,
+                "download_url": "/api/reports/file/" + report_id,
+                "report_text": report_text, "ai_review": ai_review,
+            })
             return
 
         if path == "/api/trader/intent":
