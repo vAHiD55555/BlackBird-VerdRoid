@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - GPT-Advanced
+      - gpt-6/katabump-audit-stabilization
   pull_request:
     branches:
       - GPT-Advanced
+      - gpt-6/katabump-audit-stabilization
   workflow_dispatch:
 
 permissions:
