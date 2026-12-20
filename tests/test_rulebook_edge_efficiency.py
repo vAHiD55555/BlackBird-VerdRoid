@@ -34,7 +34,7 @@ class RuleBookEdgeEfficiencyTests(unittest.TestCase):
         self.rules = RuleConfig(
             ema_fast=5, ema_slow=20, atr_period=14,
             atr_mult=1.5, rr=2.0, min_edge_mult=1.5,
-            min_atr_mult=1.2, min_net_rr=1.25, slope_lookback=3,
+            min_atr_mult=1.2, slope_lookback=3,
         )
         self.book = RuleBook(self.cfg, self.rules)
 
@@ -113,6 +113,19 @@ class RuleBookEdgeEfficiencyTests(unittest.TestCase):
             side=Side.SELL, round_trip_cost=1.0,
         )
         self.assertAlmostEqual(ratio, 1.0)
+
+    def test_gross_one_to_one_reward_risk_fails_after_costs(self):
+        rules = RuleConfig(
+            ema_fast=5, ema_slow=20, atr_period=14,
+            atr_mult=1.5, rr=1.0, min_edge_mult=1.5,
+            min_atr_mult=1.2, slope_lookback=3,
+        )
+        book = RuleBook(self.cfg, rules)
+        candles = rising_candles()
+        self.assertIsNone(book.evaluate(
+            candles, candles[-1].close, "BTCUSDT",
+            10_000.0, 0, 0.0, candles[-1].ts + 1,
+        ))
 
     def test_invalid_rule_parameters_fail_closed(self):
         bad = RuleBook(self.cfg, RuleConfig(ema_fast=20, ema_slow=10))
