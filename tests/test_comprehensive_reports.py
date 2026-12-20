@@ -33,7 +33,7 @@ class ComprehensiveReportTests(unittest.TestCase):
         )
         self.assertIn("گزارش جامع عملیاتی", text)
         self.assertIn("BTCUSDT", text)
-        self.assertIn("۶) ارزیابی امنیت محلی", text)
+        self.assertIn("۷) ارزیابی امنیت محلی", text)
         self.assertIn("نامشخص", text)
         self.assertIn("هیچ مجوزی برای معامله زنده", text)
 
@@ -49,7 +49,7 @@ class ComprehensiveReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             trade_path = os.path.join(tmp, "trades.jsonl")
             with open(trade_path, "w", encoding="utf-8") as handle:
-                handle.write('{"id":"t1","symbol":"BTCUSDT","side":"SELL","entry":100,"exit":99,"pnl":1.0,"fee":0.1,"accounting_complete":true}\\n')
+                handle.write('{"id":"t1","symbol":"BTCUSDT","side":"SELL","entry":100,"exit":99,"pnl":1.0,"fee":0.1,"accounting_complete":true}\n')
             with patch.dict(os.environ, {"BLACKBIRD_VAR_DIR": tmp}):
                 trades = load_trade_records()
             self.assertEqual(len(trades), 1)
