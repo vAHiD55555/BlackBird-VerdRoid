@@ -24,7 +24,7 @@ class TestDashboardMarketProviderSelection(unittest.TestCase):
         })
         opinion = report["opinions"][0]
         self.assertEqual(report["data_source"], "engine:bybit")
-        self.assertIn("تأیید نشده", opinion["detail"])
+        self.assertIn("قابل اثبات نیست", opinion["detail"])
         self.assertNotIn("SyntheticProvider", opinion["detail"])
         self.assertTrue(any("live/stale" in item for item in opinion["supplementary"]))
 
