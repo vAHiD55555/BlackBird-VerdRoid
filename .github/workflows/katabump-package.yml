@@ -1,0 +1,74 @@
+name: KataBump staging package
+
+on:
+  push:
+    branches: [GPT-Advanced]
+    paths:
+      - ".github/workflows/katabump-package.yml"
+      - ".env.katabump.example"
+      - "DEPLOY-KATABUMP.md"
+      - "katabump_start.py"
+      - "blackbird/**"
+      - "angrybird*.py"
+      - "bb_engine.py"
+      - "run_dashboard*.py"
+      - "dashboard/**"
+      - "tests/**"
+      - "requirements.txt"
+      - "config.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact branch commit
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile
+        run: python -m compileall -q blackbird katabump_start.py run_dashboard.py run_dashboard_orig.py bb_engine.py angrybird_main.py angrybird_gate.py
+      - name: Run full test suite
+        run: python -m unittest discover -s tests -v
+      - name: Build upload ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist/staging
+          git archive HEAD | tar -x -C dist/staging
+          cp dist/staging/.env.katabump.example dist/staging/.env
+          python - <<'PY'
+          import json, os, zipfile
+          from pathlib import Path
+          root = Path("dist/staging")
+          manifest = {
+              "target": "KataBump",
+              "mode": "paper-only",
+              "entrypoint": "katabump_start.py",
+              "python": ">=3.11",
+              "git_commit": os.environ.get("GITHUB_SHA", ""),
+              "secrets_included": False,
+              "built_from": "GPT-Advanced",
+          }
+          (root / "KATABUMP_BUILD_MANIFEST.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          with zipfile.ZipFile("dist/blackbird-katabump-staging.zip", "w", zipfile.ZIP_DEFLATED) as z:
+              for path in sorted(root.rglob("*")):
+                  if path.is_file():
+                      z.write(path, path.relative_to(root).as_posix())
+          print("ZIP bytes:", Path("dist/blackbird-katabump-staging.zip").stat().st_size)
+          PY
+      - name: Upload staging package
+        uses: actions/upload-artifact@v4
+        with:
+          name: blackbird-katabump-staging
+          path: dist/blackbird-katabump-staging.zip
+          if-no-files-found: error
+          retention-days: 7

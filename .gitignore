@@ -8,6 +8,7 @@ reference/
 .env.*
 !.env.example
 !.env.botkeep.example
+!.env.katabump.example
 .cloudflared_token
 cloudflared
 cloudflared.exe
