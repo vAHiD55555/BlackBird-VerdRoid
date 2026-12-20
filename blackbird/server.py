@@ -1442,10 +1442,10 @@ class Handler(BaseHTTPRequestHandler):
             }
             if ai_review.get("available") and ai_review.get("review"):
                 report_text += (
-                    "\\n\\n۹) نظر کارشناسی مدل مستقل (صرفاً مشورتی)\\n"
-                    + "مدل: " + str(ai_review.get("model") or "Worker AI") + "\\n"
-                    + str(ai_review["review"]) + "\\n"
-                    + "تذکر: این نظر فرمان اجرایی یا مجوز معامله نیست.\\n"
+                    "\n\n۹) نظر کارشناسی مدل مستقل (صرفاً مشورتی)\n"
+                    + "مدل: " + str(ai_review.get("model") or "Worker AI") + "\n"
+                    + str(ai_review["review"]) + "\n"
+                    + "تذکر: این نظر فرمان اجرایی یا مجوز معامله نیست.\n"
                 )
             report_id, filename = save_report(report_text)
             self._json({
