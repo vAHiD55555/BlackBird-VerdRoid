@@ -2,7 +2,7 @@ name: KataBump staging package
 
 on:
   push:
-    branches: [GPT-Advanced, gpt-6/katabump-audit-stabilization]
+    branches: [GPT-Advanced, gpt-6/katabump-audit-stabilization, gpt-6/edge-efficiency-paper-current]
     paths:
       - ".github/workflows/katabump-package.yml"
       - ".env.katabump.example"
