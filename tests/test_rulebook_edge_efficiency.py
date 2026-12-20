@@ -11,7 +11,7 @@ from blackbird.models import Side
 
 
 def rising_candles(count: int = 120, step: float = 2.0,
-                   spread: float = 2.5, start: float | None = None):
+                   spread: float = 3.0, start: float | None = None):
     now = time.time()
     base = 1_000.0 if start is None else float(start)
     rows = []
