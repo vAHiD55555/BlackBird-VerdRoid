@@ -239,8 +239,8 @@ class RuleBook:
         )
         return Proposal(
             scout=self.scout, side=side, symbol=symbol,
-            entry=round(price, 8), stop=round(stop, 8),
-            target=round(target, 8), rationale=rationale,
+            entry=round(price, 6), stop=round(stop, 6),
+            target=round(target, 6), rationale=rationale,
             confidence=round(confidence, 4),
         )
 
