@@ -52,9 +52,74 @@ def _pick(mapping: Any, *keys: str) -> Any:
     return None
 
 
+def load_trade_records(config: Any = None) -> list[dict]:
+    """Read trade history without mutating runtime state."""
+    var_raw = (getattr(config, "var_dir", None) if config is not None else None)
+    var_raw = var_raw or os.environ.get("BLACKBIRD_VAR_DIR") or "var"
+    var_dir = Path(var_raw)
+    if not var_dir.is_absolute():
+        var_dir = ROOT / var_dir
+
+    raw_records: list[dict] = []
+    try:
+        with (var_dir / "trades.jsonl").open("r", encoding="utf-8") as handle:
+            for line in handle:
+                if len(raw_records) >= 5000:
+                    break
+                try:
+                    item = json.loads(line)
+                    if isinstance(item, dict):
+                        raw_records.append(item)
+                except (json.JSONDecodeError, ValueError):
+                    continue
+    except OSError:
+        pass
+    try:
+        live = json.loads((var_dir / "live_state.json").read_text(encoding="utf-8"))
+        closed = live.get("closed", []) if isinstance(live, dict) else []
+        if isinstance(closed, list):
+            raw_records.extend(item for item in closed if isinstance(item, dict))
+    except (OSError, json.JSONDecodeError, ValueError, UnicodeDecodeError):
+        pass
+
+    dedup: dict[str, dict] = {}
+    for item in raw_records:
+        identity = str(item.get("id") or "").strip()
+        if not identity:
+            identity = "|".join(str(item.get(k) or "") for k in
+                                ("symbol", "side", "opened", "closed", "entry", "exit"))
+        dedup[identity] = item
+
+    def number(value: Any) -> float | None:
+        try:
+            result = float(value)
+            return result if result == result and abs(result) != float("inf") else None
+        except (TypeError, ValueError):
+            return None
+
+    out = []
+    for item in dedup.values():
+        entry = number(item.get("entry"))
+        exit_price = number(item.get("exit"))
+        pnl = number(item.get("pnl", item.get("pnl_usd")))
+        fee = number(item.get("fee"))
+        if entry is None and exit_price is None and pnl is None:
+            continue
+        out.append({
+            "symbol": str(item.get("symbol") or "نامشخص")[:24],
+            "side": str(item.get("side") or "نامشخص")[:12],
+            "entry": entry, "exit": exit_price, "pnl": pnl, "fee": fee,
+            "reason": str(item.get("reason") or item.get("close_reason") or "")[:120],
+            "closed": item.get("closed") or item.get("closed_at"),
+            "accounting_complete": item.get("accounting_complete") is True,
+        })
+    return out[-500:]
+
+
 def build_report_text(overview: dict, config: Any = None,
                       engine: dict | None = None,
-                      security: dict | None = None) -> str:
+                      security: dict | None = None,
+                      trades: list[dict] | None = None) -> str:
     """Build a reproducible Persian report from current server snapshots."""
     overview = overview if isinstance(overview, dict) else {}
     account = overview.get("account") or {}
@@ -141,6 +206,39 @@ def build_report_text(overview: dict, config: Any = None,
         f"منابع فید: {_fmt(_pick(engine_data, 'feed_sources'))}",
     ])
 
+    trade_rows = trades if isinstance(trades, list) else []
+    known_pnl = [float(t["pnl"]) for t in trade_rows
+                 if isinstance(t, dict) and isinstance(t.get("pnl"), (int, float))]
+    known_fees = [float(t["fee"]) for t in trade_rows
+                  if isinstance(t, dict) and isinstance(t.get("fee"), (int, float))]
+    wins = sum(1 for value in known_pnl if value > 0)
+    losses = sum(1 for value in known_pnl if value < 0)
+    lines.extend([
+        "",
+        "۵) سابقه معاملات ثبت‌شده (فقط داده‌های موجود)",
+        f"تعداد رکوردهای قابل‌خواندن: {len(trade_rows)}",
+        f"رکوردهای دارای PnL: {len(known_pnl)}",
+        f"برد / باخت: {wins} / {losses}",
+        f"مجموع فیلدهای PnL ثبت‌شده: {_fmt(sum(known_pnl)) if known_pnl else 'نامشخص'}",
+        f"مجموع کارمزدهای ثبت‌شده: {_fmt(sum(known_fees)) if known_fees else 'نامشخص'}",
+        f"رکوردهای دارای accounting_complete: {sum(1 for t in trade_rows if t.get('accounting_complete'))}",
+        "توجه: تعریف PnL هر منبع باید جداگانه بررسی شود؛ کارمزد از PnL دوباره کسر نشده است.",
+    ])
+    if trade_rows:
+        lines.append("معاملات اخیر:")
+        for item in trade_rows[-12:]:
+            lines.append(
+                "- " + " | ".join([
+                    str(item.get("symbol") or "نامشخص"),
+                    str(item.get("side") or "نامشخص"),
+                    "ورود=" + _fmt(item.get("entry")),
+                    "خروج=" + _fmt(item.get("exit")),
+                    "PnL=" + _fmt(item.get("pnl")),
+                    "Fee=" + _fmt(item.get("fee")),
+                    "علت=" + str(item.get("reason") or "نامشخص"),
+                ])
+            )
+
     lines.extend([
         "",
         "۴) آخرین چرخه و ژورنال",
@@ -178,7 +276,7 @@ def build_report_text(overview: dict, config: Any = None,
             elif isinstance(value, (str, int, float, bool)) or value is None:
                 lines.append(f"{name}: {_fmt(value)}")
     if isinstance(security, dict):
-        lines.extend(["", "۶) ارزیابی امنیت محلی",
+        lines.extend(["", "۷) ارزیابی امنیت محلی",
                       f"وضعیت کلی: {_fmt(security.get('overall'))}",
                       f"تعداد موارد ناموفق: {_fmt(security.get('failed_count'))}"])
         for check in security.get("checks", [])[:20]:
@@ -189,7 +287,7 @@ def build_report_text(overview: dict, config: Any = None,
                     f"{_fmt(check.get('detail'))}"
                 )
 
-    lines.extend(["", "۷) خطاها و موارد نیازمند رسیدگی"])
+    lines.extend(["", "۸) خطاها و موارد نیازمند رسیدگی"])
     if isinstance(errors, list) and errors:
         for item in errors[:30]:
             if isinstance(item, dict):
@@ -201,7 +299,7 @@ def build_report_text(overview: dict, config: Any = None,
 
     lines.extend([
         "",
-        "۸) محدودیت و تفسیر",
+        "۹) محدودیت و تفسیر",
         "- این گزارش یک snapshot است؛ جایگزین ممیزی سورس، دفتر معاملات و سوابق کامل بازار نیست.",
         "- داده ناموجود با مقدار صفر یکسان نیست و با عنوان «نامشخص» نمایش داده می‌شود.",
         "- این نسخه برای Paper Trading است؛ گزارش و ارزیابی AI هیچ مجوزی برای معامله زنده ایجاد نمی‌کند.",
