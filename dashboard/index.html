@@ -58,6 +58,9 @@
       <a class="rail-link" href="#security" data-nav="security">
         <svg aria-hidden="true"><use href="#i-lock"/></svg> امنیت
       </a>
+      <a class="rail-link" href="#reports" data-nav="reports">
+        <svg aria-hidden="true"><use href="#i-book"/></svg> گزارش جامع
+      </a>
     </nav>
 
     <nav class="rail-group" aria-label="راهنما">
@@ -355,6 +358,44 @@
       </div>
     </section>
 
+    <!-- گزارش جامع -->
+    <section class="section" id="reports" aria-labelledby="reportsTitle">
+      <div class="section-head">
+        <div class="copy">
+          <p class="eyebrow">شفافیت و ارزیابی</p>
+          <h2 class="h1" id="reportsTitle">گزارش جامع BlackBird</h2>
+          <p class="body">گزارش نوشتاری مستند از وضعیت موتور، بازار، سرمایه، ریسک، ژورنال و امنیت؛ همراه با دریافت TXT و ارزیابی مشورتی مدل از طریق Cloudflare Worker.</p>
+        </div>
+      </div>
+      <article class="card card-pad-lg searchable report-panel">
+        <div class="card-head report-head">
+          <div>
+            <h3 class="card-title">گزارش عملیاتی</h3>
+            <p class="card-sub" id="reportStatus">هنوز گزارشی در این نشست تولید نشده است.</p>
+          </div>
+          <span class="pill" id="reportModePill">Paper</span>
+        </div>
+        <div class="actions report-actions">
+          <button class="btn btn-primary" id="reportGenerateBtn" type="button">تولید گزارش کامل</button>
+          <button class="btn" id="reportGenerateAiBtn" type="button">گزارش + نظر مدل هوشمند</button>
+          <a class="btn btn-quiet" id="reportDownloadBtn" href="#" hidden>دریافت فایل TXT</a>
+        </div>
+        <p class="small" id="reportAiHint">گزارش پایه مستقل از AI تولید می‌شود. فراخوانی مدل فقط با درخواست شما انجام می‌شود و ممکن است تابع سهمیه Worker باشد.</p>
+        <pre class="report-output" id="reportOutput" aria-live="polite">برای ساخت گزارش، یکی از دکمه‌های بالا را انتخاب کنید.</pre>
+      </article>
+      <article class="card card-pad-lg searchable report-ai-card" id="reportAiCard" hidden>
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">نظر کارشناسی مدل مستقل</h3>
+            <p class="card-sub" id="reportAiMeta">نظر مدل صرفاً مشورتی است.</p>
+          </div>
+          <span class="pill" id="reportAiPill">در انتظار</span>
+        </div>
+        <pre class="report-output report-ai-output" id="reportAiOutput">هنوز ارزیابی مدل اجرا نشده است.</pre>
+        <p class="small">مدل به حساب صرافی یا کنترل‌های اجرایی دسترسی ندارد. خروجی آن هشدار/تحلیل متنی است و نمی‌تواند معامله یا تغییر تنظیمات انجام دهد.</p>
+      </article>
+    </section>
+
     <footer class="statusbar">
       <span>بلک‌برد ۳.۱</span>
       <span id="footProvenance">Paper · داده شبیه‌سازی‌شده</span>
@@ -382,5 +423,6 @@
 
 <script src="/static/theme.js?v=__ASSET_VERSION__" defer></script>
 <script src="/static/app.js?v=__ASSET_VERSION__" defer></script>
+<script src="/static/reports.js?v=__ASSET_VERSION__" defer></script>
 </body>
 </html>
