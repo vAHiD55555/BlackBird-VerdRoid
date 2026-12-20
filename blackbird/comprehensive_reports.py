@@ -120,6 +120,27 @@ def build_report_text(overview: dict, config: Any = None,
     else:
         lines.append("اطلاعات ریسک در snapshot موجود نیست.")
 
+    if isinstance(account, dict):
+        lines.extend(["", "جزئیات حساب"])
+        for key in sorted(account):
+            value = account[key]
+            if isinstance(value, (str, int, float, bool)) or value is None:
+                lines.append(f"{key}: {_fmt(value)}")
+
+    engine_data = engine if isinstance(engine, dict) else {}
+    lines.extend([
+        "",
+        "وضعیت موتور اجرایی",
+        f"فایل وضعیت موجود: {_fmt(_pick(engine_data, 'status_file_exists'))}",
+        f"وضعیت تازه: {_fmt(_pick(engine_data, 'fresh'))}",
+        f"سن وضعیت (ثانیه): {_fmt(_pick(engine_data, 'age_seconds'))}",
+        f"آخرین چرخه: {_fmt(_pick(engine_data, 'last_cycle_at'))}",
+        f"آخرین خطای موتور: {_fmt(_pick(engine_data, 'last_error'))}",
+        f"سفارش اجراشده در آخرین snapshot: {_fmt(_pick(engine_data, 'executed'))}",
+        f"حالت موتور: {_fmt(_pick(engine_data, 'mode'))}",
+        f"منابع فید: {_fmt(_pick(engine_data, 'feed_sources'))}",
+    ])
+
     lines.extend([
         "",
         "۴) آخرین چرخه و ژورنال",
@@ -131,6 +152,21 @@ def build_report_text(overview: dict, config: Any = None,
         "",
         "۵) وضعیت ماژول‌ها",
     ])
+    recent_entries = _pick(journal, "recent", "entries_recent")
+    if isinstance(recent_entries, list) and recent_entries:
+        lines.extend(["", "رویدادهای اخیر ژورنال (حداکثر ۲۰ مورد)"])
+        for item in recent_entries[-20:]:
+            if not isinstance(item, dict):
+                continue
+            fields_out = []
+            for key in ("ts", "timestamp", "kind", "event", "side", "symbol",
+                        "price", "reason", "decision", "status"):
+                value = item.get(key)
+                if value is not None and isinstance(value, (str, int, float, bool)):
+                    fields_out.append(f"{key}={_fmt(value)}")
+            if fields_out:
+                lines.append("- " + " | ".join(fields_out))
+
     if isinstance(sections, dict):
         for name, value in sections.items():
             if isinstance(value, dict):
@@ -188,6 +224,14 @@ def save_report(report_text: str) -> tuple[str, str]:
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"blackbird-report-{report_id}.txt"
     path.write_text(report_text, encoding="utf-8")
+    # Keep disk use bounded: retain the newest 200 generated TXT reports.
+    try:
+        reports = sorted(directory.glob("blackbird-report-*.txt"),
+                         key=lambda item: item.stat().st_mtime, reverse=True)
+        for old in reports[200:]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        pass
     return report_id, path.name
 
 
@@ -213,6 +257,9 @@ def worker_review(report_text: str) -> dict:
     if not url.startswith("https://"):
         return {"available": False, "status": "invalid_configuration",
                 "message": "نشانی Worker باید HTTPS باشد."}
+    if not token:
+        return {"available": False, "status": "invalid_configuration",
+                "message": "توکن احراز هویت Worker تنظیم نشده است."}
     now = time.monotonic()
     if now - _LAST_AI_CALL < _AI_COOLDOWN_SECONDS:
         return {"available": False, "status": "rate_limited",
