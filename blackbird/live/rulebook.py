@@ -75,7 +75,8 @@ def atr(candles: Sequence[Candle], period: int) -> float:
     return sum(window) / len(window) if window else 0.0
 
 
-def candle_data_quality_reason(candles: Sequence[Candle], now: float,\n                               max_age_sec: Optional[float] = None) -> Optional[str]:
+def candle_data_quality_reason(candles: Sequence[Candle], now: float,
+                               max_age_sec: Optional[float] = None) -> Optional[str]:
     """Fail closed on malformed, unordered, gapped, or stale OHLCV input."""
     if len(candles) < 2:
         return "insufficient_candles"
