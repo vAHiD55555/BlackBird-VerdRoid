@@ -75,7 +75,7 @@ class RuleBookEdgeEfficiencyTests(unittest.TestCase):
         candles[-1].ts += 901
         self.assertEqual(
             self.book.data_quality_reason(candles, candles[-1].ts + 1),
-            "missing_candles_gap:119",
+            "missing_candles_gap",
         )
 
     def test_stale_candles_fail_closed(self):
