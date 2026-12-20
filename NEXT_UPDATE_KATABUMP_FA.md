@@ -1,0 +1,38 @@
+# آپدیت ادامه کار — Katabump / BlackBird
+
+**Branch:** `gpt-6/katabump-audit-stabilization`  
+**Base:** `GPT-Advanced` @ `b1f5d17f105adab9ad07daadc9b275d6714e8359`
+
+## وضعیت
+- بسته ZIP تحویلی و ZIP داخلی استقرار: 249/249 فایل یکسان.
+- env runtime متفاوت است: 16 مقدار از 101 کلید؛ مقادیر محرمانه نباید جابه‌جا یا منتشر شوند.
+- 6 معامله Paper بسته‌شده، همه BTCUSDT / SELL / time exit.
+- PnL و تغییر equity حدود -0.812116؛ fee aggregate حدود 0.959559 است و نباید دوباره از PnL خالص کسر شود.
+- آخرین snapshot: feed=bybit، cost=22bp، edge=-6.9bp، executed=false، cycles=0.
+- journal: Alpha 706، Beta 12، Gamma 6، ledger 6؛ cycles=0 به‌تنهایی نشان‌دهنده خاموشی هسته نیست.
+
+## تغییرات انجام‌شده
+1. اصلاح import ConfigGuard در `blackbird/security/local_watch.py`.
+2. افزودن `tests/test_local_security_watch_governance_import.py`.
+3. ثبت ممیزی کامل و فهرست اقدام‌ها در `AUDIT_KATABUMP_2026-12-20_FA.md`.
+
+## تست
+- compileall: موفق.
+- تست‌های انتخابی: 42 passed.
+- full suite در محیط بررسی timeout شد؛ `test_admin_api_ok` در تست HTTP امنیتی منتظر پاسخ ماند. بنابراین 256/256 هنوز تأیید نشده است.
+
+## دستور اپراتوری
+1. اگر سرویس هنوز ورود خودکار انجام می‌دهد، ورودهای جدید را متوقف نگه دارید؛ Live Trading غیرفعال بماند.
+2. `var/` و `.env` را حفظ کنید؛ پاک، reset یا با ZIP جایگزین نکنید.
+3. این شاخه را تا سبزشدن CI کامل و رفع موارد P0/P1 به production merge/deploy نکنید.
+
+## کارهای بعدی به ترتیب
+1. رفع timeout تست HTTP و اجرای کل suite.
+2. اصلاح نمایش feed live/stale و متن Synthetic/live در داشبورد.
+3. تطبیق کامل ledger، broker_paper، live_state و equity snapshots.
+4. بررسی تکرار شش معامله SELL، خروج time-based و گیت edge خالص بعد از هزینه.
+5. تفکیک شمارنده‌های runner/journal/heartbeat/engine.
+6. بازبینی امن 16 تفاوت env بدون افشای secrets.
+7. اجرای CI کامل و تحویل بسته Katabump.
+
+**Safety boundary:** Paper-only. هیچ اجازه یا مسیر تازه‌ای برای معامله زنده اضافه نشده است.
