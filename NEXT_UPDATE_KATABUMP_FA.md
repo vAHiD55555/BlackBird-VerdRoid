@@ -56,6 +56,7 @@
 - فایل‌های TXT تولیدی حداکثر تا ۲۰۰ گزارش آخر نگهداری می‌شوند.
 - آخرین CI روی commit `5207a17c00855fa6eb672a714c6b264d5fd77df7`: compile موفق و **261 تست موفق**.
 - GitHub Actions بسته staging را ساخته است؛ Artifact ID: `17362264511`.
-- SHA256 بسته داخلی: `c290f41c8ed4b0e55f1130df29a0e4d8962737d7811cb96cb1d9967776743cd2`.
+- SHA256 ZIP استقرار داخلی: `8d97ad1d104a11949880b6104d3ad92341b6c1260637d28088b6b70335c6a346` (SHA256 آرشیو بیرونی GitHub Actions: `c290f41c8ed4b0e55f1130df29a0e4d8962737d7811cb96cb1d9967776743cd2`).
 - Worker در Cloudflare هنوز deploy نشده و AI review تا زمان تنظیم URL/token خاموش می‌ماند.
 - هیچ تغییری در حساب Paper، ریسک معاملاتی یا مسیر Live Trading ایجاد نشده است.
+- بسته ZIP دارای فایل `.env` نمونه با مقادیر placeholder است؛ هنگام استقرار نباید روی `.env` واقعی Katabump نوشته شود. بکاپ `.env` و `var/` لازم است.
