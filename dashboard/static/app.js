@@ -885,8 +885,8 @@
 
   function setupNav() {
     var links = document.querySelectorAll(".rail-link[data-nav]");
-    var sections = ["overview", "risk", "org", "security"].map(function (id) { return $(id); }).filter(Boolean);
-    var titles = { overview: "نمای کلی", risk: "ریسک و انضباط", org: "سازمان", security: "امنیت" };
+    var sections = ["overview", "risk", "org", "security", "reports"].map(function (id) { return $(id); }).filter(Boolean);
+    var titles = { overview: "نمای کلی", risk: "ریسک و انضباط", org: "سازمان", security: "امنیت", reports: "گزارش جامع" };
 
     if ("IntersectionObserver" in window) {
       var observer = new IntersectionObserver(function (entries) {
