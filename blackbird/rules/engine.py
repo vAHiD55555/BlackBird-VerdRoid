@@ -145,7 +145,8 @@ class ConstitutionEngine:
             f"قانون A1-A3: EMA{p['ema_fast']} {'>' if side == Side.BUY else '<'} "
             f"EMA{p['ema_slow']} با شیب هم‌سو؛ edge={self.edge(fast, slow):.2f} "
             f"({edge_ratio:.1f}× هزینهٔ {self.round_trip_cost()*100:.2f}٪)؛ "
-            f"ATR={a:.2f} ≥ {p['min_atr_mult']}× هزینه؛ R:R={p['rr']}:1؛ "
+            f"ATR={a:.2f} ≥ {p['min_atr_mult']}× هزینه؛ gross RR={p['rr']}:1؛ "
+            f"net RR={net_rr:.2f} پس از کارمزد و لغزش؛ "
             f"ریسک={p['risk_per_trade']:.2%}."
         )
         b.proposals += 1
