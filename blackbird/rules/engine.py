@@ -1,7 +1,8 @@
 """موتور قاعدهٔ اعلانی — همان منطق RuleBook، ولی پارامترها از قانون اساسی می‌آید.
 
-قواعد جدید ایمنی داده و سربه‌سرشدن خالص، با RuleBook مشترک‌اند تا
-بک‌تست، موتور اصلی و آزمون هم‌ارزی از یک منطق واحد استفاده کنند.
+هیچ عدد ثابتی در این فایل نیست: هر آستانه از `constitution.yaml` خوانده می‌شود
+و در برابر بازهٔ اعلام‌شده اعتبارسنجی می‌گردد. منطق تصمیم عیناً با RuleBook
+یکی است (همان ترتیب فیلترها، همان گردکردن‌ها) تا آزمون هم‌ارزی معنا پیدا کند.
 """
 
 from __future__ import annotations
@@ -47,6 +48,16 @@ class BlockCounts:
             "warmup": "تاریخچهٔ ناکافی",
             "zero_equity_or_price": "سرمایه یا قیمت نامعتبر",
         }
+
+
+@dataclass
+class ConstitutionEngine:
+    """آربایتر سیگنال؛ پارامترها اعلانی‌اند و هیچ‌کدام سخت‌کد نشده."""
+
+    params: Dict[str, Any]
+    source: str = "constitution/constitution.yaml"
+    constitution_version: int = 1
+    blocked: BlockCounts = field(default_factory=BlockCounts)
 
     # ---------- ساخت ----------
     @classmethod
@@ -134,8 +145,7 @@ class BlockCounts:
             f"قانون A1-A3: EMA{p['ema_fast']} {'>' if side == Side.BUY else '<'} "
             f"EMA{p['ema_slow']} با شیب هم‌سو؛ edge={self.edge(fast, slow):.2f} "
             f"({edge_ratio:.1f}× هزینهٔ {self.round_trip_cost()*100:.2f}٪)؛ "
-            f"ATR={a:.2f} ≥ {p['min_atr_mult']}× هزینه؛ "
-            f"gross RR={p['rr']}:1؛ net RR={net_rr:.2f} پس از کارمزد و لغزش؛ "
+            f"ATR={a:.2f} ≥ {p['min_atr_mult']}× هزینه؛ R:R={p['rr']}:1؛ "
             f"ریسک={p['risk_per_trade']:.2%}."
         )
         b.proposals += 1
