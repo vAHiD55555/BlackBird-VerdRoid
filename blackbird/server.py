@@ -45,7 +45,7 @@ from .market import MarketHub, SyntheticProvider
 from .vercel_feed import VercelFeedProvider
 from .live.engine_state import read_engine_state as _read_engine_state
 from .models import Account
-from .comprehensive_reports import build_report_text, save_report, read_report, worker_review
+from .comprehensive_reports import build_report_text, save_report, read_report, worker_review, load_trade_records
 
 ROOT = Path(__file__).resolve().parent.parent
 DASH = ROOT / "dashboard"
@@ -1433,7 +1433,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 security_state = {"overall": "unknown", "failed_count": None, "checks": []}
             report_text = build_report_text(
-                overview, config=CFG, engine=engine_state, security=security_state
+                overview, config=CFG, engine=engine_state, security=security_state,
+                trades=load_trade_records(CFG),
             )
             include_ai = bool(body.get("include_ai", False))
             ai_review = worker_review(report_text) if include_ai else {
