@@ -75,7 +75,7 @@ def atr(candles: Sequence[Candle], period: int) -> float:
     return sum(window) / len(window) if window else 0.0
 
 
-def candle_data_quality_reason(candles: Sequence[Candle], now: float) -> Optional[str]:
+def candle_data_quality_reason(candles: Sequence[Candle], now: float,\n                               max_age_sec: Optional[float] = None) -> Optional[str]:
     """Fail closed on malformed, unordered, gapped, or stale OHLCV input."""
     if len(candles) < 2:
         return "insufficient_candles"
@@ -113,11 +113,12 @@ def candle_data_quality_reason(candles: Sequence[Candle], now: float) -> Optiona
     max_gap = max(typical_interval * 3.0, typical_interval + 30.0)
     if any(delta > max_gap for delta in deltas):
         return "missing_candles_gap"
-    age = float(now) - float(candles[-1].ts)
-    if age < -30.0:
-        return "future_candle"
-    if age > max_gap:
-        return "stale_candles"
+    if max_age_sec is not None:
+        age = float(now) - float(candles[-1].ts)
+        if age < -30.0:
+            return "future_candle"
+        if age > float(max_age_sec):
+            return "stale_candles"
     return None
 
 
@@ -251,4 +252,4 @@ class RuleBook:
         qty = budget / risk_per_unit
         cap = (equity * self.cfg.max_position_fraction) / proposal.entry
         qty = min(qty, cap)
-        return round(qty, 8) if qty > 0 else 0.0
+        return round(qty, 6) if qty > 0 else 0.0
