@@ -30,6 +30,18 @@ KataBump در مستندات رسمی برای بات‌های Python/Node.js م
 
 راه‌انداز قبل از اجرا رازهای اجباری، وجود فایل‌های اصلی و Paper mode را بررسی می‌کند و در صورت نقض fail-closed متوقف می‌شود.
 
+## گزارش جامع و ارزیابی Worker AI (اختیاری)
+
+داشبورد بخش «گزارش جامع» دارد. گزارش نوشتاری و TXT روی خود Katabump ساخته می‌شود و برای کارکرد آن به مدل خارجی نیاز نیست.
+
+برای فعال‌کردن نظر کارشناسی مدل:
+1. Worker مستقل موجود در `workers/report-review/` را طبق `workers/report-review/README.fa.md` در Cloudflare مستقر کنید.
+2. مقدار `REPORT_WORKER_TOKEN` را به‌عنوان secret در Worker قرار دهید؛ همان مقدار را در Katabump در `BLACKBIRD_REPORT_WORKER_TOKEN` بگذارید.
+3. در Katabump مقدار `BLACKBIRD_REPORT_WORKER_URL` را برابر نشانی HTTPS Worker و `BLACKBIRD_REPORT_AI_ENABLED=1` تنظیم کنید.
+4. `BLACKBIRD_REPORT_AI_TIMEOUT=12` را حفظ و سرویس را Restart کنید.
+
+فراخوانی مدل فقط با فشردن «گزارش + نظر مدل هوشمند» انجام می‌شود. در صورت نبود Worker یا اتمام سهمیه، گزارش پایه و TXT همچنان در دسترس‌اند. نظر مدل صرفاً مشورتی است و هیچ دسترسی اجرایی یا اختیار معامله ندارد. فعال‌سازی Workers AI ممکن است مشمول سهمیه یا هزینه حساب Cloudflare باشد؛ رایگان‌بودن دائمی تضمین نمی‌شود.
+
 ## بارگذاری
 1. در dashboard.katabump.com یک سرور Python بسازید.
 2. ZIP خروجی GitHub Actions را از بخش Artifacts دریافت کنید.
