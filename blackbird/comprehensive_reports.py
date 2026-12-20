@@ -248,7 +248,7 @@ def build_report_text(overview: dict, config: Any = None,
         f"تعداد رویدادهای ژورنال: {_fmt(_pick(journal, 'entries', 'count'))}",
         f"یکپارچگی ژورنال: {_fmt(_pick(journal, 'ok', 'integrity'))}",
         "",
-        "۵) وضعیت ماژول‌ها",
+        "۶) وضعیت ماژول‌ها",
     ])
     recent_entries = _pick(journal, "recent", "entries_recent")
     if isinstance(recent_entries, list) and recent_entries:
