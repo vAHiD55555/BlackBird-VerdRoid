@@ -8,6 +8,7 @@ from blackbird.comprehensive_reports import (
     read_report,
     save_report,
     worker_review,
+    load_trade_records,
 )
 
 
@@ -43,6 +44,19 @@ class ComprehensiveReportTests(unittest.TestCase):
                 self.assertTrue(filename.endswith(".txt"))
                 self.assertEqual(read_report(report_id), "گزارش آزمایشی\n".encode("utf-8"))
                 self.assertIsNone(read_report("../bad"))
+
+    def test_trade_history_is_read_without_mutating_source_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            trade_path = os.path.join(tmp, "trades.jsonl")
+            with open(trade_path, "w", encoding="utf-8") as handle:
+                handle.write('{"id":"t1","symbol":"BTCUSDT","side":"SELL","entry":100,"exit":99,"pnl":1.0,"fee":0.1,"accounting_complete":true}\\n')
+            with patch.dict(os.environ, {"BLACKBIRD_VAR_DIR": tmp}):
+                trades = load_trade_records()
+            self.assertEqual(len(trades), 1)
+            self.assertEqual(trades[0]["symbol"], "BTCUSDT")
+            self.assertEqual(trades[0]["pnl"], 1.0)
+            with open(trade_path, "r", encoding="utf-8") as handle:
+                self.assertEqual(len(handle.readlines()), 1)
 
     def test_worker_is_disabled_by_default(self):
         with patch.dict(os.environ, {
