@@ -20,10 +20,17 @@ def load_env():
 
 def main():
     load_env()
-    for name in ("GATE_SECRET", "INGEST_SECRET"):
+    for name in ("GATE_SECRET", "INGEST_SECRET", "BLACKBIRD_SECRET"):
         value = os.environ.get(name, "")
         if len(value) < 32 or re.fullmatch(r"<[^>]+>", value):
             raise SystemExit(f"[preflight] {name} must be a unique random secret of at least 32 characters")
+    if os.environ.get("GATE_DISABLE_BUILTINS", "").strip() != "1":
+        raise SystemExit("[preflight] GATE_DISABLE_BUILTINS=1 is required; built-in public passphrases must be disabled")
+    phrase = os.environ.get("GATE_PHRASES", "").strip()
+    if len(phrase) < 24 or phrase.startswith("REPLACE_"):
+        raise SystemExit("[preflight] GATE_PHRASES must be a private passphrase of at least 24 characters")
+    if os.environ.get("BLACKBIRD_AI_ROUTER_DISABLE", "").strip() != "1":
+        raise SystemExit("[preflight] external AI router must remain disabled on this staging host")
     if os.environ.get("BLACKBIRD_MODE", "paper").strip().lower() != "paper":
         raise SystemExit("[preflight] only BLACKBIRD_MODE=paper is permitted")
     if os.environ.get("BLACKBIRD_BROKER", "paper").strip().lower() not in ("paper", "auto"):

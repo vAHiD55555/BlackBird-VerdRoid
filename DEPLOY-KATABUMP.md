@@ -19,13 +19,14 @@ KataBump در مستندات رسمی برای بات‌های Python/Node.js م
 
 ## تکمیل .env
 در ZIP یک فایل .env بدون رمز واقعی قرار می‌گیرد. قبل از Start:
-1. برای GATE_SECRET و INGEST_SECRET دو مقدار تصادفی متفاوت با حداقل ۳۲ کاراکتر بسازید.
+1. برای GATE_SECRET، INGEST_SECRET و BLACKBIRD_SECRET سه مقدار تصادفی متفاوت با حداقل ۳۲ کاراکتر بسازید.
    در Termux: python -c "import secrets; print(secrets.token_hex(32))"
-   دستور را دوبار اجرا کنید و هر مقدار را در متغیر مربوط قرار دهید.
-2. اگر ورود Google لازم است، GOOGLE_CLIENT_ID، GOOGLE_AUTHORIZED_EMAILS و BLACKBIRD_OWNER_EMAIL را تنظیم کنید.
-3. اگر پورت وب عمومی ندارید، CLOUDFLARE_TUNNEL_TOKEN را با توکن Tunnel خودتان پر کنید.
-4. BLACKBIRD_MODE=paper و BLACKBIRD_BROKER=paper را تغییر ندهید.
-5. BLACKBIRD_API_KEY و BLACKBIRD_API_SECRET باید خالی بمانند.
+   دستور را سه بار اجرا کنید و هر مقدار را در متغیر مربوط قرار دهید.
+2. برای GATE_PHRASES یک عبارت محرمانه و تصادفی حداقل ۲۴ کاراکتری بگذارید؛ GATE_DISABLE_BUILTINS=1 را تغییر ندهید. عبارت‌های پیش‌فرض عمومی در این بسته غیرفعال‌اند.
+3. اگر ورود Google لازم است، GOOGLE_CLIENT_ID، GOOGLE_AUTHORIZED_EMAILS و BLACKBIRD_OWNER_EMAIL را تنظیم کنید.
+4. اگر پورت وب عمومی ندارید، CLOUDFLARE_TUNNEL_TOKEN را با توکن Tunnel خودتان پر کنید.
+5. BLACKBIRD_MODE=paper، BLACKBIRD_BROKER=paper و BLACKBIRD_AI_ROUTER_DISABLE=1 را تغییر ندهید.
+6. BLACKBIRD_API_KEY و BLACKBIRD_API_SECRET باید خالی بمانند.
 
 راه‌انداز قبل از اجرا رازهای اجباری، وجود فایل‌های اصلی و Paper mode را بررسی می‌کند و در صورت نقض fail-closed متوقف می‌شود.
 

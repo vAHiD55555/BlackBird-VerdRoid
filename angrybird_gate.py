@@ -45,7 +45,9 @@ def normalize(text: str) -> str:
 
 def phrases() -> set[str]:
     extra = os.environ.get("GATE_PHRASES", "")
-    items = list(BUILTIN_PHRASES) + [p for p in extra.split("|") if p.strip()]
+    disable_builtins = os.environ.get("GATE_DISABLE_BUILTINS", "").strip().lower() in ("1", "true", "yes", "on")
+    builtins = [] if disable_builtins else list(BUILTIN_PHRASES)
+    items = builtins + [p for p in extra.split("|") if p.strip()]
     return {normalize(p) for p in items if normalize(p)}
 
 
