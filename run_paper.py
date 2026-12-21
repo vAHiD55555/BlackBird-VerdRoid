@@ -50,7 +50,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="BlackBird Paper runner (Phase 2)")
     ap.add_argument("--symbol", default="BTCUSDT")
     ap.add_argument("--balance", type=float, default=10_000.0)
-    ap.add_argument("--feed", default="auto", choices=["auto", "live", "bybit", "okx", "bitget", "mexc", "binance", "frankfurter", "synthetic"])
+    ap.add_argument("--feed", default="auto", choices=["auto", "live", "bybit", "okx", "bitget", "mexc", "binance", "frankfurter", "biquote", "synthetic"])
     ap.add_argument("--broker", default="paper", help="paper-only runner; forex symbols auto-select forex_paper, live brokers are refused")
     ap.add_argument("--interval", default="5")
     ap.add_argument("--cycles", type=int, default=1)
