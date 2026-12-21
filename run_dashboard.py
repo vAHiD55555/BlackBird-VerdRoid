@@ -27,7 +27,12 @@ def _load_dotenv():
 
 
 _load_dotenv()
-PUBLIC_PORT = os.environ.get("PORT", "20089")
+# BotKeep assigns the public port in PORT/BLACKBIRD_PORT. Ignore the old local
+# default 20089 when the managed value is missing or stale.
+PUBLIC_PORT = (os.environ.get("PORT") or "").strip()
+if PUBLIC_PORT in ("", "20089"):
+    PUBLIC_PORT = (os.environ.get("BLACKBIRD_PORT") or "").strip() or "62001"
+os.environ["PORT"] = PUBLIC_PORT
 INTERNAL_PORT = "20091"
 INTERNAL_URL = "http://127.0.0.1:" + INTERNAL_PORT
 TOKEN_FILE = os.path.join(ROOT, ".cloudflared_token")
