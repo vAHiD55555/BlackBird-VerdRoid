@@ -44,7 +44,7 @@ jobs:
           SYNC_GITHUB_REDIRECT_URI: ${{ secrets.GITHUB_REDIRECT_URI }}
         run: |
           python3 - <<'PY'
-          import json, os, sys, urllib.error, urllib.request, uuid
+          import json, os, sys, time, urllib.error, urllib.request, uuid
 
           API = "https://api.botkeep.cloud/api/v1"
           REPO = "vahid55555/blackbird-verdroid"
@@ -88,6 +88,18 @@ jobs:
           workload_id = candidates[0]["id"]
           print("Target workload:", workload_id)
 
+          def wait_idle(workload_id):
+              terminal = {"complete", "completed", "failed", "error", "cancelled", "canceled"}
+              for _ in range(90):
+                  detail = call("GET", "/developer/workloads/" + workload_id)[1]
+                  operation = detail.get("operation") or {}
+                  phase = str(operation.get("phase") or "").lower()
+                  status = str(detail.get("status") or "").lower()
+                  if (not operation or phase in terminal) and status not in {"starting", "restarting", "stopping"}:
+                      return
+                  time.sleep(2)
+              raise RuntimeError("Timed out waiting for BotKeep operation to finish")
+
           items = [
               ("PORT", False),
               ("HOST", False),
@@ -127,6 +139,7 @@ jobs:
                   "/developer/workloads/" + workload_id + "/environment",
                   {"key": key, "value": value, "isSecret": is_secret},
               )
+              wait_idle(workload_id)
               print("Synced:", key)
               changed += 1
           print(f"Done. synced={changed} skipped={skipped}")
