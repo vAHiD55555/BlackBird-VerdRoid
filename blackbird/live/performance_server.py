@@ -219,6 +219,12 @@ def _inject_links(raw: bytes, path_name: str, version: str = "") -> bytes:
                 f'<script src="/static/model_onduty.js{suffix}" defer></script>\n</body>',
                 1,
             )
+        if "/static/model_advisor.js" not in text and "</body>" in text:
+            text = text.replace(
+                "</body>",
+                f'<script src="/static/model_advisor.js{suffix}" defer></script>\n</body>',
+                1,
+            )
     elif path_name == "index.html":
         marker = '<a class="rail-link" href="#risk"'
         link = (
@@ -270,7 +276,8 @@ def install(server_module, handler_cls) -> None:
         parsed = urlparse(getattr(self, "path", "") or "")
         path = parsed.path
         if path in ("/performance", "/performance/") or path in (
-            "/api/performance", "/api/performance/trades", "/api/model/onduty"
+            "/api/performance", "/api/performance/trades", "/api/model/onduty",
+            "/api/model/advisor"
         ) or path in ("/accounting", "/accounting/") or path in (
             "/api/accounting", "/api/accounting/reconcile"
         ) or path in ("/api/overview", "/api/snapshot"):
@@ -328,6 +335,10 @@ def install(server_module, handler_cls) -> None:
                 return
             if path == "/api/model/onduty":
                 self._json(performance.model_on_duty_payload(server_module.CFG))
+                return
+            if path == "/api/model/advisor":
+                from . import event_advisor
+                self._json(event_advisor.advisor_payload(server_module.CFG))
                 return
             q = parse_qs(parsed.query)
             try:

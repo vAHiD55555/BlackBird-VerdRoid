@@ -1,0 +1,116 @@
+{
+  "mode": "paper",
+  "version": "model-event-advisor-1.0",
+  "model": "@cf/daily-co/phonellm-mini-alpha-2",
+  "model_label": "Daily PhoneLLM Mini Alpha 2",
+  "free_only": true,
+  "timeframe": "1H",
+  "data": {
+    "source": "cached OKX public candles in data/pack_v3 (real, no key)",
+    "symbols": {
+      "BTCUSDT": {
+        "bars": 17599,
+        "events": 1249,
+        "first": "2024-12-17T14:00:00Z",
+        "last": "2026-12-20T20:00:00Z"
+      },
+      "ETHUSDT": {
+        "bars": 17599,
+        "events": 1174,
+        "first": "2024-12-17T14:00:00Z",
+        "last": "2026-12-20T20:00:00Z"
+      },
+      "SOLUSDT": {
+        "bars": 17599,
+        "events": 1192,
+        "first": "2024-12-17T14:00:00Z",
+        "last": "2026-12-20T20:00:00Z"
+      },
+      "DOGEUSDT": {
+        "bars": 17599,
+        "events": 1218,
+        "first": "2024-12-17T14:00:00Z",
+        "last": "2026-12-20T20:00:00Z"
+      },
+      "LINKUSDT": {
+        "bars": 17599,
+        "events": 1251,
+        "first": "2024-12-17T14:00:00Z",
+        "last": "2026-12-20T20:00:00Z"
+      },
+      "SUIUSDT": {
+        "bars": 17599,
+        "events": 1209,
+        "first": "2024-12-17T14:00:00Z",
+        "last": "2026-12-20T20:00:00Z"
+      }
+    },
+    "bars_total": 105594,
+    "first": "2024-12-17T14:00:00Z",
+    "last": "2026-12-20T20:00:00Z"
+  },
+  "event_definition": {
+    "level_breakout": "close breaks prior 20-bar high/low",
+    "abnormal_volatility": "bar range or move >= 2.0 x ATR(14)",
+    "abnormal_volume": "volume >= 2.0 x average(20)",
+    "cooldown_bars": 6,
+    "max_hold_bars": 12,
+    "gate_win_rate_assumed": 0.5
+  },
+  "events": 60,
+  "calls": 60,
+  "tokens": {
+    "total": 10013,
+    "avg_per_call": 166.9
+  },
+  "latency_ms_avg": 397.7,
+  "cost_model": {
+    "maker_bps": 2.0,
+    "taker_bps": 5.5,
+    "slippage_bps": 2.0,
+    "round_trip_market_pct": 0.15,
+    "round_trip_maker_pct": 0.115
+  },
+  "locked_rules": {
+    "atr_mult": 2.5,
+    "rr": 2.5,
+    "risk_per_trade": 0.005,
+    "max_position_fraction": 0.2,
+    "risk_cap_note": "stop, target and size come only from code; model cannot change them"
+  },
+  "model_strategy": {
+    "events": 60,
+    "accepted": 24,
+    "trades": 24,
+    "wins": 11,
+    "losses": 13,
+    "win_rate_pct": 45.83,
+    "gross": -60.130255,
+    "fees": 29.412731,
+    "slippage": 10.695538,
+    "net": -100.23852,
+    "final_equity": 9899.76148
+  },
+  "rule_strategy": {
+    "events": 60,
+    "accepted": 46,
+    "trades": 46,
+    "wins": 21,
+    "losses": 25,
+    "win_rate_pct": 45.65,
+    "gross": 115.730902,
+    "fees": 61.188386,
+    "slippage": 22.250319,
+    "net": 32.292194,
+    "final_equity": 10032.292194
+  },
+  "difference": {
+    "net": -132.530714,
+    "fees": -31.775655,
+    "trades": -22,
+    "win_rate_pct": 0.18
+  },
+  "better": "rule",
+  "jsonl": "reports/model_advisor/calls.jsonl",
+  "runtime_sec": 24.6
+}

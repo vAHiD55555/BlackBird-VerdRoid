@@ -1,0 +1,316 @@
+{
+  "active_model": "@cf/daily-co/phonellm-mini-alpha-2",
+  "active_label": "Daily PhoneLLM Mini Alpha 2",
+  "free_only": true,
+  "chosen_at": 1797813683.722519,
+  "chosen_at_iso": "2026-12-21T00:41:23Z",
+  "tested_events": 6,
+  "event_samples": [
+    {
+      "symbol": "BTCUSDT",
+      "kind": "abnormal_volume",
+      "time": "2024-12-18T14:00:00Z",
+      "price": 104022.3,
+      "rule_side": "SELL"
+    },
+    {
+      "symbol": "BTCUSDT",
+      "kind": "level_breakout",
+      "time": "2024-12-18T23:00:00Z",
+      "price": 100213.1,
+      "rule_side": "SELL"
+    },
+    {
+      "symbol": "BTCUSDT",
+      "kind": "abnormal_volatility",
+      "time": "2024-12-19T14:00:00Z",
+      "price": 100965.9,
+      "rule_side": "SELL"
+    },
+    {
+      "symbol": "BTCUSDT",
+      "kind": "level_breakout",
+      "time": "2024-12-20T08:00:00Z",
+      "price": 95476.6,
+      "rule_side": "SELL"
+    },
+    {
+      "symbol": "BTCUSDT",
+      "kind": "level_breakout",
+      "time": "2024-12-21T05:00:00Z",
+      "price": 98684.8,
+      "rule_side": "BUY"
+    },
+    {
+      "symbol": "BTCUSDT",
+      "kind": "abnormal_volume",
+      "time": "2024-12-21T13:00:00Z",
+      "price": 97329.6,
+      "rule_side": "BUY"
+    }
+  ],
+  "score_formula": "0.7*(0.5*valid_json + 0.5*direction_hit) + 0.3*(0.5*token_eff + 0.5*latency_eff)",
+  "prompt_tokens_avg": 169.0,
+  "reason_fa": "مدل Daily PhoneLLM Mini Alpha 2 (@cf/daily-co/phonellm-mini-alpha-2) با بالاترین امتیاز در تست 6 رویداد واقعی انتخاب شد: JSON معتبر 100٪، برخورد جهت 2 از 2، میانگین 169.0 توکن و 390.3 میلی‌ثانیه. فقط مدل‌های رایگان Workers AI آزموده شدند.",
+  "reason_en": "@cf/daily-co/phonellm-mini-alpha-2 won the short real-event test: valid JSON 100%, direction hit 2/2, avg 169.0 tokens, 390.3 ms. Free Workers AI models only.",
+  "candidates": [
+    {
+      "model": "@cf/daily-co/phonellm-mini-alpha-2",
+      "label": "Daily PhoneLLM Mini Alpha 2",
+      "free": true,
+      "events": 6,
+      "ok_calls": 6,
+      "valid_json_rate": 1.0,
+      "directional_calls": 2,
+      "directional_hits": 2,
+      "direction_hit_rate": 1.0,
+      "avg_tokens": 169.0,
+      "tokens_total": 1014,
+      "avg_latency_ms": 390.3,
+      "quality_score": 1.0,
+      "efficiency_score": 0.7497,
+      "score": 0.9249,
+      "errors": [],
+      "per_event": [
+        {
+          "symbol": "BTCUSDT",
+          "kind": "abnormal_volume",
+          "time": "2024-12-18T14:00:00Z",
+          "rule_side": "SELL",
+          "side": "HOLD",
+          "reason": "Flat trend with high volume, no clear direction.",
+          "next_move_pct": -3.3663,
+          "hit": null,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "level_breakout",
+          "time": "2024-12-18T23:00:00Z",
+          "rule_side": "SELL",
+          "side": "HOLD",
+          "reason": "Flat trend, minor level breakout not confirmed.",
+          "next_move_pct": 2.242,
+          "hit": null,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "abnormal_volatility",
+          "time": "2024-12-19T14:00:00Z",
+          "rule_side": "SELL",
+          "side": "HOLD",
+          "reason": "Flat trend, low move_atr; no clear directional bias.",
+          "next_move_pct": -3.2921,
+          "hit": null,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "level_breakout",
+          "time": "2024-12-20T08:00:00Z",
+          "rule_side": "SELL",
+          "side": "HOLD",
+          "reason": "Breakout below level with downtrend, weak signal.",
+          "next_move_pct": 1.0138,
+          "hit": null,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "level_breakout",
+          "time": "2024-12-21T05:00:00Z",
+          "rule_side": "BUY",
+          "side": "SELL",
+          "reason": "Price breaks below key level 97840 with downtrend, confirmed by ATR.",
+          "next_move_pct": -1.1019,
+          "hit": true,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "abnormal_volume",
+          "time": "2024-12-21T13:00:00Z",
+          "rule_side": "BUY",
+          "side": "SELL",
+          "reason": "Abnormal volume on 1H with downtrend, short-term top likely",
+          "next_move_pct": -0.2874,
+          "hit": true,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "model": "@cf/ibm-granite/granite-4.0-h-micro",
+      "label": "IBM Granite 4.0 H Micro",
+      "free": true,
+      "events": 6,
+      "ok_calls": 6,
+      "valid_json_rate": 1.0,
+      "directional_calls": 3,
+      "directional_hits": 2,
+      "direction_hit_rate": 0.667,
+      "avg_tokens": 140.7,
+      "tokens_total": 844,
+      "avg_latency_ms": 1122.2,
+      "quality_score": 0.8333,
+      "efficiency_score": 0.7119,
+      "score": 0.7969,
+      "errors": [],
+      "per_event": [
+        {
+          "symbol": "BTCUSDT",
+          "kind": "abnormal_volume",
+          "time": "2024-12-18T14:00:00Z",
+          "rule_side": "SELL",
+          "side": "HOLD",
+          "reason": "Unclear trend and volume spike, no strong signal.",
+          "next_move_pct": -3.3663,
+          "hit": null,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "level_breakout",
+          "time": "2024-12-18T23:00:00Z",
+          "rule_side": "SELL",
+          "side": "HOLD",
+          "reason": "Flat trend, breakout unclear",
+          "next_move_pct": 2.242,
+          "hit": null,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "abnormal_volatility",
+          "time": "2024-12-19T14:00:00Z",
+          "rule_side": "SELL",
+          "side": "HOLD",
+          "reason": "Flat trend with high volatility makes positioning uncertain.",
+          "next_move_pct": -3.2921,
+          "hit": null,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "level_breakout",
+          "time": "2024-12-20T08:00:00Z",
+          "rule_side": "SELL",
+          "side": "SELL",
+          "reason": "Down trend, breakout below level, ATR indicates volatility",
+          "next_move_pct": 1.0138,
+          "hit": false,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "level_breakout",
+          "time": "2024-12-21T05:00:00Z",
+          "rule_side": "BUY",
+          "side": "SELL",
+          "reason": "Down trend, breakout below key level.",
+          "next_move_pct": -1.1019,
+          "hit": true,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "abnormal_volume",
+          "time": "2024-12-21T13:00:00Z",
+          "rule_side": "BUY",
+          "side": "SELL",
+          "reason": "Down trend with high volume suggests bearish momentum",
+          "next_move_pct": -0.2874,
+          "hit": true,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "model": "@cf/mistral/mistral-7b-instruct-v0.2-lora",
+      "label": "Mistral 7B Instruct v0.2 LoRA",
+      "free": true,
+      "events": 6,
+      "ok_calls": 6,
+      "valid_json_rate": 1.0,
+      "directional_calls": 6,
+      "directional_hits": 2,
+      "direction_hit_rate": 0.333,
+      "avg_tokens": 180.3,
+      "tokens_total": 1082,
+      "avg_latency_ms": 1826.3,
+      "quality_score": 0.6667,
+      "efficiency_score": 0.5919,
+      "score": 0.6443,
+      "errors": [],
+      "per_event": [
+        {
+          "symbol": "BTCUSDT",
+          "kind": "abnormal_volume",
+          "time": "2024-12-18T14:00:00Z",
+          "rule_side": "SELL",
+          "side": "BUY",
+          "reason": "Abnormal volume on BTCUSDT H1, potential trend reversal",
+          "next_move_pct": -3.3663,
+          "hit": false,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "level_breakout",
+          "time": "2024-12-18T23:00:00Z",
+          "rule_side": "SELL",
+          "side": "BUY",
+          "reason": "BTCUSDT 1H: Level breakout below resistance, potential trend reversal",
+          "next_move_pct": 2.242,
+          "hit": true,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "abnormal_volatility",
+          "time": "2024-12-19T14:00:00Z",
+          "rule_side": "SELL",
+          "side": "BUY",
+          "reason": "Potential price breakout with high volatility",
+          "next_move_pct": -3.2921,
+          "hit": false,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "level_breakout",
+          "time": "2024-12-20T08:00:00Z",
+          "rule_side": "SELL",
+          "side": "BUY",
+          "reason": "BTCUSDT 1H: Level breakout, potential trend reversal",
+          "next_move_pct": 1.0138,
+          "hit": true,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "level_breakout",
+          "time": "2024-12-21T05:00:00Z",
+          "rule_side": "BUY",
+          "side": "BUY",
+          "reason": "BTCUSDT 1H: Potential bullish breakout of key resistance level",
+          "next_move_pct": -1.1019,
+          "hit": false,
+          "ok": true
+        },
+        {
+          "symbol": "BTCUSDT",
+          "kind": "abnormal_volume",
+          "time": "2024-12-21T13:00:00Z",
+          "rule_side": "BUY",
+          "side": "BUY",
+          "reason": "Abnormal volume on down trend",
+          "next_move_pct": -0.2874,
+          "hit": false,
+          "ok": true
+        }
+      ]
+    }
+  ]
+}

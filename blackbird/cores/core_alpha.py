@@ -233,10 +233,38 @@ class CoreAlpha:
                 "source": str(constitution_path())})
             self.store.save()
             return None
-        proposal = rules.evaluate(
-            candles, mark, self.cfg.symbol, equity,
-            self.store.state.trades_today, self.store.state.last_trade_ts,
-            time.time())
+        proposal = None
+        _advisor_used = False
+        try:
+            from ..live import event_advisor as _ea
+            if _ea.advisor_enabled() and not _ea.router_disabled():
+                ev = _ea.detect_event_at(
+                    candles, len(candles) - 1, symbol=self.cfg.symbol,
+                    timeframe=str(self.cfg.interval))
+                if ev is not None:
+                    rec = _ea.advise_event(
+                        ev, candles, cfg=self.cfg, equity=equity, write_log=True)
+                    if rec.get("accepted") and rec.get("decision") in ("BUY", "SELL"):
+                        locked = rec.get("locked") or {}
+                        side = (Side.BUY if rec["decision"] == "BUY"
+                                else Side.SELL)
+                        proposal = Proposal(
+                            scout="model-advisor", side=side,
+                            symbol=self.cfg.symbol,
+                            entry=float(locked.get("entry", mark)),
+                            stop=float(locked.get("stop", mark)),
+                            target=float(locked.get("target", mark)),
+                            rationale=str((rec.get("proposal") or {}).get(
+                                "reason") or "model advisor event"),
+                            confidence=0.6)
+                        _advisor_used = True
+        except Exception as exc:  # fail-closed: fall through to rules
+            self.journal.append("advisor_error", {"error": str(exc)})
+        if proposal is None and not _advisor_used:
+            proposal = rules.evaluate(
+                candles, mark, self.cfg.symbol, equity,
+                self.store.state.trades_today, self.store.state.last_trade_ts,
+                time.time())
         if proposal is None:
             self.journal.append("no_trade", {
                 "price": mark, "feed": self.feed.active,
