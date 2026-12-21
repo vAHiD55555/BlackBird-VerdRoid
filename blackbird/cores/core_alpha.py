@@ -88,7 +88,7 @@ class CoreAlpha:
         # reach the strategy/execution path.
         if self.cfg.market == "forex":
             quote = getattr(self.feed, "last_quote", None) or {}
-            if self.feed.active_quality != "real" or not quote:
+            if self.feed.active_quality != "live_quote" or not quote:
                 self.journal.append("feed_blocked", {
                     "market": "forex", "feed": self.feed.active,
                     "quality": self.feed.active_quality,
