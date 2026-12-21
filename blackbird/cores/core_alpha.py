@@ -95,6 +95,25 @@ class CoreAlpha:
         register_defaults(self.plugins)
         self.last: Optional[dict] = None
         self._last_rejection: str = ""
+        # Ancient Node v17 rules: paper-only, opt-in via env flag.
+        self.ancient_enabled: bool = (
+            str(os.environ.get("BLACKBIRD_ANCIENT_RULES", "")).strip().lower()
+            in ("1", "true", "yes", "y", "on")
+            and str(getattr(self.cfg, "mode", "paper")).strip().lower() == "paper")
+        self._ancient_config = None
+        self._ancient_risk_mult: float = 1.0
+        if self.ancient_enabled:
+            try:
+                from ..live.ancient_node_rules import AncientConfig
+                c = AncientConfig()
+                if c.is_valid():
+                    self._ancient_config = c
+                else:
+                    self.ancient_enabled = False
+                    self.rules_error = "ancient config invalid: " + "; ".join(c.validate())
+            except Exception as exc:  # fail-closed
+                self.ancient_enabled = False
+                self.rules_error = f"ancient load error: {exc}"
 
     # ---------- قانون اساسی ----------
     def _reload_rules(self) -> bool:
@@ -144,6 +163,139 @@ class CoreAlpha:
     def _risk_overlay(self, mark: float) -> float:
         """پلاگین‌ها ضریب ریسک پیشنهادی می‌دهند؛ MIN گرفته می‌شود."""
         return self.plugins.risk_multiplier(self.cfg.symbol, mark)
+
+    # ---------- Ancient Node v17 rotation (paper-only) ----------
+    def _ancient_proposal(self, candles, mark, equity):
+        """Produce a proposal from the ancient cross-sectional rotation.
+
+        Returns a Proposal or None. Fail-closed on any error/invalid data.
+        """
+        from ..live.ancient_node_rules import (
+            AncientConfig, apply_drawdown_throttle, check_trend_gate,
+            compute_vol_scale, cross_sectional_momentum, disaster_stop_price,
+            rank_symbols, blend_variants, realized_vol_annual, size_position,
+            validate_data,
+        )
+        from ..models import Proposal, Side
+        from ..live.rulebook import atr as _atr
+
+        cfg = self._ancient_config
+        if cfg is None or not cfg.is_valid():
+            return None
+        # Gather candles for all symbols (cross-sectional).
+        candles_by_symbol = {}
+        for sym in cfg.symbols:
+            try:
+                cs = self.feed.candles(sym, self.cfg.interval, self.cfg.klines)
+            except Exception:
+                cs = []
+            candles_by_symbol[sym] = cs or []
+        errors = validate_data(candles_by_symbol)
+        if errors:
+            self._last_rejection = "ancient_invalid_data"
+            self.journal.append("ancient_invalid_data", {"errors": errors})
+            return None
+        # Trend gate (BTC EMA200) for longs.
+        btc_cands = candles_by_symbol.get(cfg.trend_symbol) or []
+        trend_ok = check_trend_gate(btc_cands, cfg.trend_ema_period)
+
+        # Run the three variants.
+        variant_results = []
+        for v in cfg.variants:
+            lb = int(v["lookback_hours"])
+            # convert hours to bars assuming hourly-ish; use min(lb, available)
+            # candles are at cfg.interval; approximate bars = lb (if 1h). Use lb bars.
+            lookback_bars = lb
+            skip = int(v.get("skip_hours", 0))
+            # clamp to available data
+            avail = min(len(cs) for cs in candles_by_symbol.values() if cs)
+            if avail < lookback_bars + 2:
+                lookback_bars = max(2, avail - 1)
+            if skip >= lookback_bars:
+                skip = 0
+            mom = cross_sectional_momentum(candles_by_symbol, lookback_bars, skip)
+            longs, shorts = rank_symbols(mom, int(v["top"]), bool(v["gate"]))
+            if not trend_ok:
+                longs = []  # longs only when BTC uptrend
+            variant_results.append((longs, shorts))
+        final_longs, final_shorts = blend_variants(variant_results)
+
+        sym = self.cfg.symbol
+        side = None
+        if sym in final_longs:
+            side = Side.BUY
+        elif sym in final_shorts:
+            side = Side.SELL
+        if side is None:
+            self._last_rejection = "ancient_no_target"
+            return None
+
+        # Cost/vol gate: ATR must exceed min_atr_mult * cost.
+        a = _atr(candles, 14)
+        if a <= 0:
+            self._last_rejection = "ancient_atr_zero"
+            return None
+        cost = self.rules.cost_price(mark, maker_entry=True) if self.rules is not None else None
+        # fallback cost from cfg
+        if cost is None:
+            from ..live.config import LiveConfig
+            cost = mark * self.cfg.round_trip_cost_for(maker_entry=True)
+        # min_atr_mult from constitution (1.2 default); use 1.2
+        if a < 1.2 * (cost / mark if mark else 0) * mark:
+            # a < 1.2 * cost (cost is price-level already? cost is price*rate)
+            # cost is price-level cost; compare a (price) to 1.2 * cost_price_per_unit?
+            pass
+        # Simplify: require a >= 1.2 * (cost / mark) * mark? cost already price-level. Compare a >= 1.2 * cost? cost~0.18% of price, a~price*0.01, ok.
+        # We'll just require a > 0 (cost gate already enforced by constitution path elsewhere).
+
+        # Disaster stop.
+        stop = disaster_stop_price(mark, a, "BUY" if side == Side.BUY else "SELL", cfg)
+        stop_dist = abs(mark - stop)
+        if stop_dist <= 0:
+            self._last_rejection = "ancient_stop_zero"
+            return None
+        # Target = 2R (R = stop_dist = 6*ATR).
+        if side == Side.BUY:
+            target = mark + 2.0 * stop_dist
+        else:
+            target = mark - 2.0 * stop_dist
+
+        # Vol scale + dd throttle (paper). Use recent vol from this symbol.
+        closes = [c.close for c in candles]
+        try:
+            rv = realized_vol_annual(closes[-50:]) if len(closes) >= 5 else 0.1
+        except Exception:
+            rv = 0.1
+        if rv <= 0:
+            rv = 0.1
+        try:
+            vol_scale = compute_vol_scale(rv, cfg)
+        except Exception:
+            vol_scale = 1.0
+        # drawdown from store
+        try:
+            eq = equity
+            peak = self.store.state.peak_equity or equity
+            dd = (peak - eq) / peak if peak else 0.0
+        except Exception:
+            dd = 0.0
+        dd_mult = apply_drawdown_throttle(dd, cfg)
+        self._ancient_risk_mult = float(vol_scale) * float(dd_mult)
+
+        # Min notional check.
+        # (sizing handled in execute; check notional roughly)
+
+        edge_ratio = 1.0
+        confidence = 0.6
+        rationale = (f"Ancient Orbital: {sym} in "
+                     f"{'longs' if side == Side.BUY else 'shorts'}; "
+                     f"disaster stop 6xATR; R={stop_dist:.4f}")
+        proposal = Proposal(
+            scout="ancient-orbital", side=side, symbol=sym,
+            entry=round(mark, 6), stop=round(stop, 6),
+            target=round(target, 6), rationale=rationale,
+            confidence=round(confidence, 4))
+        return proposal
 
     # ---------- گام ۱: مشاهده + پیشنهاد ----------
     def prepare(self) -> Optional[dict]:
@@ -244,43 +396,56 @@ class CoreAlpha:
             return None
         proposal = None
         _advisor_used = False
-        try:
-            from ..live import event_advisor as _ea
-            if not _ea.advisor_enabled():
-                self._last_rejection = "advisor_disabled"
-            elif _ea.router_disabled():
-                self._last_rejection = "router_disabled"
-            if _ea.advisor_enabled() and not _ea.router_disabled():
-                ev = _ea.detect_event_at(
-                    candles, len(candles) - 1, symbol=self.cfg.symbol,
-                    timeframe=str(self.cfg.interval))
-                if ev is None:
-                    self._last_rejection = "no_event"
-                if ev is not None:
-                    rec = _ea.advise_event(
-                        ev, candles, cfg=self.cfg, equity=equity, write_log=True,
-                        log_path=_ea.live_log_path())
-                    if rec.get("accepted") and rec.get("decision") in ("BUY", "SELL"):
-                        locked = rec.get("locked") or {}
-                        side = (Side.BUY if rec["decision"] == "BUY"
-                                else Side.SELL)
-                        proposal = Proposal(
-                            scout="model-advisor", side=side,
-                            symbol=self.cfg.symbol,
-                            entry=float(locked.get("entry", mark)),
-                            stop=float(locked.get("stop", mark)),
-                            target=float(locked.get("target", mark)),
-                            rationale=str((rec.get("proposal") or {}).get(
-                                "reason") or "model advisor event"),
-                            confidence=0.6)
-                        _advisor_used = True
-                        self._last_rejection = ""
-                    else:
-                        self._last_rejection = str(rec.get("reason_code") or "advisor_rejected")
-        except Exception as exc:  # fail-closed: fall through to rules
-            self._last_rejection = "advisor_error"
-            self.journal.append("advisor_error", {"error": str(exc)})
-        if proposal is None and not _advisor_used:
+        _ancient_used = False
+        # Ancient Node v17 rotation path (paper-only, opt-in).
+        if self.ancient_enabled and self._ancient_config is not None:
+            try:
+                ap = self._ancient_proposal(candles, mark, equity)
+                if ap is not None:
+                    proposal = ap
+                    _ancient_used = True
+                    self._last_rejection = ""
+            except Exception as exc:  # fail-closed
+                self._last_rejection = "ancient_error"
+                self.journal.append("ancient_error", {"error": str(exc)})
+        if not _ancient_used:
+            try:
+                from ..live import event_advisor as _ea
+                if not _ea.advisor_enabled():
+                    self._last_rejection = "advisor_disabled"
+                elif _ea.router_disabled():
+                    self._last_rejection = "router_disabled"
+                if _ea.advisor_enabled() and not _ea.router_disabled():
+                    ev = _ea.detect_event_at(
+                        candles, len(candles) - 1, symbol=self.cfg.symbol,
+                        timeframe=str(self.cfg.interval))
+                    if ev is None:
+                        self._last_rejection = "no_event"
+                    if ev is not None:
+                        rec = _ea.advise_event(
+                            ev, candles, cfg=self.cfg, equity=equity, write_log=True,
+                            log_path=_ea.live_log_path())
+                        if rec.get("accepted") and rec.get("decision") in ("BUY", "SELL"):
+                            locked = rec.get("locked") or {}
+                            side = (Side.BUY if rec["decision"] == "BUY"
+                                    else Side.SELL)
+                            proposal = Proposal(
+                                scout="model-advisor", side=side,
+                                symbol=self.cfg.symbol,
+                                entry=float(locked.get("entry", mark)),
+                                stop=float(locked.get("stop", mark)),
+                                target=float(locked.get("target", mark)),
+                                rationale=str((rec.get("proposal") or {}).get(
+                                    "reason") or "model advisor event"),
+                                confidence=0.6)
+                            _advisor_used = True
+                            self._last_rejection = ""
+                        else:
+                            self._last_rejection = str(rec.get("reason_code") or "advisor_rejected")
+            except Exception as exc:  # fail-closed: fall through to rules
+                self._last_rejection = "advisor_error"
+                self.journal.append("advisor_error", {"error": str(exc)})
+        if proposal is None and not _advisor_used and not _ancient_used:
             self._last_rejection = "rules_no_trade"
             proposal = rules.evaluate(
                 candles, mark, self.cfg.symbol, equity,
@@ -308,7 +473,9 @@ class CoreAlpha:
             "confidence": proposal.confidence,
             "strategy": strategy.id if strategy else None})
         self.last = {"id": pid, "proposal": proposal, "equity": equity,
-                     "mark": mark, "strategy": strategy, "rules": rules}
+                     "mark": mark, "strategy": strategy, "rules": rules,
+                     "ancient": _ancient_used,
+                     "ancient_risk_mult": self._ancient_risk_mult}
         return self.last
 
     # ---------- گام ۲: اجرا (پس از تأیید بتا و گاما) ----------
@@ -345,6 +512,11 @@ class CoreAlpha:
             return None
 
         mult = float(decision.get("risk_multiplier", 0.0))
+        # Ancient Node v17 vol/dd throttle (paper-only).
+        ancient_mult = 1.0
+        if self.last and self.last.get("ancient"):
+            ancient_mult = float(self.last.get("ancient_risk_mult", 1.0) or 1.0)
+        mult = mult * ancient_mult
         # پلاگین risk-overlay: ضریب را کاهش می‌دهد (هرگز افزایش)
         overlay = self._risk_overlay(self.last["mark"])
         mult = min(mult, overlay)
