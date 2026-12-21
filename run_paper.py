@@ -41,7 +41,7 @@ if str(ROOT) not in sys.path:
 
 def _forex_feed_block_reason(market: str, feed_quality: str) -> str | None:
     """Fail closed: daily reference/synthetic/offline data is not a tradable FX quote."""
-    if str(market or "").strip().lower() == "forex" and str(feed_quality or "").strip().lower() != "real":
+    if str(market or "").strip().lower() == "forex" and str(feed_quality or "").strip().lower() != "live_quote":
         return "forex_requires_fresh_tradable_quote_feed"
     return None
 
@@ -98,6 +98,8 @@ def main() -> int:
         feed_quality = "real"
     elif active == "frankfurter":
         feed_quality = "reference_real"
+    elif active == "biquote":
+        feed_quality = "live_quote"
     elif active == "synthetic":
         feed_quality = "synthetic_fallback"
     else:
