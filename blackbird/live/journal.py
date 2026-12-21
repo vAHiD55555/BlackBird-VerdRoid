@@ -13,13 +13,16 @@ from typing import List
 from ..evolution.journal import Journal
 from ..models import JournalEntry
 from .config import LiveConfig
+from .instruments import infer_market
 
 
 class DiskJournal:
     def __init__(self, cfg: LiveConfig, core: str) -> None:
         self.cfg = cfg
         self.core = core
-        self.path: Path = cfg.var_dir / "journal" / f"{core}.jsonl"
+        # Keep the Forex paper journal separate from the crypto journal.
+        suffix = "_forex" if infer_market(getattr(cfg, "symbol", "")) == "forex" else ""
+        self.path: Path = cfg.var_dir / "journal" / f"{core}{suffix}.jsonl"
         self.journal = Journal()
         self._load()
 

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from .config import LiveConfig
+from .instruments import infer_market
 
 
 @dataclass
@@ -81,8 +82,10 @@ class Store:
 
     def __init__(self, cfg: LiveConfig) -> None:
         self.cfg = cfg
-        self.path = cfg.var_dir / "live_state.json"
-        self.trades_path = cfg.var_dir / "trades.jsonl"
+        # Keep the Forex paper ledger separate from the crypto ledger.
+        suffix = "_forex" if infer_market(getattr(cfg, "symbol", "")) == "forex" else ""
+        self.path = cfg.var_dir / f"live_state{suffix}.json"
+        self.trades_path = cfg.var_dir / f"trades{suffix}.jsonl"
         self.state = self._load()
 
     # ---------- پایه ----------

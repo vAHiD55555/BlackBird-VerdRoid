@@ -18,10 +18,13 @@ FIAT_CURRENCIES = {
 
 CRYPTO_SYMBOLS = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT")
 
-FOREX_PAIRS = (
+# Small, explicit major-pair set for the paper-only Forex line.
+# Cross pairs stay out of the enabled line until pip-value conversion is
+# validated; they are separate from CRYPTO_SYMBOLS and crypto ledgers.
+FOREX_MAJOR_PAIRS = (
     "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF",
-    "NZDUSD", "EURGBP", "EURJPY", "GBPJPY",
 )
+FOREX_PAIRS = FOREX_MAJOR_PAIRS
 
 # فلزات/جای‌خالی‌های آینده روی الگوی فارکس سوار می‌شوند؛ اتصال واقعی جدا است.
 METAL_SYMBOLS = ("XAUUSD", "XAGUSD")
@@ -53,6 +56,11 @@ def is_forex_symbol(symbol) -> bool:
     base_ok = base in FIAT_CURRENCIES or base == "XAU"
     quote_ok = quote in FIAT_CURRENCIES
     return base_ok and quote_ok
+
+
+def is_forex_major(symbol) -> bool:
+    """True only for the small major-pair set enabled on the paper line."""
+    return normalize_symbol(symbol) in FOREX_MAJOR_PAIRS
 
 
 def infer_market(symbol) -> str:
