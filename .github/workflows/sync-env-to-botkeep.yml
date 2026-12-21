@@ -37,6 +37,8 @@ jobs:
           SYNC_INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
           SYNC_BLACKBIRD_USERS: ${{ secrets.BLACKBIRD_USERS }}
           SYNC_BLACKBIRD_AI_ROUTER_TOKEN: ${{ secrets.BLACKBIRD_AI_ROUTER_TOKEN }}
+          SYNC_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SYNC_CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           SYNC_GITHUB_CLIENT_ID: ${{ secrets.GITHUB_CLIENT_ID }}
           SYNC_GITHUB_CLIENT_SECRET: ${{ secrets.GITHUB_CLIENT_SECRET }}
           SYNC_GITHUB_AUTHORIZED_LOGINS: ${{ secrets.GITHUB_AUTHORIZED_LOGINS }}
@@ -110,6 +112,8 @@ jobs:
               ("BLACKBIRD_USERS", True),
               ("BLACKBIRD_AI_ROUTER_URL", False),
               ("BLACKBIRD_AI_ROUTER_TOKEN", True),
+              ("CLOUDFLARE_ACCOUNT_ID", True),
+              ("CLOUDFLARE_API_TOKEN", True),
               ("BLACKBIRD_AI_ROUTER_DISABLE", False),
               ("BLACKBIRD_MODEL_ADVISOR", False),
           ]
