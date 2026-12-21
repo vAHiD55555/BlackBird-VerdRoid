@@ -82,6 +82,34 @@ class CoreAlpha:
     def prepare(self) -> Optional[dict]:
         self.store.roll_day()
         data = self.feed.market(self.cfg.symbol)
+
+        # Forex entries require a fresh, source-attributed Bid/Ask quote.
+        # Never let the daily Frankfurter reference rate or synthetic data
+        # reach the strategy/execution path.
+        if self.cfg.market == "forex":
+            quote = getattr(self.feed, "last_quote", None) or {}
+            if self.feed.active_quality != "real" or not quote:
+                self.journal.append("feed_blocked", {
+                    "market": "forex", "feed": self.feed.active,
+                    "quality": self.feed.active_quality,
+                    "reason": "fresh_bid_ask_quote_required"})
+                return None
+            spread_bps = float(quote.get("spread_bps", 0.0))
+            if not (0.0 < spread_bps <= 100.0):
+                self.journal.append("feed_blocked", {
+                    "market": "forex", "feed": self.feed.active,
+                    "reason": "invalid_quote_spread", "spread_bps": spread_bps})
+                return None
+            # The paper broker charges half the observed spread on entry
+            # and half on exit, rather than a guessed fixed spread.
+            self.broker.spread_bps = spread_bps
+            self.journal.append("fx_quote", {
+                "symbol": self.cfg.symbol, "bid": quote.get("bid"),
+                "ask": quote.get("ask"), "mid": quote.get("mid"),
+                "spread_bps": spread_bps, "source": quote.get("source"),
+                "timestamp": quote.get("timestamp"),
+                "age_seconds": quote.get("age_seconds")})
+
         candles = self.feed.candles(self.cfg.symbol, self.cfg.interval,
                                     self.cfg.klines)
         mark = data.price
