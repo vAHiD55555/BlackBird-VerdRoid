@@ -1,0 +1,17 @@
+{
+  "branch": "feat/ancient-node-rules",
+  "base_branch": "feat/model-event-advisor",
+  "tests": "282 passed (251 existing + 31 new)",
+  "dryrun": {
+    "ok": true,
+    "trades": 117,
+    "expectancy_r": 1.2281,
+    "win_rate_pct": 100.0,
+    "return_pct": 104.66,
+    "max_drawdown_pct": 0.0,
+    "edge_cost_ratio": 63.772,
+    "cost_pct": 0.22
+  },
+  "module": "blackbird/live/ancient_node_rules.py",
+  "spec": "docs/ancient_node_rules.md"
+}
