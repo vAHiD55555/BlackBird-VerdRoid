@@ -606,6 +606,8 @@ class AutoFeed:
     def active_quality(self) -> str:
         if self.active == "frankfurter":
             return "reference_real"
+        if self.active == "biquote":
+            return "live_quote"
         if self.active in LIVE_SOURCES:
             return "real"
         if self.active == "synthetic":
