@@ -301,6 +301,12 @@ class TestModelOnDuty(unittest.TestCase):
                 self.assertIsNotNone(data["last_reply"])
                 self.assertEqual(data["last_reply"]["model"], "@cf/ibm-granite/granite-4.0-h-micro")
 
+    def test_openmind_route_authenticated(self):
+        # /api/openmind requires auth; we skip the full panel rendering
+        # and just check that the route is defined and 401 without session
+        status, _, _ = self.request("GET", "/api/openmind")
+        self.assertEqual(status, 401)
+
     def test_missing_data_shows_unknown_never_invents_zero(self):
         t0 = 1_000_000.0
         self.write_live(updated=t0)

@@ -1281,6 +1281,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/model/reports":
             self._json({"ok": True, "reports": AI.snapshot().get("model_reports", {})})
             return
+        if path == "/api/openmind":
+            with LOCK:
+                account = getattr(STATE["bird"], "account", None)
+                self._json(openmind_api.panel(CFG, account))
+            return
 
         self._json({"ok": False, "error": "مسیر یافت نشد"}, 404)
 
