@@ -46,6 +46,13 @@ def _forex_feed_block_reason(market: str, feed_quality: str) -> str | None:
     return None
 
 
+def _forex_feature_block_reason(market: str, forex_enabled: bool) -> str | None:
+    """Forex paper line is off by default behind an explicit feature flag."""
+    if str(market or "").strip().lower() == "forex" and not bool(forex_enabled):
+        return "forex_feature_disabled"
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="BlackBird Paper runner (Phase 2)")
     ap.add_argument("--symbol", default="BTCUSDT")
@@ -77,6 +84,20 @@ def main() -> int:
     cfg.feed = args.feed
     cfg.interval = args.interval
     cfg.ensure_dirs()
+
+    # Forex paper line is off by default; fail closed before any probe/cycle.
+    flag_block = _forex_feature_block_reason(
+        cfg.market, bool(getattr(cfg, "forex_enabled", False)))
+    if flag_block:
+        blocked = {
+            "cycles": 0, "executed": 0, "market": cfg.market,
+            "blocked": True, "reason": flag_block, "promotable": False,
+            "forex_enabled": False,
+            "cost_model": getattr(cfg, "forex_commission_model", ""),
+        }
+        print(json.dumps(blocked, ensure_ascii=False, indent=2))
+        print("BLOCKED: Forex paper line is disabled by default (BLACKBIRD_FOREX_ENABLED=1 enables paper only).")
+        return 3
 
     errors = cfg.validate()
     if errors:
@@ -137,6 +158,9 @@ def main() -> int:
             "feed_requested": cfg.feed,
             "feed_active": active,
             "feed_quality": feed_quality,
+            "forex_enabled": bool(getattr(cfg, "forex_enabled", False)),
+            "cost_model": (getattr(cfg, "forex_commission_model", "")
+                           if cfg.market == "forex" else None),
             "probe_price": probe_price,
             "probe_error": probe_err,
             "result": result,
@@ -155,11 +179,16 @@ def main() -> int:
         "feed_quality": feed_quality,
         "promotable": feed_quality == "real",
         "market": cfg.market,
+        "forex_enabled": bool(getattr(cfg, "forex_enabled", False)),
+        "cost_model": (getattr(cfg, "forex_commission_model", "")
+                       if cfg.market == "forex" else None),
         "session": cfg.session_status(),
         "journal": str(out),
         "last_state": records[-1]["result"].get("state") if records else None,
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if cfg.market == "forex" and getattr(cfg, "forex_commission_model", "") == "spread_only_unverified":
+        print("WARNING: Forex commission is zero/default — spread-only scenario, unverified, NOT a real broker cost.")
     if feed_quality == "reference_real":
         print("WARNING: Frankfurter daily reference rate — analytic Paper only, NOT promotable to live trading (not a tradable quote).")
     elif feed_quality != "real":
