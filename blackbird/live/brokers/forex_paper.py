@@ -31,13 +31,12 @@ class ForexPaperBroker:
     live = False
 
     def __init__(self, balance: float, spread_bps: float = 8.0,
-                 maker_fee: float = 0.0002, taker_fee: float = 0.0006,
                  path: Path | None = None, leverage: float = 50.0,
+                 commission_usd_per_lot: float = 0.0,
                  swap_long_bps_per_day: float = 0.0,
                  swap_short_bps_per_day: float = 0.0) -> None:
         self.spread_bps = float(spread_bps)
-        self.maker_fee = float(maker_fee)
-        self.taker_fee = float(taker_fee)
+        self.commission_usd_per_lot = max(0.0, float(commission_usd_per_lot))
         self.leverage = max(1.0, float(leverage))
         self.swap_long_bps_per_day = float(swap_long_bps_per_day)
         self.swap_short_bps_per_day = float(swap_short_bps_per_day)
@@ -147,8 +146,9 @@ class ForexPaperBroker:
         if qty <= 0 or price <= 0:
             raise LiveError("forex_paper: مقدار/قیمت نامعتبر.")
         notional_usd = self._notional_usd(qty, price, symbol)
-        fee_rate = self.maker_fee if order.maker else self.taker_fee
-        fee = notional_usd * fee_rate
+        # Forex commissions are configured in USD per standard lot, not as
+        # crypto-style percentages of notional.
+        fee = (qty / 100_000.0) * self.commission_usd_per_lot
         spread_cost = notional_usd * (self.spread_bps / 10000.0) / 2.0
         margin = notional_usd / self.leverage
         if fee + spread_cost + margin > self.cash:
@@ -175,7 +175,7 @@ class ForexPaperBroker:
         notional_usd_close = self._notional_usd(q, mark, self.symbol)
         entry_notional_usd = self._notional_usd(q, self.entry, self.symbol)
         spread_cost = notional_usd_close * (self.spread_bps / 10000.0) / 2.0
-        fee = notional_usd_close * self.taker_fee
+        fee = (q / 100_000.0) * self.commission_usd_per_lot
         days = max(0.0, (time.time() - self.opened) / 86400.0) if self.opened else 0.0
         swap_bps = self.swap_long_bps_per_day if direction > 0 else self.swap_short_bps_per_day
         swap_cost = entry_notional_usd * (swap_bps / 10000.0) * days
