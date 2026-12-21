@@ -22,7 +22,7 @@ from ..core.killswitch import KillSwitch
 from ..live.bank import StrategyBank
 from ..live.brokers import make_broker
 from ..live.config import LiveConfig
-from ..live.feeds import AutoFeed
+from ..live.feeds import AutoFeed, interval_seconds
 from ..live.http import LiveError
 from ..live.journal import DiskJournal
 from ..live.plugins import PluginRegistry, register_defaults
@@ -40,6 +40,22 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONSTITUTION_PATH = ROOT / "constitution" / "constitution.yaml"
 CONSTITUTION_PATH = DEFAULT_CONSTITUTION_PATH
 MAX_HOLD_BARS = 12  # خروج زمانی A3.c1 هنوز در قانون اساسی نیست؛ رفتار قبلی tracker حفظ می‌شود
+ANCIENT_REQUIRED_INTERVAL = "60"  # 1H bars for the 2400-bar trend gate
+
+
+def _ancient_warmup_error(cfg, ancient_cfg) -> str:
+    """Return one clear error line when ancient warm-up data is insufficient."""
+    required = int(ancient_cfg.trend_ema_period)
+    interval = str(getattr(cfg, "interval", ""))
+    klines = int(getattr(cfg, "klines", 0) or 0)
+    interval_secs = interval_seconds(interval)
+    if interval_secs == 3600 and klines >= required:
+        return ""
+    return (
+        "ancient rules require BLACKBIRD_INTERVAL=60 (1H) and "
+        f"BLACKBIRD_KLINES>={required}; got BLACKBIRD_INTERVAL={interval!r} "
+        f"({interval_secs // 60}m) and BLACKBIRD_KLINES={klines}"
+    )
 
 
 def constitution_path() -> Path:
@@ -90,7 +106,6 @@ class CoreAlpha:
         self.rules_error: str = ""
         self._reload_rules()
         self.bank = StrategyBank(self.cfg)
-        self.tracker = Tracker(self.cfg, self.store, self.broker, MAX_HOLD_BARS)
         self.plugins = PluginRegistry(self.cfg)
         register_defaults(self.plugins)
         self.last: Optional[dict] = None
@@ -107,13 +122,30 @@ class CoreAlpha:
                 from ..live.ancient_node_rules import AncientConfig
                 c = AncientConfig()
                 if c.is_valid():
+                    warmup_error = _ancient_warmup_error(self.cfg, c)
+                    if warmup_error:
+                        raise ValueError(warmup_error)
                     self._ancient_config = c
                 else:
                     self.ancient_enabled = False
                     self.rules_error = "ancient config invalid: " + "; ".join(c.validate())
+            except ValueError:
+                raise  # loud fail-closed: refuse to start on short warm-up
             except Exception as exc:  # fail-closed
                 self.ancient_enabled = False
                 self.rules_error = f"ancient load error: {exc}"
+        if self.ancient_enabled and self._ancient_config is not None:
+            ac = self._ancient_config
+            # Live ancient ladder: R = risk_unit (6xATR), be/lock start at
+            # trailing_r_mult (1.5R), trail distance 1.5 ATR.
+            self.tracker = Tracker(
+                self.cfg, self.store, self.broker, MAX_HOLD_BARS,
+                be_at_r=ac.trailing_r_mult,
+                lock_at_r=ac.trailing_r_mult,
+                trail_atr=ac.trail_atr_mult)
+        else:
+            # Flag off: keep the old tracker ladder unchanged.
+            self.tracker = Tracker(self.cfg, self.store, self.broker, MAX_HOLD_BARS)
 
     # ---------- قانون اساسی ----------
     def _reload_rules(self) -> bool:
@@ -195,7 +227,17 @@ class CoreAlpha:
             self._last_rejection = "ancient_invalid_data"
             self.journal.append("ancient_invalid_data", {"errors": errors})
             return None
-        # Trend gate (BTC EMA200) for longs.
+        # Warm-up guard: never silently run the gate on shorter history.
+        required_bars = int(cfg.trend_ema_period)
+        short = {s: len(cs) for s, cs in candles_by_symbol.items()
+                 if len(cs) < required_bars}
+        if short:
+            self._last_rejection = "ancient_warmup_insufficient"
+            self.journal.append("ancient_warmup_insufficient", {
+                "required": required_bars, "got": short,
+                "interval": self.cfg.interval, "klines": self.cfg.klines})
+            return None
+        # Trend gate (BTC EMA(2400)) for longs.
         btc_cands = candles_by_symbol.get(cfg.trend_symbol) or []
         trend_ok = check_trend_gate(btc_cands, cfg.trend_ema_period)
 

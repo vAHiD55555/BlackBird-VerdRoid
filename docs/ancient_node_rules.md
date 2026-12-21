@@ -38,6 +38,15 @@ Ported into the current Python engine as a separate strategy/rule set. Paper onl
 
 9. **Min notional 15 USD**; **emergency exit 15 min** for stale prices.
 
+## Live paper wiring
+- When `BLACKBIRD_ANCIENT_RULES=1` in paper mode, the live tracker uses the
+  ancient ladder: R = risk unit (6 x ATR), breakeven and lock start at 1.5R
+  (`trailing_r_mult`), trail distance 1.5 ATR. With the flag off the old
+  tracker ladder stays unchanged.
+- When the flag is on, startup requires `BLACKBIRD_INTERVAL=60` (1H) and
+  `BLACKBIRD_KLINES>=2400`. It refuses to start with one error line otherwise.
+  The proposal path also rejects shorter feed history at runtime.
+
 ## Fail-closed
 - Invalid config or data -> no proposals, errors reported.
 - No live orders; paper only.
