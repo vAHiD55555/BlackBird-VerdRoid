@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from blackbird.cores.core_alpha import CoreAlpha
+from blackbird.live.config import LiveConfig
 
 from blackbird.live.ancient_node_rules import (
     AncientConfig,
@@ -284,6 +290,83 @@ class TestValidateData(unittest.TestCase):
         cands[0] = Candle(ts=cands[0].ts, open=100, high=90, low=95, close=100, volume=1)
         errs = validate_data({"A": cands})
         self.assertTrue(errs)
+
+
+class TestLiveAncientWiring(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+
+    def _cfg(self, interval="60", klines=2400):
+        cfg = LiveConfig(
+            mode="paper", symbol="BTCUSDT", balance=10_000.0,
+            var_dir=self.tmp / "var", broker="paper", feed="synthetic",
+            interval=interval, klines=klines, poll=0.01,
+            respect_market_session=False, plugins_enabled=False)
+        cfg.ensure_dirs()
+        return cfg
+
+    def _alpha(self, flag, interval="60", klines=2400):
+        with mock.patch.dict(os.environ, {"BLACKBIRD_ANCIENT_RULES": flag}, clear=False):
+            return CoreAlpha(self._cfg(interval, klines))
+
+    def test_flag_off_keeps_old_ladder(self):
+        alpha = self._alpha("0", interval="5", klines=120)
+        self.assertFalse(alpha.ancient_enabled)
+        tr = alpha.tracker
+        self.assertAlmostEqual(tr.be_at_r, 1.0)
+        self.assertAlmostEqual(tr.lock_at_r, 2.0)
+        self.assertAlmostEqual(tr.trail_atr, 1.5)
+        pos = {"entry": 100.0, "stop": 94.0, "side": "BUY", "risk_unit": 6.0}
+        # At 1R gained, old ladder moves to breakeven/trail (106 - 3 = 103).
+        new = tr._update_stop(pos, 106.0, 2.0)
+        self.assertAlmostEqual(new, 103.0)
+
+    def test_flag_on_uses_1_5r_ladder(self):
+        alpha = self._alpha("1")
+        self.assertTrue(alpha.ancient_enabled)
+        tr = alpha.tracker
+        self.assertAlmostEqual(tr.be_at_r, 1.5)
+        self.assertAlmostEqual(tr.lock_at_r, 1.5)
+        self.assertAlmostEqual(tr.trail_atr, 1.5)
+        pos = {"entry": 100.0, "stop": 94.0, "side": "BUY", "risk_unit": 6.0}
+        # R = 6xATR = 6. At 1R and 1.4R the stop must not move.
+        self.assertIsNone(tr._update_stop(pos, 106.0, 2.0))
+        self.assertIsNone(tr._update_stop(pos, 108.4, 2.0))
+        self.assertAlmostEqual(pos["stop"], 94.0)
+        # At 1.5R (9 points) lock 1R (6 points) and trail 1.5 ATR behind 109.
+        new = tr._update_stop(pos, 109.0, 2.0)
+        self.assertAlmostEqual(new, 106.0)
+        self.assertAlmostEqual(pos["stop"], 106.0)
+
+    def test_warmup_fails_closed_short_klines(self):
+        with self.assertRaises(ValueError) as ctx:
+            self._alpha("1", interval="60", klines=2399)
+        msg = str(ctx.exception)
+        self.assertIn("BLACKBIRD_INTERVAL=60", msg)
+        self.assertIn("BLACKBIRD_KLINES>=2400", msg)
+        self.assertIn("2399", msg)
+
+    def test_warmup_fails_closed_wrong_interval(self):
+        with self.assertRaises(ValueError) as ctx:
+            self._alpha("1", interval="5", klines=5000)
+        msg = str(ctx.exception)
+        self.assertIn("BLACKBIRD_INTERVAL=60", msg)
+        self.assertIn("BLACKBIRD_KLINES>=2400", msg)
+        self.assertIn("'5'", msg)
+
+    def test_runtime_warmup_guard_rejects_short_history(self):
+        alpha = self._alpha("1")
+        rows = _candles([100.0 + i * 0.1 for i in range(120)])
+
+        class _ShortFeed:
+            def candles(self, symbol, interval, limit):
+                return list(rows)
+
+        alpha.feed = _ShortFeed()
+        self.assertIsNone(alpha._ancient_proposal(rows, rows[-1].close, 10_000.0))
+        self.assertEqual(alpha._last_rejection, "ancient_warmup_insufficient")
 
 
 if __name__ == "__main__":
