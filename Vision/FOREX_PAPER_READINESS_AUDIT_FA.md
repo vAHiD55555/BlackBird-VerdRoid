@@ -125,3 +125,52 @@
 ## گام بعدی
 
 گام بعدی: آزمون endpoint از Katabump، مقایسهٔ quote با منبع دوم، دریافت دادهٔ تاریخی Bid/Ask (برای نمونه از Dukascopy) و سپس تست هزینه‌ها و walk-forward. تا آن زمان این شاخه صرفاً آماده‌سازی Paper است. اگر هیچ منبع بدون کلید و قابل‌دسترسی پیدا نشود، باید صریحاً متوقف شویم و از Frankfurter برای جعل دقت درون‌روزی استفاده نکنیم.
+
+## Hard safety constraint: sanctions, access risk and no live Forex
+
+Forex is a separate **paper-only** line in BlackBird. The following are hard
+safety constraints, not preferences:
+
+- **Sanctions and access risk:** BlackBird must not connect to a broker, bank,
+  payment rail or venue that is restricted, sanctioned or unavailable from the
+  operator's jurisdiction. We do not bypass restrictions, geoblocks, KYC or
+  licensing controls.
+- **Public Forex quotes only:** the feed uses public indicative Bid/Ask/Mid
+  data (Biquote) with a hard 60-second max quote age. It rejects closed or
+  stale markets, invalid spreads and open/backfilled bars. It never silently
+  falls back to daily reference (Frankfurter) or synthetic prices.
+- **No live broker connection, no broker credentials, no real orders:** the
+  Forex broker is `ForexPaperBroker` only. `mode=live` with a Forex symbol is
+  rejected by config validation and by `make_broker`. No Forex API keys or
+  account credentials are accepted or stored.
+- **Live Forex waits for a compliant licensed route:** live Forex trading is
+  intentionally not implemented. It must wait until a compliant, licensed
+  broker/route is approved for the operator's jurisdiction. Until then this
+  line stays Paper-only and non-promotable.
+
+## Feature flag, major pairs and cost gate
+
+- **Off by default:** `BLACKBIRD_FOREX_ENABLED=0` by default. The runner,
+  config validation, CoreAlpha and broker selection fail closed for Forex
+  symbols until the operator explicitly sets `BLACKBIRD_FOREX_ENABLED=1`.
+  Enabling it still allows Paper only.
+- **Small major-pair set:** `EURUSD, GBPUSD, USDJPY, AUDUSD, USDCAD, USDCHF`
+  (`FOREX_MAJOR_PAIRS`). Cross pairs are not enabled. Crypto symbols stay in
+  `CRYPTO_SYMBOLS`; Forex uses its own broker file and separate state/journal
+  files (`*_forex.json`, `*_forex.jsonl`).
+- **Risk discipline:** RuleBook produces entry, stop and target with the same
+  `risk_per_trade` and `max_position_fraction` limits; Forex caps margin with
+  the configured leverage instead of crypto notional units.
+- **Cost gate:** observed spread (round trip) plus a configurable
+  USD-per-standard-lot commission on entry and exit. Expected profit must be
+  strictly greater than total cost, otherwise the entry is blocked and
+  journaled as `cost_gate_blocked`. Zero/default commission is labelled
+  `spread_only_unverified` — a spread-only scenario, not a real broker cost.
+  A configured commission is labelled `spread_plus_commission`.
+
+## Offline tests
+
+Offline unittest coverage includes stale/closed/future quotes, invalid
+spreads, cost-gate spread and commission gating, zero-commission labelling,
+partial-close commission accounting, feature-flag fail-closed behavior and
+separate Forex ledgers.
