@@ -17,6 +17,23 @@ from .performance_data import (
     _engine_live,
 )
 from .performance_ai import fetch_ai_router, _stats_seconds
+
+
+def _advisor_live_calls() -> list[dict]:
+    """Live advisor calls (separate from replay). Returns [] on any error."""
+    try:
+        from . import event_advisor
+        return list(event_advisor.load_calls(path=event_advisor.live_log_path(), limit=None) or [])
+    except Exception:
+        return []
+
+
+def _advisor_enabled() -> bool:
+    try:
+        from . import event_advisor
+        return bool(event_advisor.advisor_enabled())
+    except Exception:
+        return False
 from .model_onduty_parse import (
     _collect_entries,
     _collect_interval_sessions,
@@ -410,6 +427,50 @@ def build_on_duty(cfg: Any = None, *, now: Optional[float] = None,
             "start": None, "start_iso": None, "end": None, "end_iso": None,
             "hours": None, **tr, "decisions": None, "requests": None,
         }
+
+    # Advisor fallback: when the AI router has no duty records but the event
+    # advisor (paper mode) has made live calls, surface the advisor model and
+    # its last result so the on-duty card is not empty.
+    advisor_calls = _advisor_live_calls() if _advisor_enabled() else []
+    if advisor_calls and state not in ("active", "stopped"):
+        state = "stopped"
+        active_flag = False
+        last_live = advisor_calls[-1]
+        advisor_ts = _parse_ts(last_live.get("ts"))
+        model = last_live.get("model") or model
+        last_reply = {
+            "ts": advisor_ts,
+            "time": _iso(advisor_ts),
+            "ok": True,
+            "tokens": last_live.get("tokens"),
+            "latency_ms": last_live.get("latency_ms"),
+            "model": last_live.get("model"),
+            "text": (last_live.get("proposal") or {}).get("reason"),
+            "error": last_live.get("error"),
+        }
+        last_event = {
+            "ts": advisor_ts,
+            "time": _iso(advisor_ts),
+            "event": (last_live.get("event") or {}).get("kind"),
+            "model": last_live.get("model"),
+            "text": (last_live.get("proposal") or {}).get("reason"),
+        }
+        quality = _quality_info(quality_payload, model)
+        provider, route, provider_route_fa = ("Workers AI", "AI Router",
+                                             "Workers AI از طریق AI Router")
+        tr = {"realized_pnl": None, "trades": None, "wins": None,
+              "losses": None, "win_rate_pct": None}
+        start = advisor_ts
+        end = advisor_ts
+        stop_ts = advisor_ts
+        decisions = len(advisor_calls)
+        window = {
+            "start": start, "start_iso": _iso(start),
+            "end": end, "end_iso": _iso(end),
+            "hours": 0, **tr,
+            "decisions": decisions, "requests": decisions,
+        }
+        reason = None
 
     missing = _missing_fields(state, model, decisions, tr, last_reply, quality)
     active_model = model if state == "active" else None

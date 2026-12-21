@@ -42,6 +42,7 @@ def run_once(cfg: Optional[LiveConfig] = None) -> dict:
     prep = alpha.prepare()
     if not prep:
         return {"executed": False, "reason": "no_proposal",
+                "rejection_stage": getattr(alpha, "_last_rejection", ""),
                 "state": Store(cfg).snapshot()}
     beta.step()
     gamma.step()

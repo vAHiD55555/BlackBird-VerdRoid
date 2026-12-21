@@ -211,9 +211,11 @@ def cycle(cfg_obj: LiveConfig, feed) -> dict:
         error = f"ingest {type(exc).__name__}: {exc}"
     record = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(time.time() - t0, 2),
               "executed": bool(result and result.get("executed")),
-              "worst": verdict.get("worst"), "snapshot": snap, "error": error.strip()}
+              "worst": verdict.get("worst"), "snapshot": snap, "error": error.strip(),
+              "rejection_stage": (result or {}).get("rejection_stage", "")}
     _write_status(record)
-    _log(f"cycle {record['seconds']}s executed={record['executed']} worst={record['worst']} "
+    _log(f"cycle {record['seconds']}s symbol={cfg_obj.symbol} executed={record['executed']} "
+         f"worst={record['worst']} reject={record['rejection_stage'] or '-'} "
          f"err={(error.strip().splitlines()[-1] if error.strip() else '-')[:140]}")
     return record
 
@@ -223,14 +225,17 @@ def main() -> None:
     cfg_obj.mode = "paper"
     cfg_obj.ensure_dirs()
     feed = AutoFeed(cfg_obj.feed)
-    _log(f"BlackBird engine start: {cfg_obj.mode} {cfg_obj.symbol} {cfg_obj.interval}m "
+    symbols = list(getattr(cfg_obj, "symbols", None) or []) or [cfg_obj.symbol]
+    _log(f"BlackBird engine start: {cfg_obj.mode} symbols={symbols} {cfg_obj.interval}m "
          f"cycle={CYCLE_SECONDS}s ingest={INGEST_URL}")
     once = "--once" in sys.argv
     while True:
-        try:
-            cycle(cfg_obj, feed)
-        except Exception:  # noqa: BLE001
-            _log("cycle crashed: " + traceback.format_exc(limit=4))
+        for sym in symbols:
+            cfg_obj.symbol = sym
+            try:
+                cycle(cfg_obj, feed)
+            except Exception:  # noqa: BLE001
+                _log("cycle crashed: " + traceback.format_exc(limit=4))
         if once:
             return
         time.sleep(CYCLE_SECONDS)

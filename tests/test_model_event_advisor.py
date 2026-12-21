@@ -216,6 +216,35 @@ class TestCostGateAndFreeModels(unittest.TestCase):
 
 
 class TestJsonlLoggingAndReplay(unittest.TestCase):
+    def test_live_log_path_is_separate_from_replay(self):
+        import os as _os
+        self.assertNotEqual(ea.live_log_path(), ea.default_log_path())
+        self.assertTrue(str(ea.live_log_path()).endswith("live_calls.jsonl"))
+
+    def test_advise_event_tags_source_field(self):
+        c = breakout_candles()
+        ev = ea.scan_events(c, symbol="BTCUSDT", timeframe="1H")[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls.jsonl"
+            rec = ea.advise_event(
+                ev, c, model="@cf/daily-co/phonellm-mini-alpha-2",
+                transport=lambda m, p: {"ok": True, "model": "@cf/daily-co/phonellm-mini-alpha-2", "latency_ms": 200.0, "text": "{\"side\":\"BUY\",\"reason\":\"breakout\"}", "tokens": {"prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30}},
+                log_path=log, write_log=True, source="live")
+            self.assertEqual(rec["source"], "live")
+            item = json.loads(log.read_text(encoding="utf-8").strip())
+            self.assertEqual(item["source"], "live")
+
+    def test_replay_records_tagged_as_replay(self):
+        c = breakout_candles()
+        ev = ea.scan_events(c, symbol="BTCUSDT", timeframe="1H")[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "replay.jsonl"
+            rec = ea.advise_event(
+                ev, c, model="@cf/daily-co/phonellm-mini-alpha-2",
+                transport=lambda m, p: {"ok": True, "model": "@cf/daily-co/phonellm-mini-alpha-2", "latency_ms": 200.0, "text": "{\"side\":\"BUY\",\"reason\":\"breakout\"}", "tokens": {"prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30}},
+                log_path=log, write_log=True, source="replay")
+            self.assertEqual(rec["source"], "replay")
+
     def test_each_call_is_one_jsonl_line_with_required_fields(self):
         c = breakout_candles()
         ev = ea.scan_events(c, symbol="BTCUSDT", timeframe="1H")[0]
@@ -308,6 +337,25 @@ class TestAdvisorDashboard(unittest.TestCase):
         sess = self.server.ACCESS.create_session(
             "advisor-perf@blackbird.ir", "Advisor", "", "sub-advisor-perf", "user")
         return {"Cookie": f"bb_session={sess.token}"}
+
+    def test_advisor_payload_reads_live_log(self):
+        import os as _os
+        with tempfile.TemporaryDirectory() as tmp:
+            live = Path(tmp) / "live_calls.jsonl"
+            rec = {
+                "ts": "2026-01-01T00:00:00Z", "ts_epoch": 1.0, "mode": "paper",
+                "source": "live", "model": "@cf/ibm-granite/granite-4.0-h-micro",
+                "latency_ms": 100.0, "tokens": {"total_tokens": 50},
+                "symbol": "BTCUSDT", "decision": "BUY", "accepted": True,
+                "reason_code": "accepted", "proposal": {"side": "BUY", "reason": "breakout"},
+                "gate": {"passed": True}, "event": {"kind": "level_breakout"},
+            }
+            live.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+            with mock.patch.dict(_os.environ, {"BLACKBIRD_MODEL_ADVISOR_LIVE_LOG": str(live)}, clear=False):
+                payload = ea.advisor_payload()
+                self.assertEqual(payload["calls"], 1)
+                self.assertIsNotNone(payload["last_call"])
+                self.assertEqual(payload["last_call"]["decision"], "BUY")
 
     def test_advisor_api_requires_auth_and_reports_active_model(self):
         status, _, _ = self.request("GET", "/api/model/advisor")

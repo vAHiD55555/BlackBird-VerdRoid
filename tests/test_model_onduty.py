@@ -275,6 +275,32 @@ class TestModelOnDuty(unittest.TestCase):
         for key in ("realized_pnl", "trades", "wins", "losses", "decisions", "model"):
             self.assertNotIn(key, data["missing"])
 
+    def test_advisor_fallback_shows_model_and_last_result(self):
+        import os as _os
+        from blackbird.live import event_advisor as ea
+        t0 = 1_000_000.0
+        now = t0 + 1000.0
+        # no router duty records
+        router = {"ok": True, "errors": {}, "stats": None, "logs": None, "quality": None}
+        with tempfile.TemporaryDirectory() as tmp:
+            live = Path(tmp) / "live_calls.jsonl"
+            rec = {
+                "ts": "2026-01-01T00:00:00Z", "ts_epoch": t0 + 100, "mode": "paper",
+                "source": "live", "model": "@cf/ibm-granite/granite-4.0-h-micro",
+                "latency_ms": 120.0, "tokens": {"total_tokens": 45},
+                "symbol": "BTCUSDT", "decision": "BUY", "accepted": True,
+                "reason_code": "accepted", "proposal": {"side": "BUY", "reason": "breakout"},
+                "gate": {"passed": True}, "event": {"kind": "level_breakout"},
+            }
+            live.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+            with mock.patch.dict(_os.environ, {"BLACKBIRD_MODEL_ADVISOR": "1",
+                                                "BLACKBIRD_MODEL_ADVISOR_LIVE_LOG": str(live)}, clear=False):
+                ea.clear_router_cache() if hasattr(ea, "clear_router_cache") else None
+                data = self.perf.model_on_duty_payload(self.server.CFG, now=now, router=router)
+                self.assertEqual(data["model"], "@cf/ibm-granite/granite-4.0-h-micro")
+                self.assertIsNotNone(data["last_reply"])
+                self.assertEqual(data["last_reply"]["model"], "@cf/ibm-granite/granite-4.0-h-micro")
+
     def test_missing_data_shows_unknown_never_invents_zero(self):
         t0 = 1_000_000.0
         self.write_live(updated=t0)

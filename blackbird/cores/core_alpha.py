@@ -94,6 +94,7 @@ class CoreAlpha:
         self.plugins = PluginRegistry(self.cfg)
         register_defaults(self.plugins)
         self.last: Optional[dict] = None
+        self._last_rejection: str = ""
 
     # ---------- قانون اساسی ----------
     def _reload_rules(self) -> bool:
@@ -176,23 +177,28 @@ class CoreAlpha:
 
         halted = self._guard(equity)
         if halted:
+            self._last_rejection = "halted"
             self.journal.append("halt", {"reason": halted})
             self.store.save()
             return None
         if self.store._open:
+            self._last_rejection = "position_open"
             self.journal.append("position_open", {
                 "symbol": self.cfg.symbol, "bars": self.store._open.get("bars")})
             self.store.save()
             return None
         reason = self.spool.halt_reason()
         if reason:
+            self._last_rejection = "spool_halt"
             self.journal.append("halt", {"reason": reason, "source": "spool"})
             return None
         if self.store.state.halted:
+            self._last_rejection = "store_halted"
             return None
 
         # قانون اساسی باید معتبر باشد؛ در غیر این صورت هیچ ورودی جدیدی مجاز نیست.
         if not self._reload_rules():
+            self._last_rejection = "constitution_error"
             self.journal.append("constitution_error", {
                 "error": self.rules_error, "source": str(constitution_path())})
             self.store.save()
@@ -203,6 +209,7 @@ class CoreAlpha:
         if getattr(self.cfg, "respect_market_session", True):
             sess = session_for_symbol(self.cfg.symbol)
             if not sess.get("open", True):
+                self._last_rejection = "session_closed"
                 self.journal.append("session_closed", {
                     "symbol": self.cfg.symbol, "market": sess.get("market"),
                     "session": sess.get("session"),
@@ -218,6 +225,7 @@ class CoreAlpha:
                 rules = self._rules_for_strategy(strategy)
             except (ConstitutionError, OSError, ValueError) as exc:
                 self.rules_error = str(exc)
+                self._last_rejection = "strategy_constitution_error"
                 self.journal.append("constitution_error", {
                     "error": str(exc), "strategy": strategy.id,
                     "source": str(constitution_path())})
@@ -228,6 +236,7 @@ class CoreAlpha:
             rules = self.rules
             strategy = None
         if rules is None:
+            self._last_rejection = "no_rules"
             self.journal.append("constitution_error", {
                 "error": self.rules_error or "قانون اساسی بارگذاری نشد",
                 "source": str(constitution_path())})
@@ -237,13 +246,20 @@ class CoreAlpha:
         _advisor_used = False
         try:
             from ..live import event_advisor as _ea
+            if not _ea.advisor_enabled():
+                self._last_rejection = "advisor_disabled"
+            elif _ea.router_disabled():
+                self._last_rejection = "router_disabled"
             if _ea.advisor_enabled() and not _ea.router_disabled():
                 ev = _ea.detect_event_at(
                     candles, len(candles) - 1, symbol=self.cfg.symbol,
                     timeframe=str(self.cfg.interval))
+                if ev is None:
+                    self._last_rejection = "no_event"
                 if ev is not None:
                     rec = _ea.advise_event(
-                        ev, candles, cfg=self.cfg, equity=equity, write_log=True)
+                        ev, candles, cfg=self.cfg, equity=equity, write_log=True,
+                        log_path=_ea.live_log_path())
                     if rec.get("accepted") and rec.get("decision") in ("BUY", "SELL"):
                         locked = rec.get("locked") or {}
                         side = (Side.BUY if rec["decision"] == "BUY"
@@ -258,17 +274,26 @@ class CoreAlpha:
                                 "reason") or "model advisor event"),
                             confidence=0.6)
                         _advisor_used = True
+                        self._last_rejection = ""
+                    else:
+                        self._last_rejection = str(rec.get("reason_code") or "advisor_rejected")
         except Exception as exc:  # fail-closed: fall through to rules
+            self._last_rejection = "advisor_error"
             self.journal.append("advisor_error", {"error": str(exc)})
         if proposal is None and not _advisor_used:
+            self._last_rejection = "rules_no_trade"
             proposal = rules.evaluate(
                 candles, mark, self.cfg.symbol, equity,
                 self.store.state.trades_today, self.store.state.last_trade_ts,
                 time.time())
+        if proposal is not None:
+            self._last_rejection = ""
         if proposal is None:
+            self._last_rejection = (self._last_rejection or "no_proposal")
             self.journal.append("no_trade", {
                 "price": mark, "feed": self.feed.active,
-                "trades_today": self.store.state.trades_today})
+                "trades_today": self.store.state.trades_today,
+                "rejection": self._last_rejection})
             return None
 
         pid = self.spool.put("proposals", {
@@ -408,6 +433,7 @@ class CoreAlpha:
             "rules_version": (self.rules.constitution_version
                               if self.rules is not None else None),
             "rules_error": self.rules_error,
+            "last_rejection": self._last_rejection,
         }
 
 

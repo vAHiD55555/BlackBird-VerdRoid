@@ -142,6 +142,14 @@ def default_log_path() -> Path:
     return ROOT / "reports" / "model_advisor" / "calls.jsonl"
 
 
+def live_log_path() -> Path:
+    """Separate log for LIVE advisor calls (distinct from historical replay)."""
+    raw = (os.environ.get("BLACKBIRD_MODEL_ADVISOR_LIVE_LOG") or "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return ROOT / "reports" / "model_advisor" / "live_calls.jsonl"
+
+
 def selection_path() -> Path:
     raw = (os.environ.get("BLACKBIRD_MODEL_ADVISOR_SELECTION") or "").strip()
     if raw:
@@ -548,7 +556,8 @@ def advise_event(event: Event, candles: Sequence[Candle], *,
                  log_path: Optional[Path] = None,
                  equity: Optional[float] = None,
                  write_log: bool = True,
-                 now: Optional[float] = None) -> dict:
+                 now: Optional[float] = None,
+                 source: str = "live") -> dict:
     """Call the model for one event and return the full JSONL-ready record."""
     cfg = cfg or LiveConfig()
     costs = costs or CostModel.from_config(cfg)
@@ -594,6 +603,7 @@ def advise_event(event: Event, candles: Sequence[Candle], *,
         "ts": _iso(ts_now),
         "ts_epoch": round(ts_now, 3),
         "mode": "paper",
+        "source": str(source or "live"),
         "model": model_name,
         "free_model": model_name in FREE_MODELS,
         "latency_ms": reply.get("latency_ms", 0.0),
@@ -709,7 +719,8 @@ def model_selection_payload() -> dict:
 def advisor_payload(cfg: Any = None, *, limit: int = 20) -> dict:
     """Dashboard payload: active model, selection reason, recent calls, replay."""
     base = model_selection_payload()
-    calls = load_calls(limit=None)
+    # Live calls are kept in a separate log from historical replay.
+    calls = load_calls(path=live_log_path(), limit=None)
     last = calls[-1] if calls else None
     tokens_total = sum(int((c.get("tokens") or {}).get("total_tokens") or 0) for c in calls)
     lat = [float(c.get("latency_ms") or 0.0) for c in calls if c.get("latency_ms")]
@@ -741,7 +752,7 @@ def advisor_payload(cfg: Any = None, *, limit: int = 20) -> dict:
         "last_call": last,
         "recent_calls": calls[-max(1, int(limit)):],
         "replay": summary,
-        "log_path": str(default_log_path().relative_to(ROOT)) if str(default_log_path()).startswith(str(ROOT)) else str(default_log_path()),
+        "log_path": str(live_log_path().relative_to(ROOT)) if str(live_log_path()).startswith(str(ROOT)) else str(live_log_path()),
     }
 
 
@@ -902,7 +913,8 @@ def run_replay(candles_by_symbol: dict[str, list[Candle]], *,
             # ---- model call (event-driven, once per event) ----
             rec = advise_event(
                 ev, candles, cfg=cfg, costs=costs, rules=rules, model=model_name,
-                transport=transport, write_log=False, equity=model_eq, now=now)
+                transport=transport, write_log=False, equity=model_eq, now=now,
+                source="replay")
             calls.append(rec)
             token_sum += int((rec.get("tokens") or {}).get("total_tokens") or 0)
             if rec.get("latency_ms"):
@@ -1045,6 +1057,6 @@ __all__ = [
     "active_model", "advisor_payload", "append_call", "build_prompt",
     "call_workers_ai", "candles_from_rows", "cost_gate", "detect_event_at",
     "load_calls", "load_selection", "locked_plan", "model_selection_payload",
-    "parse_proposal", "run_replay", "scan_events", "simulate_exit",
+    "live_log_path", "parse_proposal", "run_replay", "scan_events", "simulate_exit",
     "trade_result", "validate_model",
 ]

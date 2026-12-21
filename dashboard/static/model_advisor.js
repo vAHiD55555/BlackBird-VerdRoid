@@ -85,10 +85,13 @@
       var m = rp.model_strategy || {};
       var r = rp.rule_strategy || {};
       body.appendChild(el("p", "onduty-quality",
-        "بازپخش روی داده واقعی — مدل در برابر قاعده‌محور (" + (rp.events || 0) + " رویداد)"));
+        "بازپخش فرضی روی دادهٔ تاریخی — مدل در برابر قاعده‌محور (" + (rp.events || 0) + " رویداد)"));
+      body.appendChild(el("p", "onduty-note",
+        "سودهای زیر نتیجهٔ شبیه‌سازی تاریخی با سرمایهٔ فرضی ۱۰٬۰۰۰ دلار هستند؛ " +
+        "سود زندهٔ کاغذی جداگانه و با سرمایهٔ واقعی کاغذی (~۹۹۹ دلار) محاسبه می‌شود."));
       var cmp = el("div", "onduty-rows");
-      cmp.appendChild(row("سود خالص مدل", money(m.net)));
-      cmp.appendChild(row("سود خالص قاعده‌محور", money(r.net)));
+      cmp.appendChild(row("سود خالص مدل (بازپخش فرضی)", money(m.net)));
+      cmp.appendChild(row("سود خالص قاعده‌محور (بازپخش فرضی)", money(r.net)));
       cmp.appendChild(row("کارمزد مدل / قاعده", money(m.fees) + " / " + money(r.fees)));
       cmp.appendChild(row("تعداد معامله مدل / قاعده", fa(m.trades, 0) + " / " + fa(r.trades, 0)));
       cmp.appendChild(row("نرخ برد مدل / قاعده",
