@@ -1,0 +1,133 @@
+name: Sync env to BotKeep
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/model-event-advisor
+
+permissions: {}
+
+concurrency:
+  group: botkeep-env-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Push repository variables and secrets to BotKeep
+        env:
+          BOTKEEP_API_KEY: ${{ secrets.BOTKEEP_API_KEY }}
+          SYNC_PORT: ${{ vars.PORT }}
+          SYNC_HOST: ${{ vars.HOST }}
+          SYNC_BLACKBIRD_MODE: ${{ vars.BLACKBIRD_MODE }}
+          SYNC_BLACKBIRD_BALANCE: ${{ vars.BLACKBIRD_BALANCE }}
+          SYNC_BLACKBIRD_PORT: ${{ vars.BLACKBIRD_PORT }}
+          SYNC_BLACKBIRD_FRAME_ANCESTORS: ${{ vars.BLACKBIRD_FRAME_ANCESTORS }}
+          SYNC_BLACKBIRD_OWNER_EMAIL: ${{ vars.BLACKBIRD_OWNER_EMAIL }}
+          SYNC_GOOGLE_AUTHORIZED_EMAILS: ${{ vars.GOOGLE_AUTHORIZED_EMAILS }}
+          SYNC_BLACKBIRD_FEED: ${{ vars.BLACKBIRD_FEED }}
+          SYNC_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          SYNC_APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+          SYNC_BLACKBIRD_SYMBOLS: ${{ vars.BLACKBIRD_SYMBOLS }}
+          SYNC_BLACKBIRD_AI_ROUTER_URL: ${{ vars.BLACKBIRD_AI_ROUTER_URL }}
+          SYNC_BLACKBIRD_AI_ROUTER_DISABLE: ${{ vars.BLACKBIRD_AI_ROUTER_DISABLE }}
+          SYNC_BLACKBIRD_MODEL_ADVISOR: ${{ vars.BLACKBIRD_MODEL_ADVISOR }}
+          SYNC_INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
+          SYNC_BLACKBIRD_USERS: ${{ secrets.BLACKBIRD_USERS }}
+          SYNC_BLACKBIRD_AI_ROUTER_TOKEN: ${{ secrets.BLACKBIRD_AI_ROUTER_TOKEN }}
+          SYNC_GITHUB_CLIENT_ID: ${{ secrets.GITHUB_CLIENT_ID }}
+          SYNC_GITHUB_CLIENT_SECRET: ${{ secrets.GITHUB_CLIENT_SECRET }}
+          SYNC_GITHUB_AUTHORIZED_LOGINS: ${{ secrets.GITHUB_AUTHORIZED_LOGINS }}
+          SYNC_GITHUB_OWNER_LOGIN: ${{ secrets.GITHUB_OWNER_LOGIN }}
+          SYNC_GITHUB_REDIRECT_URI: ${{ secrets.GITHUB_REDIRECT_URI }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.error, urllib.request, uuid
+
+          API = "https://api.botkeep.cloud/api/v1"
+          REPO = "vahid55555/blackbird-verdroid"
+          token = os.environ.get("BOTKEEP_API_KEY", "").strip()
+          if not token:
+              sys.exit("BOTKEEP_API_KEY is missing")
+
+          def call(method, path, body=None):
+              headers = {
+                  "Authorization": "Bearer " + token,
+                  "Accept": "application/json",
+                  "User-Agent": "blackbird-env-sync",
+              }
+              if body is not None:
+                  headers["Content-Type"] = "application/json"
+                  headers["Idempotency-Key"] = "env-sync-" + uuid.uuid4().hex[:20]
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(API + path, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=45) as response:
+                      raw = response.read().decode("utf-8", "replace")
+                      return response.status, json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as error:
+                  print(method, path, "failed:", error.code, error.read().decode("utf-8", "replace")[:300])
+                  raise
+
+          status, listing = call("GET", "/developer/workloads?limit=100")
+          workloads = listing.get("data") or listing.get("workloads") or []
+          candidates = []
+          for item in workloads:
+              if item.get("name") != "BlackBird":
+                  continue
+              detail = call("GET", "/developer/workloads/" + item["id"])[1]
+              source = detail.get("githubSource") or {}
+              repository = (source.get("repository") or detail.get("repository") or "").lower()
+              if repository == REPO or not repository:
+                  candidates.append(detail)
+          if not candidates:
+              sys.exit("BlackBird workload not found")
+          candidates.sort(key=lambda item: 0 if item.get("status") == "running" else 1)
+          workload_id = candidates[0]["id"]
+          print("Target workload:", workload_id)
+
+          items = [
+              ("PORT", False),
+              ("HOST", False),
+              ("BLACKBIRD_MODE", False),
+              ("BLACKBIRD_BALANCE", False),
+              ("BLACKBIRD_PORT", False),
+              ("BLACKBIRD_FRAME_ANCESTORS", False),
+              ("BLACKBIRD_OWNER_EMAIL", False),
+              ("GOOGLE_AUTHORIZED_EMAILS", False),
+              ("BLACKBIRD_FEED", False),
+              ("GOOGLE_CLIENT_ID", False),
+              ("INGEST_SECRET", True),
+              ("GITHUB_CLIENT_ID", True),
+              ("GITHUB_CLIENT_SECRET", True),
+              ("GITHUB_AUTHORIZED_LOGINS", True),
+              ("GITHUB_OWNER_LOGIN", True),
+              ("GITHUB_REDIRECT_URI", True),
+              ("APP_ORIGIN", False),
+              ("BLACKBIRD_SYMBOLS", False),
+              ("BLACKBIRD_USERS", True),
+              ("BLACKBIRD_AI_ROUTER_URL", False),
+              ("BLACKBIRD_AI_ROUTER_TOKEN", True),
+              ("BLACKBIRD_AI_ROUTER_DISABLE", False),
+              ("BLACKBIRD_MODEL_ADVISOR", False),
+          ]
+
+          changed = 0
+          skipped = 0
+          for key, is_secret in items:
+              value = os.environ.get("SYNC_" + key, "")
+              if not value:
+                  print("Skip empty:", key)
+                  skipped += 1
+                  continue
+              call(
+                  "PUT",
+                  "/developer/workloads/" + workload_id + "/environment",
+                  {"key": key, "value": value, "isSecret": is_secret},
+              )
+              print("Synced:", key)
+              changed += 1
+          print(f"Done. synced={changed} skipped={skipped}")
+          PY
