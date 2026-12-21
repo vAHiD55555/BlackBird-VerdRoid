@@ -231,8 +231,9 @@ def make_broker(cfg: LiveConfig, path=None):
         return ForexPaperBroker(
             cfg.balance,
             spread_bps=float(getattr(cfg, "forex_spread_bps", 8.0)),
-            maker_fee=cfg.maker_fee, taker_fee=cfg.taker_fee, path=fx_path,
+            path=fx_path,
             leverage=float(getattr(cfg, "forex_leverage", 50.0)),
+            commission_usd_per_lot=float(getattr(cfg, "forex_commission_usd_per_lot", 0.0)),
             swap_long_bps_per_day=float(getattr(cfg, "forex_swap_long_bps_per_day", 0.0)),
             swap_short_bps_per_day=float(getattr(cfg, "forex_swap_short_bps_per_day", 0.0)),
         )
