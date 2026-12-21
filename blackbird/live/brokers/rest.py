@@ -221,9 +221,10 @@ def make_broker(cfg: LiveConfig, path=None):
     choice = (cfg.broker or "auto").lower()
     market = infer_market(getattr(cfg, "symbol", "BTCUSDT"))
     if market == "forex":
-        if choice in ("bybit", "binance") and cfg.is_live:
+        if cfg.is_live:
             raise LiveError(
-                "بروکر زندهٔ فارکس وصل نیست؛ فقط forex_paper (Paper) فعال است.")
+                "فارکس فقط Paper است؛ هیچ بروکر زنده، اعتبارنامه یا سفارش واقعی مجاز نیست. "
+                "معاملهٔ زنده تا مسیر دارای مجوز رسمی فعال نمی‌شود.")
         fx_path = None
         if path is not None:
             p = Path(path)
