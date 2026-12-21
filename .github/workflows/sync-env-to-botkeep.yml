@@ -43,7 +43,7 @@ jobs:
           SYNC_GITHUB_OWNER_LOGIN: ${{ secrets.GITHUB_OWNER_LOGIN }}
           SYNC_GITHUB_REDIRECT_URI: ${{ secrets.GITHUB_REDIRECT_URI }}
         run: |
-          python3 - <<'PY'
+          python3 -u - <<'PY'
           import json, os, sys, time, urllib.error, urllib.request, uuid
 
           API = "https://api.botkeep.cloud/api/v1"
@@ -52,7 +52,7 @@ jobs:
           if not token:
               sys.exit("BOTKEEP_API_KEY is missing")
 
-          def call(method, path, body=None):
+          def call(method, path, body=None, idem=None):
               headers = {
                   "Authorization": "Bearer " + token,
                   "Accept": "application/json",
@@ -60,7 +60,7 @@ jobs:
               }
               if body is not None:
                   headers["Content-Type"] = "application/json"
-                  headers["Idempotency-Key"] = "env-sync-" + uuid.uuid4().hex[:20]
+                  headers["Idempotency-Key"] = idem or ("env-sync-" + uuid.uuid4().hex[:20])
               data = json.dumps(body).encode() if body is not None else None
               req = urllib.request.Request(API + path, data=data, headers=headers, method=method)
               try:
@@ -68,8 +68,8 @@ jobs:
                       raw = response.read().decode("utf-8", "replace")
                       return response.status, json.loads(raw) if raw else {}
               except urllib.error.HTTPError as error:
-                  print(method, path, "failed:", error.code, error.read().decode("utf-8", "replace")[:300])
-                  raise
+                  detail = error.read().decode("utf-8", "replace")[:300]
+                  raise RuntimeError(f"{method} {path} failed: {error.code} {detail}")
 
           status, listing = call("GET", "/developer/workloads?limit=100")
           workloads = listing.get("data") or listing.get("workloads") or []
@@ -87,18 +87,6 @@ jobs:
           candidates.sort(key=lambda item: 0 if item.get("status") == "running" else 1)
           workload_id = candidates[0]["id"]
           print("Target workload:", workload_id)
-
-          def wait_idle(workload_id):
-              terminal = {"complete", "completed", "failed", "error", "cancelled", "canceled"}
-              for _ in range(90):
-                  detail = call("GET", "/developer/workloads/" + workload_id)[1]
-                  operation = detail.get("operation") or {}
-                  phase = str(operation.get("phase") or "").lower()
-                  status = str(detail.get("status") or "").lower()
-                  if (not operation or phase in terminal) and status not in {"starting", "restarting", "stopping"}:
-                      return
-                  time.sleep(2)
-              raise RuntimeError("Timed out waiting for BotKeep operation to finish")
 
           items = [
               ("PORT", False),
@@ -134,13 +122,26 @@ jobs:
                   print("Skip empty:", key)
                   skipped += 1
                   continue
-              call(
-                  "PUT",
-                  "/developer/workloads/" + workload_id + "/environment",
-                  {"key": key, "value": value, "isSecret": is_secret},
-              )
-              wait_idle(workload_id)
+              idem = "env-sync-" + uuid.uuid4().hex[:20]
+              for attempt in range(1, 7):
+                  try:
+                      call(
+                          "PUT",
+                          "/developer/workloads/" + workload_id + "/environment",
+                          {"key": key, "value": value, "isSecret": is_secret},
+                          idem=idem,
+                      )
+                      break
+                  except RuntimeError as error:
+                      message = str(error)
+                      if attempt < 6 and (" 409 " in message or " 429 " in message):
+                          delay = 4 if " 409 " in message else 20
+                          print(f"Retry {key} after {delay}s:", message[:120])
+                          time.sleep(delay)
+                          continue
+                      raise
               print("Synced:", key)
               changed += 1
+              time.sleep(3)
           print(f"Done. synced={changed} skipped={skipped}")
           PY
