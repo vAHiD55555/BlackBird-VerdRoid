@@ -162,7 +162,7 @@ class TestBiquoteFeed(unittest.TestCase):
         with mock.patch.object(feeds_mod, "get_json", side_effect=fake_get):
             snapshot = feed.market("EURUSD")
         self.assertEqual(feed.active, "biquote")
-        self.assertEqual(feed.active_quality, "real")
+        self.assertEqual(feed.active_quality, "live_quote")
         self.assertAlmostEqual(snapshot.price, 1.068425, places=8)
         self.assertAlmostEqual(feed.last_quote["bid"], 1.06840)
 
@@ -190,6 +190,19 @@ class TestForexPaperBroker(unittest.TestCase):
         self.assertTrue(order.filled)
         pnl = b.close(10_000.0, 156.55, "target")
         self.assertGreater(pnl, 50.0)
+
+    def test_forex_commission_is_fixed_usd_per_lot(self):
+        b = ForexPaperBroker(10_000.0, spread_bps=0.0, leverage=50.0,
+                             commission_usd_per_lot=7.0)
+        from blackbird.models import Order, Side
+        order = Order(symbol="EURUSD", side=Side.BUY, quantity=100_000.0,
+                      price=1.087, maker=True)
+        b.submit(order)
+        self.assertAlmostEqual(b.cash, 9_993.0)
+        pnl = b.close(100_000.0, 1.087, "flat")
+        self.assertAlmostEqual(pnl, -7.0)
+        self.assertAlmostEqual(b.cash, 9_986.0)
+        self.assertAlmostEqual(b.fees, 14.0)
 
     def test_partial_close_preserves_remaining_forex_position(self):
         b = ForexPaperBroker(10_000.0, spread_bps=8.0, leverage=50.0)
