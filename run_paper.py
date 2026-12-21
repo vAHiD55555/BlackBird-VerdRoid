@@ -96,6 +96,27 @@ def main() -> int:
     else:
         feed_quality = "unavailable"
 
+    # Frankfurter is a daily reference-rate source, not a tradable FX quote.
+    # Do not let the strategy produce apparently executable Forex paper trades
+    # from daily mid/reference data. Until a fresh bid/ask-capable public FX
+    # adapter is installed and validated, fail closed before any paper cycle.
+    if cfg.market == "forex" and feed_quality != "real":
+        blocked = {
+            "cycles": 0,
+            "executed": 0,
+            "feed_active": active,
+            "feed_quality": feed_quality,
+            "promotable": False,
+            "market": cfg.market,
+            "blocked": True,
+            "reason": "forex_requires_fresh_tradable_quote_feed",
+            "probe_error": probe_err or None,
+            "journal": str(out),
+        }
+        print(json.dumps(blocked, ensure_ascii=False, indent=2))
+        print("BLOCKED: daily reference/synthetic/offline FX data cannot drive paper entries.")
+        return 3
+
     records = []
     for k in range(max(1, args.cycles)):
         result = run_once(cfg)
