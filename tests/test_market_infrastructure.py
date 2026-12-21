@@ -116,6 +116,22 @@ class TestForexPaperBroker(unittest.TestCase):
         pnl = b.close(10_000.0, 156.55, "target")
         self.assertGreater(pnl, 50.0)
 
+    def test_partial_close_preserves_remaining_forex_position(self):
+        b = ForexPaperBroker(10_000.0, spread_bps=8.0, leverage=50.0)
+        from blackbird.models import Order, Side
+        order = Order(symbol="EURUSD", side=Side.BUY, quantity=100_000.0,
+                      price=1.087, maker=True)
+        b.submit(order)
+        first = b.close(40_000.0, 1.090, "partial")
+        self.assertNotEqual(first, 0.0)
+        self.assertAlmostEqual(b.qty, 60_000.0)
+        self.assertEqual(b.position()["symbol"], "EURUSD")
+        self.assertAlmostEqual(b.position()["entry"], 1.087)
+        second = b.close(60_000.0, 1.091, "final")
+        self.assertNotEqual(second, 0.0)
+        self.assertEqual(b.qty, 0.0)
+        self.assertIsNone(b.position())
+
     def test_cross_pair_is_placeholder(self):
         b = ForexPaperBroker(10_000.0)
         from blackbird.models import Order, Side
