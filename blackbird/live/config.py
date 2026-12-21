@@ -106,7 +106,10 @@ class LiveConfig:
     plugin_risk_multiplier_min: float = 0.5
 
     # ابزارهای قابل‌انتخاب (کریپتو + فارکس) و پارامترهای Paper فارکس
+    # Forex paper line is OFF by default behind an explicit feature flag.
+    # It is public-quote paper-only: no live broker, no credentials, no real orders.
     symbols: list[str] = field(default_factory=lambda: ["BTCUSDT"])
+    forex_enabled: bool = False
     frankfurter_base_url: str = "https://api.frankfurter.dev/v1"
     forex_spread_bps: float = 8.0
     forex_commission_usd_per_lot: float = 0.0
@@ -194,6 +197,7 @@ class LiveConfig:
             plugins_enabled=_as_bool(env_or_json("PLUGINS_ENABLED", True), True),
             plugin_risk_multiplier_min=float(env_or_json("PLUGIN_RISK_MULTIPLIER_MIN", 0.5)),
             symbols=_symbols_value,
+            forex_enabled=_as_bool(env_or_json("FOREX_ENABLED", False), False),
             frankfurter_base_url=str(env_or_json("FRANKFURTER_BASE_URL", "https://api.frankfurter.dev/v1")),
             forex_spread_bps=float(env_or_json("FOREX_SPREAD_BPS", 8.0)),
             forex_commission_usd_per_lot=float(env_or_json("FOREX_COMMISSION_USD_PER_LOT", 0.0)),
@@ -247,6 +251,10 @@ class LiveConfig:
             errors.append("SYMBOL نباید خالی باشد")
         if not self.symbols:
             errors.append("SYMBOLS نباید خالی باشد")
+        if self.market == "forex" and not self.forex_enabled:
+            errors.append("خط فارکس خاموش است؛ برای فعال‌سازی صریح BLACKBIRD_FOREX_ENABLED=1 لازم است (فقط Paper)")
+        if self.market == "forex" and self.mode == "live":
+            errors.append("فارکس فقط Paper است؛ معاملهٔ زنده تا مسیر دارای مجوز رسمی فعال نمی‌شود")
         if self.market == "forex" and self.broker in ("bybit", "binance"):
             errors.append("بروکر کریپتو (bybit/binance) برای نماد فارکس قابل استفاده نیست؛ broker=forex_paper")
         if self.broker == "forex_paper" and self.market != "forex":
@@ -274,6 +282,17 @@ class LiveConfig:
     def market(self) -> str:
         """طبقهٔ بازار نماد فعال: crypto | forex."""
         return infer_market(self.symbol)
+
+    @property
+    def forex_commission_model(self) -> str:
+        """Label the Forex cost scenario honestly.
+
+        A zero or default commission is only a spread-only scenario, not a
+        verified broker cost. Any live Forex use needs a compliant licensed route.
+        """
+        return ("spread_only_unverified"
+                if self.forex_commission_usd_per_lot <= 0
+                else "spread_plus_commission")
 
     @property
     def instrument(self):
@@ -315,6 +334,8 @@ class LiveConfig:
             "daily_loss_limit": self.daily_loss_limit,
             "feed": self.feed,
             "broker": self.broker,
+            "forex_enabled": self.forex_enabled,
+            "forex_commission_model": self.forex_commission_model,
             "interval": self.interval,
             "has_keys": bool(self.api_key and self.api_secret),
             "plugins_enabled": self.plugins_enabled,
