@@ -20,13 +20,14 @@ Ported into the current Python engine as a separate strategy/rule set. Paper onl
 
 4. **Disaster stop = 6 x ATR(14) from entry.**
 
-5. **Trailing ladder**, R = 6 x ATR:
+5. **Trailing ladder**, R = 1.5 x ATR (trailing_r_mult, changed from 6.0):
    - below 1R: keep structural stop
    - at 1R: move stop to breakeven (entry)
    - at 2R: lock at least 1R profit, trail 1.5 x ATR behind best price
    - stop only tightens (never loosens)
 
-6. **BTCUSDT EMA(200) trend gate for longs**: longs only when BTC close > EMA(200).
+6. **BTCUSDT EMA(2400) trend gate for longs** (changed from 200):
+   longs only when BTC close > EMA(2400) on 1H bars (about 100 days).
 
 7. **Volatility target 45% annualised**, floor 0.3, cap 1.6.
    Drawdown throttle steps (pairs of dd threshold, exposure):

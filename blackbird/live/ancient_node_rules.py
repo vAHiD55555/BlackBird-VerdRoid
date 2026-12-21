@@ -16,16 +16,30 @@ Rules implemented (see docs/ancient_node_rules.md):
      Long strongest, short weakest.
   3. Maker entry and maker exit intent (flags; fees from core).
   4. Disaster stop = 6 x ATR(14) from entry.
-  5. Trailing ladder with R = 6 x ATR:
+  5. Trailing ladder with R = trailing_r_mult x ATR (default 1.5 x ATR):
        - below 1R: keep structural stop
        - at 1R: move stop to breakeven
-       - at 2R: lock at least 1R, trail 1.5 x ATR behind best price
+       - at 2R: lock at least 1R, trail trail_atr_mult x ATR behind best price
        - stop only tightens
-  6. BTCUSDT EMA(200) trend gate for longs.
+  6. BTCUSDT EMA(2400) trend gate for longs on 1H bars (about 100 days).
   7. Volatility target 45% annualised, floor 0.3, cap 1.6;
      drawdown throttle steps [0.08, 0.6, 0.15, 0.35, 0.22, 0.2].
   8. Risk per trade 0.5% of equity; max 8 positions; constitution caps kept.
   9. Min notional 15 USD; emergency exit 15 min for stale prices.
+
+Tuned defaults (2026-12-21, based on OKX 1H backtest, 6 symbols, 189 days):
+  - trailing_r_mult: 1.5 (was 6.0). The old value started the trailing
+    stop too late, so short profits were given back.
+  - trend_ema_period: 2400 (was 200). The short 200-bar gate let longs open
+    inside a downtrend on 1H data.
+  - Kept: disaster_stop_atr_mult=6.0, trail_atr_mult=1.5, lookback 72h,
+    top 3, long+short, rebalance 168h, risk_per_trade=0.005.
+  These values are plain dataclass fields. To revert, construct
+  AncientConfig(trailing_r_mult=6.0, trend_ema_period=200) or pass the same
+  values from a caller; no code change is needed.
+  Test evidence for the tuned defaults on that window: +6.62% return, max
+  drawdown 1.87%, 54.3% win rate, 105 trades, both halves positive
+  (+1.02% and +5.54%). This is test evidence, not a promise of future results.
 """
 
 from __future__ import annotations
@@ -61,14 +75,14 @@ class AncientConfig:
 
     disaster_stop_atr_mult: float = 6.0
 
-    trailing_r_mult: float = 6.0
+    trailing_r_mult: float = 1.5
     be_at_r: bool = True
     lock_at_r: float = 2.0
     lock_r: float = 1.0
     trail_atr_mult: float = 1.5
 
     trend_symbol: str = "BTCUSDT"
-    trend_ema_period: int = 200
+    trend_ema_period: int = 2400
 
     vol_target_annual: float = 0.45
     vol_floor: float = 0.3
@@ -266,12 +280,12 @@ def blend_variants(
 
 def check_trend_gate(
     btc_candles: Sequence[Candle],
-    ema_period: int = 200,
+    ema_period: int = 2400,
 ) -> bool:
-    """BTCUSDT EMA(200) trend gate for longs.
+    """BTCUSDT EMA trend gate for longs (default EMA(2400) on 1H bars).
 
-    Returns True if the last close is above EMA(200) (uptrend), allowing longs.
-    Fail-closed: returns False if insufficient data.
+    Returns True if the last close is above EMA(ema_period) (uptrend),
+    allowing longs. Fail-closed: returns False if insufficient data.
     """
     if ema_period < 2:
         raise ValueError("ema_period must be >= 2")

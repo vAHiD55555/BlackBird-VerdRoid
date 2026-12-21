@@ -56,6 +56,14 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg.max_positions, 8)
         self.assertAlmostEqual(cfg.disaster_stop_atr_mult, 6.0)
 
+    def test_tuned_defaults_pinned(self):
+        # Guard the measured OKX 1H defaults against silent revert.
+        cfg = AncientConfig()
+        self.assertAlmostEqual(cfg.trailing_r_mult, 1.5)
+        self.assertEqual(cfg.trend_ema_period, 2400)
+        self.assertAlmostEqual(cfg.disaster_stop_atr_mult, 6.0)
+        self.assertAlmostEqual(cfg.trail_atr_mult, 1.5)
+
     def test_vol_and_dd(self):
         cfg = AncientConfig()
         self.assertAlmostEqual(cfg.vol_target_annual, 0.45)
@@ -201,33 +209,33 @@ class TestDisasterStop(unittest.TestCase):
 class TestTrailingLadder(unittest.TestCase):
     def test_below_1r_keeps_stop(self):
         cfg = AncientConfig()
-        # R = 6*ATR = 12 (atr=2). price moved 5 (below 1R=12). keep stop=90
-        new = trailing_ladder_stop(100.0, 2.0, 105.0, 105.0, "BUY", 90.0, cfg)
+        # R = 1.5*ATR = 3 (atr=2). price moved 1 (below 1R=3). keep stop=90
+        new = trailing_ladder_stop(100.0, 2.0, 101.0, 101.0, "BUY", 90.0, cfg)
         self.assertAlmostEqual(new, 90.0)
 
     def test_at_1r_breakeven(self):
         cfg = AncientConfig()
-        # price moved 13 (>1R=12, <2R=24). move to breakeven 100, tighten from 90
-        new = trailing_ladder_stop(100.0, 2.0, 113.0, 113.0, "BUY", 90.0, cfg)
+        # price moved 4 (>1R=3, <2R=6). move to breakeven 100, tighten from 90
+        new = trailing_ladder_stop(100.0, 2.0, 104.0, 104.0, "BUY", 90.0, cfg)
         self.assertAlmostEqual(new, 100.0)
 
     def test_at_2r_lock_and_trail(self):
         cfg = AncientConfig()
-        # price moved 30 (>2R=24). lock 1R=12 -> 112; trail 1.5*atr=3 behind best 130 -> 127. max=127
-        new = trailing_ladder_stop(100.0, 2.0, 130.0, 130.0, "BUY", 90.0, cfg)
-        self.assertAlmostEqual(new, 127.0)
+        # price moved 8 (>2R=6). lock 1R=3 -> 103; trail 1.5*atr=3 behind best 108 -> 105. max=105
+        new = trailing_ladder_stop(100.0, 2.0, 108.0, 108.0, "BUY", 90.0, cfg)
+        self.assertAlmostEqual(new, 105.0)
 
     def test_stop_only_tightens(self):
         cfg = AncientConfig()
         # current stop 120, computed would be 100 -> keep 120
-        new = trailing_ladder_stop(100.0, 2.0, 105.0, 105.0, "BUY", 120.0, cfg)
+        new = trailing_ladder_stop(100.0, 2.0, 101.0, 101.0, "BUY", 120.0, cfg)
         self.assertGreaterEqual(new, 120.0)
 
     def test_short_side(self):
         cfg = AncientConfig()
-        # short entry 100, price moved down 30 (>2R). lock 1R -> 88; trail behind best (lowest) 70 + 3 = 73. min=73
-        new = trailing_ladder_stop(100.0, 2.0, 70.0, 70.0, "SELL", 110.0, cfg)
-        self.assertAlmostEqual(new, 73.0)
+        # short entry 100, price moved down 8 (>2R=6). lock 1R -> 97; trail behind best (lowest) 92 + 3 = 95. min=95
+        new = trailing_ladder_stop(100.0, 2.0, 92.0, 92.0, "SELL", 110.0, cfg)
+        self.assertAlmostEqual(new, 95.0)
 
 
 class TestSizing(unittest.TestCase):
