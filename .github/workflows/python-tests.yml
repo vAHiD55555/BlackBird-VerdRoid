@@ -1,4 +1,4 @@
-name: BlackBird Python tests
+name: BlackBird Python tests — FX guard
 
 on:
   push:
