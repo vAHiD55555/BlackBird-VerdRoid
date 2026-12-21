@@ -109,6 +109,7 @@ class LiveConfig:
     symbols: list[str] = field(default_factory=lambda: ["BTCUSDT"])
     frankfurter_base_url: str = "https://api.frankfurter.dev/v1"
     forex_spread_bps: float = 8.0
+    forex_commission_usd_per_lot: float = 0.0
     forex_leverage: float = 50.0
     forex_swap_long_bps_per_day: float = 0.0
     forex_swap_short_bps_per_day: float = 0.0
@@ -195,6 +196,7 @@ class LiveConfig:
             symbols=_symbols_value,
             frankfurter_base_url=str(env_or_json("FRANKFURTER_BASE_URL", "https://api.frankfurter.dev/v1")),
             forex_spread_bps=float(env_or_json("FOREX_SPREAD_BPS", 8.0)),
+            forex_commission_usd_per_lot=float(env_or_json("FOREX_COMMISSION_USD_PER_LOT", 0.0)),
             forex_leverage=float(env_or_json("FOREX_LEVERAGE", 50.0)),
             forex_swap_long_bps_per_day=float(env_or_json("FOREX_SWAP_LONG_BPS_PER_DAY", 0.0)),
             forex_swap_short_bps_per_day=float(env_or_json("FOREX_SWAP_SHORT_BPS_PER_DAY", 0.0)),
@@ -251,6 +253,8 @@ class LiveConfig:
             errors.append("broker=forex_paper فقط برای نمادهای فارکس است")
         if not (0 < self.forex_spread_bps <= 100):
             errors.append(f"FOREX_SPREAD_BPS خارج از بازه امن: {self.forex_spread_bps}")
+        if self.forex_commission_usd_per_lot < 0:
+            errors.append("FOREX_COMMISSION_USD_PER_LOT نمی‌تواند منفی باشد")
         if not (1 <= self.forex_leverage <= 500):
             errors.append(f"FOREX_LEVERAGE خارج از بازه امن: {self.forex_leverage}")
         if abs(self.forex_swap_long_bps_per_day) > 1000 or abs(self.forex_swap_short_bps_per_day) > 1000:
@@ -319,6 +323,7 @@ class LiveConfig:
             "instrument": self.instrument.to_dict(),
             "session": self.session_status(),
             "forex_spread_bps": self.forex_spread_bps,
+            "forex_commission_usd_per_lot": self.forex_commission_usd_per_lot,
             "forex_leverage": self.forex_leverage,
             "respect_market_session": self.respect_market_session,
         }
