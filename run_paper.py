@@ -39,6 +39,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+def _forex_feed_block_reason(market: str, feed_quality: str) -> str | None:
+    """Fail closed: daily reference/synthetic/offline data is not a tradable FX quote."""
+    if str(market or "").strip().lower() == "forex" and str(feed_quality or "").strip().lower() != "real":
+        return "forex_requires_fresh_tradable_quote_feed"
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="BlackBird Paper runner (Phase 2)")
     ap.add_argument("--symbol", default="BTCUSDT")
@@ -100,7 +107,7 @@ def main() -> int:
     # Do not let the strategy produce apparently executable Forex paper trades
     # from daily mid/reference data. Until a fresh bid/ask-capable public FX
     # adapter is installed and validated, fail closed before any paper cycle.
-    if cfg.market == "forex" and feed_quality != "real":
+    if _forex_feed_block_reason(cfg.market, feed_quality):
         blocked = {
             "cycles": 0,
             "executed": 0,
