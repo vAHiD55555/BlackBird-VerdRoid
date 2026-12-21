@@ -85,7 +85,7 @@ def instrument_for(symbol) -> Instrument:
         return Instrument(
             symbol=n, market="forex", base=base, quote=quote,
             feed_hint="biquote (live public bid/ask)", broker_hint="forex_paper",
-            data_quality="reference_real",
+            data_quality="live_quote",
         )
     if n.endswith("USDT") and len(n) > 4:
         base, quote = n[:-4], "USDT"
