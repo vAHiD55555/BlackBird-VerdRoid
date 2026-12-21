@@ -26,7 +26,7 @@ class TestInstruments(unittest.TestCase):
         self.assertEqual(infer_market("EURUSD"), "forex")
         self.assertEqual(infer_market("USDJPY"), "forex")
         self.assertEqual(instrument_for("EURUSD").broker_hint, "forex_paper")
-        self.assertEqual(instrument_for("EURUSD").feed_hint, "frankfurter")
+        self.assertEqual(instrument_for("EURUSD").feed_hint, "biquote (live public bid/ask)")
         self.assertEqual(instrument_for("BTCUSDT").broker_hint, "paper")
 
     def test_normalize_list(self):
