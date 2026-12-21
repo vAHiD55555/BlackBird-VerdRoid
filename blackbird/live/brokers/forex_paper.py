@@ -183,9 +183,18 @@ class ForexPaperBroker:
         self.cash += net
         self.fees += spread_cost + fee
         self.swaps += swap_cost
-        self.qty = 0.0
-        self.entry = 0.0
-        self.opened = 0.0
-        self.symbol = ""
+
+        # A partial close must leave the residual position intact.  Clearing
+        # the whole position here would silently erase exposure and corrupt
+        # subsequent equity/risk calculations.
+        remaining = abs(self.qty) - q
+        if remaining <= max(1e-12, abs(self.qty) * 1e-12):
+            self.qty = 0.0
+            self.entry = 0.0
+            self.opened = 0.0
+            self.symbol = ""
+        else:
+            self.qty = direction * remaining
+
         self._save()
         return net
