@@ -96,12 +96,12 @@
 
 ## وضعیت آزمون
 
-اجرای GitHub Actions روی commit کد/تست `6a1332965929a2eca6898219afecc1cf7ce047b8` موفق شد:
+اجرای GitHub Actions روی commit `a68ecacd8b5d793490bc730dbc14e768091d88c5` موفق شد:
 - کامپایل پایتون: موفق
-- ۱۸۶ آزمون: موفق در ۴٫۴۸۳ ثانیه
+- ۱۸۶ آزمون: موفق در ۴٫۶۵۶ ثانیه
 - نتیجه: `OK`
 
-گزارش اجرا: https://github.com/vAHiD55555/BlackBird-VerdRoid/actions/runs/50702030349
+گزارش اجرا: https://github.com/vAHiD55555/BlackBird-VerdRoid/actions/runs/50702112508
 
 ## مواردی که هنوز انجام نشده‌اند
 
