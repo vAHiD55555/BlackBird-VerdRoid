@@ -97,12 +97,12 @@
 
 ## وضعیت آزمون
 
-اجرای GitHub Actions روی commit `a68ecacd8b5d793490bc730dbc14e768091d88c5` موفق شد:
-- کامپایل پایتون: موفق
-- ۱۸۶ آزمون: موفق در ۴٫۶۵۶ ثانیه
+اجرای GitHub Actions روی commit `6b0481ed54a1be0da7736ca59f04c56dac5c41f6` موفق شد:
+- کامپایل ماژول‌های پایتون و اسکریپت تشخیصی: موفق
+- ۱۸۶ آزمون: موفق در ۳٫۸۰۳ ثانیه
 - نتیجه: `OK`
 
-گزارش اجرا: https://github.com/vAHiD55555/BlackBird-VerdRoid/actions/runs/50702112508
+گزارش اجرا: https://github.com/vAHiD55555/BlackBird-VerdRoid/actions/runs/50702214641
 
 ## مواردی که هنوز انجام نشده‌اند
 
