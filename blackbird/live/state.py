@@ -91,9 +91,10 @@ class Store:
         return time.strftime("%Y-%m-%d", time.gmtime())
 
     def _default(self) -> LiveState:
-        return LiveState(equity=self.cfg.balance, day=self._today(),
-                         start_of_day_equity=self.cfg.balance,
-                         peak_equity=self.cfg.balance)
+        start = float(getattr(self.cfg, "active_balance", self.cfg.balance))
+        return LiveState(equity=start, day=self._today(),
+                         start_of_day_equity=start,
+                         peak_equity=start)
 
     def _load(self) -> LiveState:
         if not self.path.exists():
@@ -103,12 +104,12 @@ class Store:
             closed = [ClosedTrade(**t) for t in d.get("closed", [])]
             op = d.get("open")
             self._open = dict(op) if isinstance(op, dict) else None
+            start = float(getattr(self.cfg, "active_balance", self.cfg.balance))
             st = LiveState(
-                equity=float(d.get("equity", self.cfg.balance)),
+                equity=float(d.get("equity", start)),
                 day=str(d.get("day", self._today())),
-                start_of_day_equity=float(d.get("start_of_day_equity",
-                                                self.cfg.balance)),
-                peak_equity=float(d.get("peak_equity", self.cfg.balance)),
+                start_of_day_equity=float(d.get("start_of_day_equity", start)),
+                peak_equity=float(d.get("peak_equity", start)),
                 trades_today=int(d.get("trades_today", 0)),
                 last_trade_ts=float(d.get("last_trade_ts", 0.0)),
                 halted=bool(d.get("halted", False)),
