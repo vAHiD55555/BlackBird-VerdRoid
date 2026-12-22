@@ -213,6 +213,42 @@ def _last_fx_quote(var_dir: Path) -> Optional[dict]:
     return quote
 
 
+def _journal_fx_symbols(var_dir: Path) -> List[str]:
+    """Forex symbols seen in fx_quote records of Forex journals only."""
+    journal_dir = var_dir / "journal"
+    if not journal_dir.exists():
+        return []
+    out: List[str] = []
+    for path in sorted(journal_dir.glob("*_forex.jsonl")):
+        if not path.is_file():
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                entry = json.loads(line)
+            except (ValueError, json.JSONDecodeError):
+                continue
+            if not isinstance(entry, dict) or entry.get("kind") != "fx_quote":
+                continue
+            payload = entry.get("payload")
+            if isinstance(payload, str):
+                try:
+                    payload = json.loads(payload)
+                except (ValueError, json.JSONDecodeError):
+                    continue
+            if not isinstance(payload, dict):
+                continue
+            symbol = normalize_symbol(payload.get("symbol"))
+            if symbol and infer_market(symbol) == "forex" and symbol not in out:
+                out.append(symbol)
+    return out
+
+
 def _spool_symbols(spool_root: Path) -> List[str]:
     out: List[str] = []
     proposals_dir = spool_root / "proposals"
@@ -256,6 +292,9 @@ def build_forex_overview(cfg: Optional[LiveConfig] = None,
     if broker_symbol and infer_market(broker_symbol) == "forex":
         observed_symbols.append(broker_symbol)
     for symbol in _spool_symbols(spool_root):
+        if symbol not in observed_symbols:
+            observed_symbols.append(symbol)
+    for symbol in _journal_fx_symbols(var_dir):
         if symbol not in observed_symbols:
             observed_symbols.append(symbol)
     symbols = list(configured_symbols)
