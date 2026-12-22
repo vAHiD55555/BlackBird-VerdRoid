@@ -51,6 +51,7 @@ class Tracker:
             "target": proposal.target,
             "opened": time.time(),
             "bars": 0,
+            "last_bar_ts": 0,
             "strategy": strategy_id,
             "risk": abs(proposal.entry - proposal.stop) * order.quantity,
             "risk_unit": abs(proposal.entry - proposal.stop),
@@ -90,13 +91,23 @@ class Tracker:
                 return new_stop
         return None
 
+    def _interval_seconds(self) -> float:
+        raw = str(getattr(self.cfg, "interval", "") or "").strip().lower()
+        try:
+            if raw.endswith("h"):
+                return float(raw[:-1]) * 3600.0
+            if raw.endswith("d"):
+                return float(raw[:-1]) * 86400.0
+            return float(raw) * 60.0
+        except ValueError:
+            return 0.0
+
     # ---------- بررسی خروج ----------
     def check(self, candle: Optional[Candle], mark: float,
               halted: bool = False) -> Optional[ClosedTrade]:
         pos = self.store._open
         if not pos:
             return None
-        pos["bars"] = int(pos.get("bars", 0)) + 1
         is_buy = pos["side"] == Side.BUY.value
         exit_price: Optional[float] = None
         reason = ""
@@ -105,6 +116,14 @@ class Tracker:
         opened_ts = float(pos.get("opened", 0.0) or 0.0)
         if candle is not None and opened_ts > 0 and candle.ts > 0 and float(candle.ts) < opened_ts:
             candle = None
+        # bars فقط با آمدن کندل جدید شمرده می‌شود؛ قبلاً هر فراخوانی (چند ثانیه)
+        # یک بار شمرده می‌شد و پوزیشن بعد از ۴ دقیقه به‌جای ۱۲ ساعت بسته می‌شد.
+        if candle is not None and candle.ts and candle.ts > 0:
+            last_bar_ts = float(pos.get("last_bar_ts", 0.0) or 0.0)
+            if float(candle.ts) > last_bar_ts:
+                pos["bars"] = int(pos.get("bars", 0)) + 1
+                pos["last_bar_ts"] = float(candle.ts)
+                self.store.set_open(pos)
 
         # ۱. Kill switch → خروج فوری در بازار
         if halted:
@@ -131,7 +150,11 @@ class Tracker:
                         exit_price, reason = target, "target"
 
         # ۴. توقف زمانی → بازار
-        if exit_price is None and pos["bars"] >= self.max_hold_bars:
+        elapsed = max(0.0, time.time() - float(pos.get("opened", 0.0) or 0.0))
+        interval_sec = self._interval_seconds()
+        max_hold_sec = self.max_hold_bars * interval_sec
+        if exit_price is None and (pos["bars"] >= self.max_hold_bars
+                                   or (max_hold_sec > 0 and elapsed >= max_hold_sec)):
             exit_price, reason = mark, "time"
 
         # به‌روزرسانی trailing (اگر هنوز باز است)
