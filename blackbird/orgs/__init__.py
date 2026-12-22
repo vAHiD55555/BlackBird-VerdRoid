@@ -12,6 +12,13 @@ from .audit import TaxAssetsAuditOrg
 from .planning import PlanningBudgetOrg
 from .research import ResearchRebuildInnovationOrg
 
+# Register the read-only Forex dashboard endpoints on the server handler.
+try:
+    from ..live.forex_dashboard import install_dashboard_patch as _install_forex_dashboard_patch
+    _install_forex_dashboard_patch()
+except Exception:
+    pass
+
 __all__ = [
     "ResearchRebuildInnovationOrg",
     "PlanningBudgetOrg",

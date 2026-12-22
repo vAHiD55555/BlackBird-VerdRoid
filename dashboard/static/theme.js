@@ -63,4 +63,16 @@
       if (!stored()) apply(null);
     });
   }
+
+  // Dedicated Forex paper tab: load its own script so the main dashboard
+  // files stay untouched.
+  try {
+    if (!document.querySelector('script[data-forex-tab]')) {
+      var forexScript = document.createElement("script");
+      forexScript.src = "/static/forex.js?v=3.5.0";
+      forexScript.defer = true;
+      forexScript.setAttribute("data-forex-tab", "1");
+      (document.head || document.documentElement).appendChild(forexScript);
+    }
+  } catch (err) { /* Forex tab stays hidden if loader fails. */ }
 })();
