@@ -68,6 +68,29 @@ class TestAdapters(unittest.TestCase):
         with patch("blackbird.live.feeds.get_json", return_value=payload):
             self.assertEqual(BybitFeed(retry_delay=0).ticker("BTCUSDT"), 48123.4)
 
+    def test_bybit_pagination_fills_short_pages(self):
+        """Short or empty pages keep paging back until the request is filled."""
+        times = _series(4, end=NOW - 60)
+        calls = []
+
+        def fake(url, **kwargs):
+            calls.append(url)
+            if "end=" not in url:
+                return _bybit_kline(times[-1:])  # short first page
+            end_ms = int(url.split("end=")[1].split("&")[0])
+            older = [t for t in times if int(t * MS) < end_ms]
+            if not older:
+                return {"result": {"list": []}}
+            if len(calls) == 2:
+                return {"result": {"list": []}}  # one transient empty page
+            return _bybit_kline([older[-1]])
+
+        with patch("blackbird.live.feeds.get_json", side_effect=fake):
+            rows = BybitFeed(clock=lambda: NOW, retry_delay=0).candles(
+                "BTCUSDT", "5", 4)
+        self.assertEqual([r.ts for r in rows], times)
+        self.assertGreaterEqual(len(calls), 5)
+
     def test_okx_candles_sorted_and_seconds(self):
         times = _series()
         with patch("blackbird.live.feeds.get_json",

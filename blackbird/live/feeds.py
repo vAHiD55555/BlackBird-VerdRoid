@@ -201,6 +201,7 @@ class BybitFeed(_HttpFeed):
         out: List[Candle] = []
         end_ms: Optional[int] = None
         oldest: Optional[float] = None
+        empty_retries = 2
         while len(out) < want:
             need = min(self.MAX_PER_REQUEST, want - len(out))
             url = (f"{self.BASE}/v5/market/kline?category=linear"
@@ -212,15 +213,25 @@ class BybitFeed(_HttpFeed):
             data = self._get(url)
             rows = (data or {}).get("result", {}).get("list") or []
             if not rows:
+                if empty_retries > 0:
+                    empty_retries -= 1
+                    delay = max(0.0, float(self.retry_delay))
+                    if self._sleep is not None:
+                        self._sleep(delay)
+                    elif delay:
+                        time.sleep(delay)
+                    continue
                 break
+            empty_retries = 2
             batch = [_candle(r[0], r[1], r[2], r[3], r[4], r[5]) for r in rows]
-            out.extend(batch)
             batch_oldest = min(c.ts for c in batch)
             if oldest is not None and batch_oldest >= oldest:
-                break
+                break  # no older data: this page repeats what we have
+            out.extend(batch)
             oldest = batch_oldest
-            if len(rows) < need:
-                break
+            # A short page does not mean the history is finished: keep paging
+            # back from its oldest candle until the request is filled or an
+            # empty page (after retries) shows there is no older data.
             end_ms = int(batch_oldest * 1000) - 1
         return self._normalise(out, interval, want)
 
