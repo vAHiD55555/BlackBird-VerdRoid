@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .config import LiveConfig
+from .instruments import infer_market
 
 KINDS = ("proposals", "decisions", "verdicts", "orders", "outcomes")
 
@@ -25,7 +26,10 @@ KINDS = ("proposals", "decisions", "verdicts", "orders", "outcomes")
 class Spool:
     def __init__(self, cfg: LiveConfig) -> None:
         self.cfg = cfg
-        self.root = cfg.var_dir / "spool"
+        # Forex gets its own spool so its halt/events/heartbeats never touch
+        # or block the main BlackBird paper engine.
+        spool_name = "spool_forex" if infer_market(getattr(cfg, "symbol", "")) == "forex" else "spool"
+        self.root = cfg.var_dir / spool_name
         self.root.mkdir(parents=True, exist_ok=True)
         for k in KINDS:
             (self.root / k).mkdir(parents=True, exist_ok=True)

@@ -56,7 +56,8 @@ def _forex_feature_block_reason(market: str, forex_enabled: bool) -> str | None:
 def main() -> int:
     ap = argparse.ArgumentParser(description="BlackBird Paper runner (Phase 2)")
     ap.add_argument("--symbol", default="BTCUSDT")
-    ap.add_argument("--balance", type=float, default=10_000.0)
+    ap.add_argument("--balance", type=float, default=None,
+                    help="override balance; Forex uses BLACKBIRD_FOREX_BALANCE unless given")
     ap.add_argument("--feed", default="auto", choices=["auto", "live", "bybit", "okx", "bitget", "mexc", "binance", "frankfurter", "biquote", "synthetic"])
     ap.add_argument("--broker", default="paper", help="paper-only runner; forex symbols auto-select forex_paper, live brokers are refused")
     ap.add_argument("--interval", default="5")
@@ -79,8 +80,14 @@ def main() -> int:
         [cfg.symbol] + list(getattr(cfg, "symbols", []) or []), cfg.symbol)
     # hard safety: paper runner can never reach a live broker;
     # forex symbols use the Paper forex broker (spark/spread/margin accounting)
-    cfg.broker = "forex_paper" if infer_market(cfg.symbol) == "forex" else "paper"
-    cfg.balance = args.balance
+    market = infer_market(cfg.symbol)
+    cfg.broker = "forex_paper" if market == "forex" else "paper"
+    # Forex has its own budget and never changes the main paper balance.
+    if args.balance is not None:
+        if market == "forex":
+            cfg.forex_balance = float(args.balance)
+        else:
+            cfg.balance = float(args.balance)
     cfg.feed = args.feed
     cfg.interval = args.interval
     cfg.ensure_dirs()
@@ -93,6 +100,7 @@ def main() -> int:
             "cycles": 0, "executed": 0, "market": cfg.market,
             "blocked": True, "reason": flag_block, "promotable": False,
             "forex_enabled": False,
+            "forex_balance": cfg.forex_balance,
             "cost_model": getattr(cfg, "forex_commission_model", ""),
         }
         print(json.dumps(blocked, ensure_ascii=False, indent=2))
@@ -180,6 +188,8 @@ def main() -> int:
         "promotable": feed_quality == "real",
         "market": cfg.market,
         "forex_enabled": bool(getattr(cfg, "forex_enabled", False)),
+        "forex_balance": cfg.forex_balance,
+        "active_balance": cfg.active_balance,
         "cost_model": (getattr(cfg, "forex_commission_model", "")
                        if cfg.market == "forex" else None),
         "session": cfg.session_status(),

@@ -230,7 +230,7 @@ def make_broker(cfg: LiveConfig, path=None):
             p = Path(path)
             fx_path = p.with_name("broker_forex_paper.json")
         return ForexPaperBroker(
-            cfg.balance,
+            float(getattr(cfg, "active_balance", cfg.forex_balance)),
             spread_bps=float(getattr(cfg, "forex_spread_bps", 8.0)),
             path=fx_path,
             leverage=float(getattr(cfg, "forex_leverage", 50.0)),
