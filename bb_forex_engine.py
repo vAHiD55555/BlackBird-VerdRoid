@@ -27,7 +27,7 @@ from blackbird.live.instruments import infer_market, normalize_symbol  # noqa: E
 from blackbird.live.journal import DiskJournal  # noqa: E402
 from blackbird.cores.supervisor import run_once  # noqa: E402
 
-DEFAULT_FOREX_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
+DEFAULT_FOREX_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY", "XAUUSD")
 FOREX_INTERVAL = "60"
 FOREX_FEED = "frankfurter"
 CYCLE_SECONDS = max(15, int(os.environ.get("FOREX_CYCLE_SECONDS", "60") or 60))
@@ -77,11 +77,15 @@ def forex_cfg(base: Optional[LiveConfig] = None,
 
 
 def build_fx_quote(cfg: Optional[LiveConfig], symbol: str, price: float,
-                   source: str = FOREX_FEED, now: Optional[float] = None) -> dict:
+                   source: str = FOREX_FEED, now: Optional[float] = None,
+                   quality: str = "reference_real",
+                   timestamp: Optional[str] = None,
+                   age_seconds: float = 0.0) -> dict:
     """Build one honest Forex quote payload for the ``fx_quote`` journal kind.
 
-    Frankfurter is a daily reference rate, not a tradable bid/ask quote.
-    Bid/ask/spread stay None; no number is invented.
+    Frankfurter is a daily reference rate (reference_real); the gold feed is
+    an indicative live spot quote (live_quote). Bid/ask/spread stay None
+    because these sources do not provide them; no number is invented.
     """
     now = float(now if now is not None else time.time())
     return {
@@ -92,9 +96,10 @@ def build_fx_quote(cfg: Optional[LiveConfig], symbol: str, price: float,
         "price": float(price),
         "spread_bps": None,
         "source": str(source or FOREX_FEED),
-        "quality": "reference_real",
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
-        "age_seconds": 0.0,
+        "quality": str(quality or "reference_real"),
+        "timestamp": (str(timestamp) if timestamp else
+                      time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))),
+        "age_seconds": float(age_seconds or 0.0),
         "commission_model": (getattr(cfg, "forex_commission_model", "")
                              if cfg is not None else None),
         "paper_only": True,
@@ -112,7 +117,19 @@ def append_fx_quotes(cfg: LiveConfig, feed: Any, journal: DiskJournal,
             if price <= 0:
                 raise ValueError(f"invalid price for {symbol}")
             source = getattr(feed, "active", None) or FOREX_FEED
-            payload = build_fx_quote(cfg, symbol, price, source=source, now=now)
+            quality = getattr(feed, "active_quality", None) or "reference_real"
+            meta = getattr(feed, "last_quote", None)
+            ts = None
+            age = 0.0
+            if isinstance(meta, dict) and normalize_symbol(meta.get("symbol")) == normalize_symbol(symbol):
+                ts = meta.get("timestamp") or None
+                try:
+                    age = float(meta.get("age_seconds") or 0.0)
+                except (TypeError, ValueError):
+                    age = 0.0
+            payload = build_fx_quote(cfg, symbol, price, source=source, now=now,
+                                     quality=quality, timestamp=ts,
+                                     age_seconds=age)
             journal.append("fx_quote", payload)
             quotes.append(payload)
         except Exception as exc:  # one bad symbol must not stop the others

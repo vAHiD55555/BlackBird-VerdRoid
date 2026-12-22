@@ -55,6 +55,11 @@ def is_forex_symbol(symbol) -> bool:
     return base_ok and quote_ok
 
 
+def is_metal_symbol(symbol) -> bool:
+    """True for metal-vs-USD symbols such as XAUUSD/XAGUSD."""
+    return normalize_symbol(symbol) in METAL_SYMBOLS
+
+
 def infer_market(symbol) -> str:
     return "forex" if is_forex_symbol(symbol) else "crypto"
 
@@ -82,10 +87,12 @@ def instrument_for(symbol) -> Instrument:
     n = normalize_symbol(symbol) or "BTCUSDT"
     if is_forex_symbol(n):
         base, quote = split_forex_symbol(n)
+        metal = base in ("XAU", "XAG")
         return Instrument(
             symbol=n, market="forex", base=base, quote=quote,
-            feed_hint="frankfurter", broker_hint="forex_paper",
-            data_quality="reference_real",
+            feed_hint=(("gold-api/xaus" if metal else "frankfurter")),
+            broker_hint="forex_paper",
+            data_quality="live_quote" if metal else "reference_real",
         )
     if n.endswith("USDT") and len(n) > 4:
         base, quote = n[:-4], "USDT"
@@ -116,7 +123,6 @@ def normalize_instruments(value, fallback: str = "BTCUSDT") -> List[str]:
         raw = []
     elif isinstance(value, str):
         raw = value.replace(";", ",").split(",")
-        # فاصله هم جداکننده محسوب می‌شود
         expanded: List[str] = []
         for part in raw:
             expanded.extend(str(part).split())
