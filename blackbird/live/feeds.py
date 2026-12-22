@@ -192,14 +192,37 @@ class BybitFeed(_HttpFeed):
             raise LiveError("bybit: empty ticker")
         return float(rows[0]["lastPrice"])
 
+    MAX_PER_REQUEST = 1000
+
     def candles(self, symbol: str, interval: str, limit: int) -> List[Candle]:
-        data = self._get(
-            f"{self.BASE}/v5/market/kline?category=linear"
-            f"&symbol={urllib_quote(symbol)}"
-            f"&interval={_interval_label(interval, 'minutes')}&limit={limit}")
-        rows = (data or {}).get("result", {}).get("list") or []
-        out = [_candle(r[0], r[1], r[2], r[3], r[4], r[5]) for r in rows]
-        return self._normalise(out, interval, limit)
+        """کندل‌ها؛ Bybit در هر درخواست حداکثر ۱۰۰۰ کندل می‌دهد،
+        پس برای تاریخچهٔ بلندتر صفحه‌به‌صفحه عقب می‌رویم."""
+        want = max(1, int(limit))
+        out: List[Candle] = []
+        end_ms: Optional[int] = None
+        oldest: Optional[float] = None
+        while len(out) < want:
+            need = min(self.MAX_PER_REQUEST, want - len(out))
+            url = (f"{self.BASE}/v5/market/kline?category=linear"
+                   f"&symbol={urllib_quote(symbol)}"
+                   f"&interval={_interval_label(interval, 'minutes')}"
+                   f"&limit={need}")
+            if end_ms is not None:
+                url += f"&end={end_ms}"
+            data = self._get(url)
+            rows = (data or {}).get("result", {}).get("list") or []
+            if not rows:
+                break
+            batch = [_candle(r[0], r[1], r[2], r[3], r[4], r[5]) for r in rows]
+            out.extend(batch)
+            batch_oldest = min(c.ts for c in batch)
+            if oldest is not None and batch_oldest >= oldest:
+                break
+            oldest = batch_oldest
+            if len(rows) < need:
+                break
+            end_ms = int(batch_oldest * 1000) - 1
+        return self._normalise(out, interval, want)
 
 
 # ---------- Binance (legacy, explicit only) ----------
