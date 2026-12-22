@@ -119,7 +119,8 @@ class ForexJournalTests(unittest.TestCase):
         self.assertEqual(journal.path, tmp / "journal" / "alpha_forex.jsonl")
 
         now = time.time()
-        prices = {"EURUSD": 1.0871, "GBPUSD": 1.2634, "USDJPY": 157.25}
+        prices = {"EURUSD": 1.0871, "GBPUSD": 1.2634, "USDJPY": 157.25,
+                  "XAUUSD": 3590.7}
         feed = FakeFeed(prices)
         out = engine.append_fx_quotes(fx, feed, journal, fx.symbols, now=now)
         self.assertEqual([q["symbol"] for q in out["quotes"]], fx.symbols)
@@ -128,7 +129,7 @@ class ForexJournalTests(unittest.TestCase):
 
         lines = [json.loads(x) for x in journal.path.read_text(
             encoding="utf-8").splitlines() if x.strip()]
-        self.assertEqual(len(lines), 3)
+        self.assertEqual(len(lines), 4)
         for line in lines:
             self.assertEqual(line["kind"], "fx_quote")
             payload = json.loads(line["payload"])
@@ -153,12 +154,15 @@ class ForexJournalTests(unittest.TestCase):
                 "BLACKBIRD_FOREX_BALANCE": "100"}, clear=False):
             overview = build_forex_overview(cfg=server_cfg, now=now)
         self.assertEqual(overview["configured_symbols"], [])
-        self.assertEqual(overview["symbols"], ["EURUSD", "GBPUSD", "USDJPY"])
+        self.assertEqual(overview["symbols"],
+                         ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"])
         self.assertIsNone(overview["waiting_reason"])
         quote = overview["last_quote"]
-        self.assertEqual(quote["symbol"], "USDJPY")
-        self.assertAlmostEqual(quote["mid"], 157.25)
+        self.assertEqual(quote["symbol"], "XAUUSD")
+        self.assertAlmostEqual(quote["mid"], 3590.7)
         self.assertEqual(quote["source"], "frankfurter")
+        self.assertEqual(quote["quality"], "reference_real")
+        self.assertEqual(len(overview["quotes"]), 4)
 
         self.assertEqual(main_before, {p: p.read_bytes() for p in main_before})
 
@@ -178,7 +182,8 @@ class ForexCycleIsolationTests(unittest.TestCase):
         fx = engine.forex_cfg(LiveConfig(
             symbol="BTCUSDT", balance=1000.0, forex_balance=100.0,
             forex_enabled=True, var_dir=tmp))
-        feed = FakeFeed({"EURUSD": 1.0871, "GBPUSD": 1.2634, "USDJPY": 157.25})
+        feed = FakeFeed({"EURUSD": 1.0871, "GBPUSD": 1.2634, "USDJPY": 157.25,
+                         "XAUUSD": 3590.7})
         journal = DiskJournal(fx, "alpha")
 
         def fake_runner(cfg):
@@ -195,15 +200,16 @@ class ForexCycleIsolationTests(unittest.TestCase):
                 "proposal", {"symbol": cfg.symbol})
             broker = make_broker(cfg, cfg.var_dir / "broker_paper.json")
             if broker.position() is None:
+                qty = 1000.0 if cfg.symbol != "XAUUSD" else 0.01
                 broker.submit(Order(symbol=cfg.symbol, side=Side.BUY,
-                                    quantity=1000.0, price=feed.prices[cfg.symbol],
+                                    quantity=qty, price=feed.prices[cfg.symbol],
                                     maker=True))
             return {"executed": True}
 
         out = engine.run_forex_cycle(fx, feed, journal, fx.symbols,
                                      cycle_runner=fake_runner)
-        self.assertEqual(len(out["quotes"]), 3)
-        self.assertEqual(len(out["results"]), 3)
+        self.assertEqual(len(out["quotes"]), 4)
+        self.assertEqual(len(out["results"]), 4)
         self.assertEqual(out["errors"], [])
 
         self.assertEqual(before, {p: p.read_bytes() for p in watched})
@@ -215,7 +221,7 @@ class ForexCycleIsolationTests(unittest.TestCase):
         self.assertTrue((tmp / "broker_forex_paper.json").exists())
         self.assertTrue((tmp / "journal" / "alpha_forex.jsonl").exists())
         proposals = list((tmp / "spool_forex" / "proposals").glob("*.json"))
-        self.assertEqual(len(proposals), 3)
+        self.assertEqual(len(proposals), 4)
         broker_data = json.loads((tmp / "broker_forex_paper.json").read_text(
             encoding="utf-8"))
         self.assertEqual(broker_data["symbol"], "EURUSD")
@@ -226,12 +232,13 @@ class ForexCycleIsolationTests(unittest.TestCase):
 
 
 class ForexEngineConfigTests(unittest.TestCase):
-    def test_engine_defaults_are_paper_forex_majors_only(self):
-        self.assertEqual(engine.forex_symbols(), ["EURUSD", "GBPUSD", "USDJPY"])
+    def test_engine_defaults_are_paper_forex_pairs_and_gold(self):
+        self.assertEqual(engine.forex_symbols(),
+                         ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"])
         with mock.patch.dict(os.environ, {
                 "BLACKBIRD_SYMBOLS": "BTCUSDT,ETHUSDT,SOLUSDT"}, clear=False):
             self.assertEqual(engine.forex_symbols(),
-                             ["EURUSD", "GBPUSD", "USDJPY"])
+                             ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"])
         cfg = engine.forex_cfg(LiveConfig(
             symbol="BTCUSDT", balance=1000.0, forex_balance=100.0,
             forex_enabled=True))
@@ -239,7 +246,8 @@ class ForexEngineConfigTests(unittest.TestCase):
         self.assertEqual(cfg.broker, "forex_paper")
         self.assertEqual(cfg.feed, "frankfurter")
         self.assertEqual(cfg.interval, "60")
-        self.assertEqual(cfg.symbols, ["EURUSD", "GBPUSD", "USDJPY"])
+        self.assertEqual(cfg.symbols,
+                         ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"])
         self.assertTrue(all(infer_market(s) == "forex" for s in cfg.symbols))
 
     def test_launcher_spawns_separate_forex_engine(self):
