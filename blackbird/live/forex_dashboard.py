@@ -167,16 +167,15 @@ def _proposal_levels(spool_root: Path, symbol: str, side: str,
     return fallback
 
 
-def _last_fx_quote(var_dir: Path) -> Optional[dict]:
-    """Newest fx_quote payload from Forex journals only (*_forex.jsonl)."""
+def _fx_quote_payloads(var_dir: Path):
+    """Yield fx_quote payload dicts from Forex journals only (*_forex.jsonl)."""
     journal_dir = var_dir / "journal"
     if not journal_dir.exists():
-        return None
+        return
     files = sorted(
         (p for p in journal_dir.glob("*_forex.jsonl") if p.is_file()),
         key=lambda p: p.stat().st_mtime,
     )
-    quote: Optional[dict] = None
     for path in files:
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
@@ -197,20 +196,46 @@ def _last_fx_quote(var_dir: Path) -> Optional[dict]:
                     payload = json.loads(payload)
                 except (ValueError, json.JSONDecodeError):
                     continue
-            if not isinstance(payload, dict):
-                continue
-            quote = {
-                "symbol": str(payload.get("symbol") or ""),
-                "bid": _as_float(payload.get("bid")),
-                "ask": _as_float(payload.get("ask")),
-                "mid": _as_float(payload.get("mid")),
-                "spread_bps": _as_float(payload.get("spread_bps")),
-                "source": payload.get("source"),
-                "timestamp": payload.get("timestamp"),
-                "age_seconds": _as_float(payload.get("age_seconds")),
-                "commission_model": payload.get("commission_model"),
-            }
+            if isinstance(payload, dict):
+                yield payload
+
+
+def _quote_from_payload(payload: dict) -> dict:
+    return {
+        "symbol": str(payload.get("symbol") or ""),
+        "bid": _as_float(payload.get("bid")),
+        "ask": _as_float(payload.get("ask")),
+        "mid": _as_float(payload.get("mid")),
+        "spread_bps": _as_float(payload.get("spread_bps")),
+        "source": payload.get("source"),
+        "quality": payload.get("quality"),
+        "timestamp": payload.get("timestamp"),
+        "age_seconds": _as_float(payload.get("age_seconds")),
+        "commission_model": payload.get("commission_model"),
+    }
+
+
+def _last_fx_quote(var_dir: Path) -> Optional[dict]:
+    """Newest fx_quote payload from Forex journals only (*_forex.jsonl)."""
+    quote: Optional[dict] = None
+    for payload in _fx_quote_payloads(var_dir):
+        quote = _quote_from_payload(payload)
     return quote
+
+
+def _latest_fx_quotes(var_dir: Path) -> List[dict]:
+    """Latest fx_quote per symbol, in first-seen order, from Forex journals."""
+    by_symbol: dict = {}
+    order: List[str] = []
+    for payload in _fx_quote_payloads(var_dir):
+        quote = _quote_from_payload(payload)
+        symbol = normalize_symbol(quote["symbol"])
+        if not symbol:
+            continue
+        if symbol not in by_symbol:
+            order.append(symbol)
+        by_symbol[symbol] = quote
+    return [by_symbol[s] for s in order]
 
 
 def _journal_fx_symbols(var_dir: Path) -> List[str]:
@@ -375,6 +400,7 @@ def build_forex_overview(cfg: Optional[LiveConfig] = None,
         }
 
     last_quote = _last_fx_quote(var_dir)
+    latest_quotes = _latest_fx_quotes(var_dir)
 
     if not enabled:
         waiting_reason = "forex_disabled"
@@ -436,6 +462,7 @@ def build_forex_overview(cfg: Optional[LiveConfig] = None,
         "configured_symbols": configured_symbols,
         "observed_symbols": observed_symbols,
         "last_quote": last_quote,
+        "quotes": latest_quotes,
         "waiting_reason": waiting_reason,
         "data_available": bool(
             state_present or broker_present or closed or last_quote),

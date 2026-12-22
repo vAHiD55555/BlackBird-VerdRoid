@@ -15,6 +15,14 @@
     waiting_for_forex_symbol: "هنوز نماد فارکس تنظیم نشده است؛ خط فارکس در انتظار نماد فارکس است.",
     waiting_for_live_quote: "در انتظار مظنهٔ زندهٔ فارکس؛ هیچ عددی جعل نمی‌شود."
   };
+  var QUALITY = {
+    reference_real: "نرخ مرجع روزانه (reference) — قابل معاملهٔ زنده نیست",
+    live_quote: "مظنهٔ زندهٔ شاخص (indicative live quote)",
+    real: "مظنهٔ زندهٔ بازار (real)",
+    synthetic_fallback: "دادهٔ ساختگی (فقط آزمایشی)",
+    unavailable: "نامشخص"
+  };
+  function quality(v) { return QUALITY[v] || (v || "—"); }
 
   function $(id) { return document.getElementById(id); }
   function fa(v) { return faNum.format(Number(v) || 0); }
@@ -100,7 +108,7 @@
     '    <div class="kv" id="forexPositionBody"></div>',
     '  </article>',
     '  <article class="card card-pad-lg searchable">',
-    '    <div class="card-head"><div><h3 class="card-title">نماد و مظنهٔ زندهٔ فارکس</h3><p class="card-sub">آخرین مظنهٔ Bid/Ask ثبت‌شده در ژورنال فارکس</p></div><span class="pill" id="forexQuotePill">—</span></div>',
+    '    <div class="card-head"><div><h3 class="card-title">نماد و مظنهٔ زندهٔ فارکس</h3><p class="card-sub">آخرین مظنهٔ ثبت‌شده در ژورنال فارکس؛ کیفیت داده صادقانه برچسب‌گذاری می‌شود (نرخ مرجع یا مظنهٔ زنده)</p></div><span class="pill" id="forexQuotePill">—</span></div>',
     '    <div class="kv" id="forexQuoteBody"></div>',
     '  </article>',
     '</div>',
@@ -223,24 +231,27 @@
 
     var symbols = (fx.symbols || []).join(" · ") || "تنظیم نشده";
     var quote = fx.last_quote;
+    var quotes = (Array.isArray(fx.quotes) && fx.quotes.length) ? fx.quotes : (quote ? [quote] : []);
     var quotePill = $("forexQuotePill");
     if (quotePill) {
-      quotePill.className = "pill " + (quote ? "pill-ok" : "pill-warn");
-      quotePill.textContent = quote ? "مظنه موجود" : "در انتظار مظنه";
+      quotePill.className = "pill " + (quotes.length ? "pill-ok" : "pill-warn");
+      quotePill.textContent = quotes.length ? (int(quotes.length) + " مظنه") : "در انتظار مظنه";
     }
     var quotePairs = [
       ["وضعیت فعال‌سازی", enabled ? "روشن" : "خاموش"],
       ["نماد(های) فارکس", symbols]
     ];
-    if (quote) {
-      quotePairs.push(["نماد مظنه", quote.symbol || "—"]);
-      quotePairs.push(["Bid", quote.bid == null ? "—" : String(quote.bid)]);
-      quotePairs.push(["Ask", quote.ask == null ? "—" : String(quote.ask)]);
-      quotePairs.push(["Mid", quote.mid == null ? "—" : String(quote.mid)]);
-      quotePairs.push(["اسپرد", quote.spread_bps == null ? "—" : fa(quote.spread_bps) + " bps"]);
-      quotePairs.push(["منبع", quote.source || "—"]);
-      quotePairs.push(["زمان", quote.timestamp || "—"]);
-      quotePairs.push(["سن مظنه", quote.age_seconds == null ? "—" : int(quote.age_seconds) + " ثانیه"]);
+    if (quotes.length) {
+      quotes.forEach(function (q) {
+        var qsym = q.symbol || "—";
+        quotePairs.push([qsym + " · Mid", q.mid == null ? "—" : String(q.mid)]);
+        quotePairs.push([qsym + " · Bid/Ask", (q.bid == null ? "—" : String(q.bid)) + " / " + (q.ask == null ? "—" : String(q.ask))]);
+        quotePairs.push([qsym + " · اسپرد", q.spread_bps == null ? "—" : fa(q.spread_bps) + " bps"]);
+        quotePairs.push([qsym + " · کیفیت داده", quality(q.quality)]);
+        quotePairs.push([qsym + " · منبع", q.source || "—"]);
+        quotePairs.push([qsym + " · زمان", q.timestamp || "—"]);
+        quotePairs.push([qsym + " · سن مظنه", q.age_seconds == null ? "—" : int(q.age_seconds) + " ثانیه"]);
+      });
     } else {
       quotePairs.push(["مظنهٔ زنده", "ثبت نشده — در انتظار مظنهٔ زندهٔ فارکس"]);
     }
