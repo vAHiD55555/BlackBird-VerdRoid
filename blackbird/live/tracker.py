@@ -100,6 +100,11 @@ class Tracker:
         is_buy = pos["side"] == Side.BUY.value
         exit_price: Optional[float] = None
         reason = ""
+        # فقط کندلی که بعد از ورود شروع شده می‌تواند حد ضرر یا حد سود را فعال کند.
+        # کندل جاری ممکن است high/low قبل از ورود را داشته باشد و خروج جعلی بسازد.
+        opened_ts = float(pos.get("opened", 0.0) or 0.0)
+        if candle is not None and opened_ts > 0 and candle.ts > 0 and float(candle.ts) < opened_ts:
+            candle = None
 
         # ۱. Kill switch → خروج فوری در بازار
         if halted:
