@@ -194,6 +194,23 @@ class BybitFeed(_HttpFeed):
 
     MAX_PER_REQUEST = 1000
 
+    def _kline_page(self, url: str):
+        """One kline page; Bybit rate limits arrive as retCode 10006/10018
+        in a 200 response with an empty list, so treat them as retryable."""
+        def once():
+            data = self._get(url)
+            code = str((data or {}).get("retCode", 0))
+            if code in ("10006", "10018"):
+                raise LiveError(f"bybit kline retCode {code}", status=429)
+            if code not in ("0", "None"):
+                raise LiveError(
+                    f"bybit kline retCode {code}: "
+                    f"{(data or {}).get('retMsg', '')}", status=400)
+            return data
+        return with_retries(
+            once, attempts=max(1, self.retry_attempts),
+            delay=max(0.0, self.retry_delay), sleep=self._sleep)
+
     def candles(self, symbol: str, interval: str, limit: int) -> List[Candle]:
         """کندل‌ها؛ Bybit در هر درخواست حداکثر ۱۰۰۰ کندل می‌دهد،
         پس برای تاریخچهٔ بلندتر صفحه‌به‌صفحه عقب می‌رویم."""
@@ -210,12 +227,12 @@ class BybitFeed(_HttpFeed):
                    f"&limit={need}")
             if end_ms is not None:
                 url += f"&end={end_ms}"
-            data = self._get(url)
+            data = self._kline_page(url)
             rows = (data or {}).get("result", {}).get("list") or []
             if not rows:
                 if empty_retries > 0:
+                    delay = max(0.0, float(self.retry_delay)) * (2 ** (2 - empty_retries))
                     empty_retries -= 1
-                    delay = max(0.0, float(self.retry_delay))
                     if self._sleep is not None:
                         self._sleep(delay)
                     elif delay:

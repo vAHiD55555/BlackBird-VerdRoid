@@ -91,6 +91,22 @@ class TestAdapters(unittest.TestCase):
         self.assertEqual([r.ts for r in rows], times)
         self.assertGreaterEqual(len(calls), 5)
 
+    def test_bybit_rate_limit_code_is_retried(self):
+        """retCode 10006 (rate limit) is a retryable error, not empty history."""
+        times = _series(3)
+        answers = [
+            {"retCode": 10006, "retMsg": "Too many visits", "result": {"list": []}},
+            _bybit_kline(times),
+        ]
+
+        def fake(url, **kwargs):
+            return answers.pop(0)
+
+        with patch("blackbird.live.feeds.get_json", side_effect=fake):
+            rows = BybitFeed(clock=lambda: NOW, retry_delay=0,
+                             retry_attempts=2).candles("BTCUSDT", "5", 3)
+        self.assertEqual([r.ts for r in rows], times)
+
     def test_okx_candles_sorted_and_seconds(self):
         times = _series()
         with patch("blackbird.live.feeds.get_json",
