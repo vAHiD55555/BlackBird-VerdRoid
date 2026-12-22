@@ -58,6 +58,11 @@ def start_engine():
     return spawn("bb_engine.py", {"INGEST_URL": "http://127.0.0.1:" + PUBLIC_PORT + "/ingest", "PROXY_TO": INTERNAL_URL})
 
 
+def start_forex_engine():
+    # Separate paper-only Forex loop; its cfg keeps it apart from crypto files.
+    return spawn("bb_forex_engine.py", {})
+
+
 def tunnel_token():
     tok = (os.environ.get("CLOUDFLARE_TUNNEL_TOKEN") or os.environ.get("CLOUDFLARED_TOKEN") or "").strip()
     if tok:
@@ -100,6 +105,7 @@ def start_tunnel():
 dashboard = spawn("run_dashboard_orig.py", {"PORT": INTERNAL_PORT})
 gate = start_gate()
 engine = start_engine()
+forex_engine = start_forex_engine()
 tunnel = start_tunnel()
 
 if not dashboard and not gate:
@@ -117,6 +123,9 @@ while True:
     if engine is not None and engine.poll() is not None:
         print("[boot] engine exited; restarting it", flush=True)
         engine = start_engine()
+    if forex_engine is not None and forex_engine.poll() is not None:
+        print("[boot] forex engine exited; restarting it", flush=True)
+        forex_engine = start_forex_engine()
     if tunnel is not None and tunnel.poll() is not None:
         print("[boot] tunnel exited; restarting it", flush=True)
         time.sleep(5)
