@@ -110,6 +110,9 @@ class LiveConfig:
     # It is public-quote paper-only: no live broker, no credentials, no real orders.
     symbols: list[str] = field(default_factory=lambda: ["BTCUSDT"])
     forex_enabled: bool = False
+    # The Forex paper line runs on its own USD budget, separate from the main
+    # BlackBird paper balance. It never reads or changes ``balance``.
+    forex_balance: float = 100.0
     frankfurter_base_url: str = "https://api.frankfurter.dev/v1"
     forex_spread_bps: float = 8.0
     forex_commission_usd_per_lot: float = 0.0
@@ -198,6 +201,7 @@ class LiveConfig:
             plugin_risk_multiplier_min=float(env_or_json("PLUGIN_RISK_MULTIPLIER_MIN", 0.5)),
             symbols=_symbols_value,
             forex_enabled=_as_bool(env_or_json("FOREX_ENABLED", False), False),
+            forex_balance=float(env_or_json("FOREX_BALANCE", 100.0)),
             frankfurter_base_url=str(env_or_json("FRANKFURTER_BASE_URL", "https://api.frankfurter.dev/v1")),
             forex_spread_bps=float(env_or_json("FOREX_SPREAD_BPS", 8.0)),
             forex_commission_usd_per_lot=float(env_or_json("FOREX_COMMISSION_USD_PER_LOT", 0.0)),
@@ -217,6 +221,8 @@ class LiveConfig:
             errors.append(f"MODE نامعتبر: {self.mode!r} (باید paper یا live باشد)")
         if self.balance <= 0:
             errors.append(f"BALANCE باید مثبت باشد: {self.balance}")
+        if self.forex_balance <= 0:
+            errors.append(f"FOREX_BALANCE باید مثبت باشد: {self.forex_balance}")
         if not (0 < self.risk_per_trade <= 0.1):
             errors.append(f"RISK_PER_TRADE خارج از بازه امن: {self.risk_per_trade}")
         if not (0 < self.max_position_fraction <= 1.0):
@@ -295,6 +301,13 @@ class LiveConfig:
                 else "spread_plus_commission")
 
     @property
+    def active_balance(self) -> float:
+        """Budget for the active market: Forex budget only for Forex."""
+        if self.market == "forex":
+            return float(self.forex_balance)
+        return float(self.balance)
+
+    @property
     def instrument(self):
         return instrument_for(self.symbol)
 
@@ -329,6 +342,8 @@ class LiveConfig:
             "mode": self.mode,
             "symbol": self.symbol,
             "balance": self.balance,
+            "forex_balance": self.forex_balance,
+            "active_balance": self.active_balance,
             "risk_per_trade": self.risk_per_trade,
             "max_trades_day": self.max_trades_day,
             "daily_loss_limit": self.daily_loss_limit,
