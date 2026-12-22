@@ -209,6 +209,13 @@ def cycle(cfg_obj: LiveConfig, feed) -> dict:
         error = f"ingest {exc.code}"
     except Exception as exc:  # noqa: BLE001
         error = f"ingest {type(exc).__name__}: {exc}"
+    # Shadow advisor: asks the model once per new bar and only logs the
+    # answer. It runs in the background and never touches the trade.
+    try:
+        from blackbird.live.advisor_shadow import maybe_shadow_call
+        maybe_shadow_call(cfg_obj, feed)
+    except Exception:
+        pass
     record = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(time.time() - t0, 2),
               "executed": bool(result and result.get("executed")),
               "worst": verdict.get("worst"), "snapshot": snap, "error": error.strip(),
