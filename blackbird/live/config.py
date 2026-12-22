@@ -113,6 +113,7 @@ class LiveConfig:
     forex_balance: float = 100.0
     frankfurter_base_url: str = "https://api.frankfurter.dev/v1"
     forex_spread_bps: float = 8.0
+    forex_commission_usd_per_lot: float = 0.0
     forex_leverage: float = 50.0
     forex_swap_long_bps_per_day: float = 0.0
     forex_swap_short_bps_per_day: float = 0.0
@@ -201,6 +202,7 @@ class LiveConfig:
             forex_balance=float(env_or_json("FOREX_BALANCE", 100.0)),
             frankfurter_base_url=str(env_or_json("FRANKFURTER_BASE_URL", "https://api.frankfurter.dev/v1")),
             forex_spread_bps=float(env_or_json("FOREX_SPREAD_BPS", 8.0)),
+            forex_commission_usd_per_lot=float(env_or_json("FOREX_COMMISSION_USD_PER_LOT", 0.0)),
             forex_leverage=float(env_or_json("FOREX_LEVERAGE", 50.0)),
             forex_swap_long_bps_per_day=float(env_or_json("FOREX_SWAP_LONG_BPS_PER_DAY", 0.0)),
             forex_swap_short_bps_per_day=float(env_or_json("FOREX_SWAP_SHORT_BPS_PER_DAY", 0.0)),
@@ -323,7 +325,8 @@ class LiveConfig:
         return self.round_trip_cost_for(maker_entry=False)
 
     def ensure_dirs(self) -> None:
-        for sub in ("spool", "logs", "journal", "bank"):
+        spool = "spool_forex" if self.market == "forex" else "spool"
+        for sub in (spool, "logs", "journal", "bank"):
             (self.var_dir / sub).mkdir(parents=True, exist_ok=True)
 
     def redacted(self) -> dict:
