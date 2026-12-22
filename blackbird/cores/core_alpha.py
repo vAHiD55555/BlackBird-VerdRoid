@@ -339,6 +339,15 @@ class CoreAlpha:
             confidence=round(confidence, 4))
         return proposal
 
+    def _equity_at(self, mark: float) -> float:
+        """ارزش حساب با قیمت این نماد؛ اگر پوزیشن باز از نماد دیگری است،
+        از قیمت ورود آن استفاده کن تا سود/زیان موهومی ساخته نشود."""
+        op = self.store._open
+        if op and str(op.get("symbol") or "") != str(self.cfg.symbol):
+            entry = float(op.get("entry") or self.broker.entry or mark)
+            return self.broker.equity(entry)
+        return self.broker.equity(mark)
+
     # ---------- گام ۱: مشاهده + پیشنهاد ----------
     def prepare(self) -> Optional[dict]:
         self.store.roll_day()
@@ -346,7 +355,7 @@ class CoreAlpha:
         candles = self.feed.candles(self.cfg.symbol, self.cfg.interval,
                                     self.cfg.klines)
         mark = data.price
-        equity = self.broker.equity(mark)
+        equity = self._equity_at(mark)
         self.store.mark(equity)
 
         # مدیریت پوزیشن باز (خروج) پیش از هر ورودی جدید
@@ -356,7 +365,7 @@ class CoreAlpha:
             closed = self.tracker.check(
                 candles[-1] if candles else None, mark, halted=halted_now)
             if closed is not None:
-                self.store.mark(self.broker.equity(mark))
+                self.store.mark(self._equity_at(mark))
                 if opened_strategy:
                     self.bank.record_result(opened_strategy, closed.r_multiple,
                                             closed.pnl)
@@ -585,7 +594,7 @@ class CoreAlpha:
         strat = self.last.get("strategy") if self.last else None
         self.tracker.register(prop, order, pid,
                               strat.id if strat else None)
-        self.store.mark(self.broker.equity(self.last["mark"]))
+        self.store.mark(self._equity_at(self.last["mark"]))
         self.store.save()
         self.spool.put("orders", {
             "symbol": order.symbol, "side": order.side.value,
