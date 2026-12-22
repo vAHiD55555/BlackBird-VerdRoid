@@ -3,10 +3,11 @@
 حالت‌ها (``BLACKBIRD_FEED``):
 
 * ``auto`` / ``live`` — زنجیرهٔ واقعی کریپتو: bybit → okx → bitget → mexc
-  (هیچ سنتتیکی در زنجیره نیست)؛ برای نماد فارکس در همین حالت‌ها مسیر
-  فرانکفورتر (نرخ مرجع روزانه، فقط Paper تحلیلی) انتخاب می‌شود.
+  (هیچ سنتتیکی در زنجیره نیست)؛ برای نماد فارکس، Biquote با Bid/Ask تازه
+  انتخاب می‌شود و Frankfurter فقط با انتخاب صریح برای نرخ مرجع تحلیلی در دسترس است.
 * ``bybit`` / ``okx`` / ``bitget`` / ``mexc`` / ``binance`` — فقط همان منبع
 * ``frankfurter`` — فقط نرخ مرجع روزانهٔ فارکس (reference_real، نه مظنهٔ معامله)
+* ``biquote`` — quote عمومی Bid/Ask فارکس (live_quote؛ فقط Paper)
 * ``synthetic`` — فقط وقتی صریحاً خواسته شود
 
 اگر منبعِ صریح شکست بخورد خطا بالا می‌رود؛ هرگز دادهٔ ساختگی جای دادهٔ بازار را
@@ -28,8 +29,8 @@ from .instruments import is_forex_symbol, normalize_symbol, split_forex_symbol
 
 # ترتیب زنجیرهٔ خودکار کریپتو؛ همهٔ آن‌ها عمومی و بدون کلید هستند.
 DEFAULT_CHAIN = ("bybit", "okx", "bitget", "mexc")
-LIVE_SOURCES = frozenset(DEFAULT_CHAIN) | {"binance"}
-VALID_MODES = frozenset({"auto", "live", "synthetic", "frankfurter"}) | LIVE_SOURCES
+LIVE_SOURCES = frozenset(DEFAULT_CHAIN) | {"binance", "biquote"}
+VALID_MODES = frozenset({"auto", "live", "synthetic", "frankfurter", "biquote"}) | LIVE_SOURCES
 
 
 @dataclass
@@ -384,6 +385,101 @@ class FrankfurterFeed:
         return list(points)
 
 
+class BiquoteFeed(_HttpFeed):
+    """Biquote public FX quotes: live bid/ask plus mid-based OHLC.
+
+    This is a third-party indicative FX/CFD feed (source field is retained).
+    It is used for Paper research only; it is not an execution venue.
+    """
+
+    name = "biquote"
+    BASE = "https://biquote.io"
+    MAX_QUOTE_AGE_SEC = 60.0
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.last_quote: Optional[dict] = None
+
+    @staticmethod
+    def _parse_time(value) -> float:
+        from datetime import datetime
+        raw = str(value or "").strip()
+        if not raw:
+            raise LiveError("biquote: missing quote timestamp")
+        try:
+            return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+        except ValueError as exc:
+            raise LiveError(f"biquote: invalid timestamp {raw!r}") from exc
+
+    def ticker(self, symbol: str) -> float:
+        data = self._get(f"{self.BASE}/api/{urllib_quote(normalize_symbol(symbol))}?allowStale=false")
+        if not isinstance(data, dict):
+            raise LiveError("biquote: invalid ticker payload")
+        if str(data.get("marketState", "")).lower() != "open":
+            raise LiveError(f"biquote: market not open ({data.get('marketState')})")
+        if bool(data.get("stale")):
+            raise LiveError("biquote: stale quote")
+        import math
+        bid, ask = float(data.get("bid", 0)), float(data.get("ask", 0))
+        mid = float(data.get("mid") or ((bid + ask) / 2.0 if bid > 0 and ask > 0 else 0))
+        if not all(map(math.isfinite, (bid, ask, mid))) or bid <= 0 or ask < bid or mid <= 0:
+            raise LiveError("biquote: invalid bid/ask/mid")
+        ts = self._parse_time(data.get("timestamp"))
+        age = max(0.0, self._clock() - ts)
+        reported_age = data.get("quoteAgeSeconds")
+        if reported_age is not None:
+            age = max(age, float(reported_age))
+        if age > self.MAX_QUOTE_AGE_SEC or ts > self._clock() + 5.0:
+            raise LiveError(f"biquote: quote too old or future-dated ({age:.1f}s)")
+        self.last_quote = {
+            "symbol": normalize_symbol(symbol), "bid": bid, "ask": ask, "mid": mid,
+            "spread": ask - bid, "spread_bps": ((ask - bid) / mid) * 10000.0,
+            "timestamp": ts, "age_seconds": age, "source": str(data.get("source") or "unknown"),
+            "market_state": "open",
+        }
+        return mid
+
+    @staticmethod
+    def _interval(interval: str) -> str:
+        raw = str(interval or "5").strip().lower()
+        if raw.isdigit():
+            raw = f"{int(raw)}m"
+        if raw == "d":
+            raw = "1d"
+        if raw == "h":
+            raw = "1h"
+        if raw not in {"1m", "5m", "15m", "30m", "1h", "4h", "1d"}:
+            raise LiveError(f"biquote: unsupported timeframe {interval!r}")
+        return raw
+
+    def candles(self, symbol: str, interval: str, limit: int) -> List[Candle]:
+        from datetime import datetime
+        import math
+        tf = self._interval(interval)
+        data = self._get(
+            f"{self.BASE}/api/{urllib_quote(normalize_symbol(symbol))}/ohlc"
+            f"?interval={tf}&limit={max(1, min(1000, int(limit)))}")
+        bars = (data or {}).get("bars") or []
+        rows: List[Candle] = []
+        for bar in bars:
+            # Closed bars only. Backfilled bars may be bid/last rather than mid.
+            if bar.get("isOpen") or bar.get("backfilled"):
+                continue
+            try:
+                ts = datetime.fromisoformat(
+                    str(bar["openTime"]).replace("Z", "+00:00")).timestamp()
+                o, h, l, close = (float(bar[k]) for k in ("open", "high", "low", "close"))
+                if not all(map(math.isfinite, (o, h, l, close))):
+                    continue
+                if min(o, h, l, close) <= 0 or h < max(o, close, l) or l > min(o, close, h):
+                    continue
+                # FX trade volume is not supplied; never substitute tickVolume as volume.
+                rows.append(Candle(ts=ts, open=o, high=h, low=l, close=close, volume=0.0))
+            except (KeyError, TypeError, ValueError):
+                continue
+        return self._normalise(rows, tf, limit)
+
+
 class SyntheticFeed:
     """منبع داخلی — فقط وقتی صریحاً به‌عنوان منبع پیکربندی شود."""
 
@@ -430,6 +526,7 @@ _SOURCE_FACTORIES = {
     "okx": OkxFeed,
     "bitget": BitgetFeed,
     "mexc": MexcFeed,
+    "biquote": BiquoteFeed,
 }
 
 
@@ -473,7 +570,11 @@ class AutoFeed:
                    or os.environ.get("BLACKBIRD_FRANKFURTER_BASE_URL", "")
                    or "https://api.frankfurter.dev/v1")
         self._frankfurter = FrankfurterFeed(fx_base)
+        self._biquote = BiquoteFeed(timeout=timeout, retry_attempts=retry_attempts,
+                                    retry_delay=retry_delay, max_age_sec=max_age_sec,
+                                    clock=self._clock, sleep=sleep)
         self._synthetic = SyntheticFeed()
+        self.last_quote: Optional[dict] = None
 
         kwargs = dict(timeout=timeout, retry_attempts=retry_attempts,
                       retry_delay=retry_delay, max_age_sec=max_age_sec,
@@ -506,6 +607,8 @@ class AutoFeed:
     def active_quality(self) -> str:
         if self.active == "frankfurter":
             return "reference_real"
+        if self.active == "biquote":
+            return "live_quote"
         if self.active in LIVE_SOURCES:
             return "real"
         if self.active == "synthetic":
@@ -538,6 +641,7 @@ class AutoFeed:
             "stale_after_sec": self.stale_after_sec,
             "failures": self._failures,
             "sources": self.sources,
+            "last_quote": dict(self.last_quote) if self.last_quote else None,
         }
 
     def _record_success(self, source: str) -> None:
@@ -556,9 +660,12 @@ class AutoFeed:
     def _feeds_for(self, symbol: str) -> List[Feed]:
         if self.mode == "synthetic":
             return [self._synthetic]  # type: ignore[list-item]
-        # فارکس: در حالت‌های auto/live/frankfurter همیشه فرانکفورتر (مرجع روزانه).
-        if is_forex_symbol(symbol) and self.mode in ("auto", "live", "frankfurter"):
-            return [self._frankfurter]  # type: ignore[list-item]
+        # فارکس عملیاتی فقط از quote تازهٔ Bid/Ask استفاده می‌کند.
+        # Frankfurter فقط با انتخاب صریح برای تحلیل مرجع روزانه در دسترس است.
+        if is_forex_symbol(symbol) and self.mode in ("auto", "live"):
+            return [self._biquote]  # type: ignore[list-item]
+        if is_forex_symbol(symbol) and self.mode == "biquote":
+            return [self._biquote]  # type: ignore[list-item]
         if self.mode == "frankfurter":
             return [self._frankfurter]  # type: ignore[list-item]
         return list(self._chain)
@@ -573,6 +680,7 @@ class AutoFeed:
                 errors.append(f"{feed.name}: {exc}")
                 continue
             self._record_success(feed.name)
+            self.last_quote = dict(getattr(feed, "last_quote", None) or {}) or None
             return price
         raise self._fail(errors)
 
@@ -616,9 +724,11 @@ class AutoFeed:
     def market(self, symbol: str) -> MarketData:
         """تیکر + کندل از یک منبع واحد (بدون ترکیب منابع در یک عکس)."""
         errors: List[str] = []
+        self.last_quote = None
         for feed in self._feeds_for(symbol):
             try:
                 price = float(feed.ticker(symbol))
+                self.last_quote = dict(getattr(feed, "last_quote", None) or {}) or None
                 rows = feed.candles(symbol, self.interval, 20)
                 if not rows:
                     raise LiveError(f"{feed.name}: empty candles")
@@ -630,8 +740,10 @@ class AutoFeed:
             vwap = sum(closes) / len(closes)
             dev = (price - vwap) / max(1e-9, vwap)
             trend = "up" if dev > 0.0015 else ("down" if dev < -0.0015 else "range")
-            return MarketData(symbol=symbol, price=round(price, 2),
-                              vwap=round(vwap, 2), trend=trend,
+            # FX prices need pip precision; two decimals would corrupt EURUSD/GBPUSD.
+            digits = 8 if is_forex_symbol(symbol) else 2
+            return MarketData(symbol=symbol, price=round(price, digits),
+                              vwap=round(vwap, digits), trend=trend,
                               timestamp=time.time())
         raise self._fail(errors)
 

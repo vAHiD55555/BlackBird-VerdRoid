@@ -14,6 +14,7 @@ from typing import List, Optional, Sequence
 from ..models import Proposal, Side
 from .config import LiveConfig
 from .feeds import Candle
+from .instruments import is_forex_symbol, normalize_symbol, split_forex_symbol
 
 
 @dataclass
@@ -87,10 +88,14 @@ class RuleBook:
         self.cfg = cfg
         self.rules = rules or RuleConfig()
         self.last_rejection: Optional[Rejection] = None
+        # Forex overrides the crypto fee fraction with observed spread + commission.
+        self.cost_override: Optional[float] = None
 
     # ---------- ابزار ----------
     def cost_price(self, price: float) -> float:
         """هزینهٔ رفت‌وبرگشت + بافر لغزش، برحسب قیمت."""
+        if self.cost_override is not None:
+            return price * float(self.cost_override)
         return price * self.cfg.round_trip_cost
 
     def edge(self, fast: float, slow: float) -> float:
@@ -186,6 +191,15 @@ class RuleBook:
             return 0.0
         budget = equity * self.cfg.risk_per_trade * max(0.0, risk_multiplier)
         qty = budget / risk_per_unit
-        cap = (equity * self.cfg.max_position_fraction) / proposal.entry
+        if is_forex_symbol(proposal.symbol):
+            # Forex units are base-currency units; cap margin, not notional,
+            # with the same max_position_fraction discipline and leverage.
+            pair = split_forex_symbol(proposal.symbol) or ("", "")
+            base, quote = pair
+            notional_per_unit = proposal.entry if quote == "USD" else 1.0
+            leverage = max(1.0, float(getattr(self.cfg, "forex_leverage", 50.0)))
+            cap = (equity * self.cfg.max_position_fraction * leverage) / max(1e-9, notional_per_unit)
+        else:
+            cap = (equity * self.cfg.max_position_fraction) / proposal.entry
         qty = min(qty, cap)
         return round(qty, 6) if qty > 0 else 0.0

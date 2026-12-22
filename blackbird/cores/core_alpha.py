@@ -18,9 +18,11 @@ from typing import Optional
 from ..core.killswitch import KillSwitch
 from ..live.bank import StrategyBank
 from ..live.brokers import make_broker
+from ..live.brokers.forex_paper import forex_cost_gate
 from ..live.config import LiveConfig
 from ..live.feeds import AutoFeed
 from ..live.http import LiveError
+from ..live.instruments import is_forex_major, split_forex_symbol
 from ..live.journal import DiskJournal
 from ..live.plugins import PluginRegistry, register_defaults
 from ..live.rulebook import RuleBook, RuleConfig
@@ -81,7 +83,50 @@ class CoreAlpha:
     # ---------- گام ۱: مشاهده + پیشنهاد ----------
     def prepare(self) -> Optional[dict]:
         self.store.roll_day()
+        # Forex paper line is off by default behind an explicit feature flag.
+        # Public quotes only; no live broker, credentials, bypass or real orders.
+        if self.cfg.market == "forex":
+            if not bool(getattr(self.cfg, "forex_enabled", False)):
+                self.journal.append("feed_blocked", {
+                    "market": "forex", "reason": "forex_feature_disabled"})
+                return None
+            if not is_forex_major(self.cfg.symbol):
+                self.journal.append("feed_blocked", {
+                    "market": "forex", "symbol": self.cfg.symbol,
+                    "reason": "unsupported_forex_pair"})
+                return None
         data = self.feed.market(self.cfg.symbol)
+
+        # Forex entries require a fresh, source-attributed Bid/Ask quote.
+        # Never let the daily Frankfurter reference rate or synthetic data
+        # reach the strategy/execution path.
+        fx_spread_bps: Optional[float] = None
+        if self.cfg.market == "forex":
+            quote = getattr(self.feed, "last_quote", None) or {}
+            if self.feed.active_quality != "live_quote" or not quote:
+                self.journal.append("feed_blocked", {
+                    "market": "forex", "feed": self.feed.active,
+                    "quality": self.feed.active_quality,
+                    "reason": "fresh_bid_ask_quote_required"})
+                return None
+            spread_bps = float(quote.get("spread_bps", 0.0))
+            if not (0.0 < spread_bps <= 100.0):
+                self.journal.append("feed_blocked", {
+                    "market": "forex", "feed": self.feed.active,
+                    "reason": "invalid_quote_spread", "spread_bps": spread_bps})
+                return None
+            # The paper broker charges half the observed spread on entry
+            # and half on exit, rather than a guessed fixed spread.
+            self.broker.spread_bps = spread_bps
+            fx_spread_bps = spread_bps
+            self.journal.append("fx_quote", {
+                "symbol": self.cfg.symbol, "bid": quote.get("bid"),
+                "ask": quote.get("ask"), "mid": quote.get("mid"),
+                "spread_bps": spread_bps, "source": quote.get("source"),
+                "timestamp": quote.get("timestamp"),
+                "age_seconds": quote.get("age_seconds"),
+                "commission_model": getattr(self.cfg, "forex_commission_model", "")})
+
         candles = self.feed.candles(self.cfg.symbol, self.cfg.interval,
                                     self.cfg.klines)
         mark = data.price
@@ -146,6 +191,14 @@ class CoreAlpha:
         else:
             rules = self.rules
             strategy = None
+        if self.cfg.market == "forex" and fx_spread_bps is not None:
+            # Replace crypto fee fractions with observed spread + configured
+            # USD-per-standard-lot commission for the Forex edge/ATR filters.
+            _base, quote_c = split_forex_symbol(self.cfg.symbol) or ("", "")
+            notional_1lot = 100_000.0 * mark if quote_c == "USD" else 100_000.0
+            commission = max(0.0, float(getattr(self.cfg, "forex_commission_usd_per_lot", 0.0)))
+            rules.cost_override = (fx_spread_bps / 10000.0) + (
+                2.0 * commission / max(1e-9, notional_1lot))
         proposal = rules.evaluate(
             candles, mark, self.cfg.symbol, equity,
             self.store.state.trades_today, self.store.state.last_trade_ts,
@@ -155,6 +208,19 @@ class CoreAlpha:
                 "price": mark, "feed": self.feed.active,
                 "trades_today": self.store.state.trades_today})
             return None
+
+        # Forex cost gate: expected profit must exceed observed spread plus
+        # the configured USD-per-lot commission (entry and exit).
+        if self.cfg.market == "forex" and fx_spread_bps is not None:
+            qty_est = rules.size(proposal, equity, 1.0)
+            gate = forex_cost_gate(
+                proposal.symbol, proposal.entry, proposal.target, qty_est,
+                fx_spread_bps,
+                float(getattr(self.cfg, "forex_commission_usd_per_lot", 0.0)))
+            self.journal.append("fx_cost_gate", gate)
+            if not gate["allowed"]:
+                self.journal.append("cost_gate_blocked", gate)
+                return None
 
         pid = self.spool.put("proposals", {
             "scout": proposal.scout, "side": proposal.side.value,

@@ -106,9 +106,16 @@ class LiveConfig:
     plugin_risk_multiplier_min: float = 0.5
 
     # ابزارهای قابل‌انتخاب (کریپتو + فارکس) و پارامترهای Paper فارکس
+    # Forex paper line is OFF by default behind an explicit feature flag.
+    # It is public-quote paper-only: no live broker, no credentials, no real orders.
     symbols: list[str] = field(default_factory=lambda: ["BTCUSDT"])
+    forex_enabled: bool = False
+    # The Forex paper line runs on its own USD budget, separate from the main
+    # BlackBird paper balance. It never reads or changes ``balance``.
+    forex_balance: float = 100.0
     frankfurter_base_url: str = "https://api.frankfurter.dev/v1"
     forex_spread_bps: float = 8.0
+    forex_commission_usd_per_lot: float = 0.0
     forex_leverage: float = 50.0
     forex_swap_long_bps_per_day: float = 0.0
     forex_swap_short_bps_per_day: float = 0.0
@@ -193,8 +200,11 @@ class LiveConfig:
             plugins_enabled=_as_bool(env_or_json("PLUGINS_ENABLED", True), True),
             plugin_risk_multiplier_min=float(env_or_json("PLUGIN_RISK_MULTIPLIER_MIN", 0.5)),
             symbols=_symbols_value,
+            forex_enabled=_as_bool(env_or_json("FOREX_ENABLED", False), False),
+            forex_balance=float(env_or_json("FOREX_BALANCE", 100.0)),
             frankfurter_base_url=str(env_or_json("FRANKFURTER_BASE_URL", "https://api.frankfurter.dev/v1")),
             forex_spread_bps=float(env_or_json("FOREX_SPREAD_BPS", 8.0)),
+            forex_commission_usd_per_lot=float(env_or_json("FOREX_COMMISSION_USD_PER_LOT", 0.0)),
             forex_leverage=float(env_or_json("FOREX_LEVERAGE", 50.0)),
             forex_swap_long_bps_per_day=float(env_or_json("FOREX_SWAP_LONG_BPS_PER_DAY", 0.0)),
             forex_swap_short_bps_per_day=float(env_or_json("FOREX_SWAP_SHORT_BPS_PER_DAY", 0.0)),
@@ -211,6 +221,8 @@ class LiveConfig:
             errors.append(f"MODE نامعتبر: {self.mode!r} (باید paper یا live باشد)")
         if self.balance <= 0:
             errors.append(f"BALANCE باید مثبت باشد: {self.balance}")
+        if self.forex_balance <= 0:
+            errors.append(f"FOREX_BALANCE باید مثبت باشد: {self.forex_balance}")
         if not (0 < self.risk_per_trade <= 0.1):
             errors.append(f"RISK_PER_TRADE خارج از بازه امن: {self.risk_per_trade}")
         if not (0 < self.max_position_fraction <= 1.0):
@@ -225,7 +237,7 @@ class LiveConfig:
             errors.append("کارمزد نمی‌تواند منفی باشد")
         if self.slip_buffer < 0:
             errors.append("slip_buffer نمی‌تواند منفی باشد")
-        if self.feed not in ("auto", "bybit", "binance", "synthetic", "frankfurter"):
+        if self.feed not in ("auto", "bybit", "binance", "synthetic", "frankfurter", "biquote"):
             errors.append(f"FEED نامعتبر: {self.feed}")
         if self.broker not in ("auto", "paper", "bybit", "binance", "forex_paper"):
             errors.append(f"BROKER نامعتبر: {self.broker}")
@@ -245,12 +257,18 @@ class LiveConfig:
             errors.append("SYMBOL نباید خالی باشد")
         if not self.symbols:
             errors.append("SYMBOLS نباید خالی باشد")
+        if self.market == "forex" and not self.forex_enabled:
+            errors.append("خط فارکس خاموش است؛ برای فعال‌سازی صریح BLACKBIRD_FOREX_ENABLED=1 لازم است (فقط Paper)")
+        if self.market == "forex" and self.mode == "live":
+            errors.append("فارکس فقط Paper است؛ معاملهٔ زنده تا مسیر دارای مجوز رسمی فعال نمی‌شود")
         if self.market == "forex" and self.broker in ("bybit", "binance"):
             errors.append("بروکر کریپتو (bybit/binance) برای نماد فارکس قابل استفاده نیست؛ broker=forex_paper")
         if self.broker == "forex_paper" and self.market != "forex":
             errors.append("broker=forex_paper فقط برای نمادهای فارکس است")
         if not (0 < self.forex_spread_bps <= 100):
             errors.append(f"FOREX_SPREAD_BPS خارج از بازه امن: {self.forex_spread_bps}")
+        if self.forex_commission_usd_per_lot < 0:
+            errors.append("FOREX_COMMISSION_USD_PER_LOT نمی‌تواند منفی باشد")
         if not (1 <= self.forex_leverage <= 500):
             errors.append(f"FOREX_LEVERAGE خارج از بازه امن: {self.forex_leverage}")
         if abs(self.forex_swap_long_bps_per_day) > 1000 or abs(self.forex_swap_short_bps_per_day) > 1000:
@@ -270,6 +288,24 @@ class LiveConfig:
     def market(self) -> str:
         """طبقهٔ بازار نماد فعال: crypto | forex."""
         return infer_market(self.symbol)
+
+    @property
+    def forex_commission_model(self) -> str:
+        """Label the Forex cost scenario honestly.
+
+        A zero or default commission is only a spread-only scenario, not a
+        verified broker cost. Any live Forex use needs a compliant licensed route.
+        """
+        return ("spread_only_unverified"
+                if self.forex_commission_usd_per_lot <= 0
+                else "spread_plus_commission")
+
+    @property
+    def active_balance(self) -> float:
+        """Budget for the active market: Forex budget only for Forex."""
+        if self.market == "forex":
+            return float(self.forex_balance)
+        return float(self.balance)
 
     @property
     def instrument(self):
@@ -306,11 +342,15 @@ class LiveConfig:
             "mode": self.mode,
             "symbol": self.symbol,
             "balance": self.balance,
+            "forex_balance": self.forex_balance,
+            "active_balance": self.active_balance,
             "risk_per_trade": self.risk_per_trade,
             "max_trades_day": self.max_trades_day,
             "daily_loss_limit": self.daily_loss_limit,
             "feed": self.feed,
             "broker": self.broker,
+            "forex_enabled": self.forex_enabled,
+            "forex_commission_model": self.forex_commission_model,
             "interval": self.interval,
             "has_keys": bool(self.api_key and self.api_secret),
             "plugins_enabled": self.plugins_enabled,
@@ -319,6 +359,7 @@ class LiveConfig:
             "instrument": self.instrument.to_dict(),
             "session": self.session_status(),
             "forex_spread_bps": self.forex_spread_bps,
+            "forex_commission_usd_per_lot": self.forex_commission_usd_per_lot,
             "forex_leverage": self.forex_leverage,
             "respect_market_session": self.respect_market_session,
         }

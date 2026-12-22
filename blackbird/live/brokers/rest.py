@@ -221,18 +221,20 @@ def make_broker(cfg: LiveConfig, path=None):
     choice = (cfg.broker or "auto").lower()
     market = infer_market(getattr(cfg, "symbol", "BTCUSDT"))
     if market == "forex":
-        if choice in ("bybit", "binance") and cfg.is_live:
+        if cfg.is_live:
             raise LiveError(
-                "بروکر زندهٔ فارکس وصل نیست؛ فقط forex_paper (Paper) فعال است.")
+                "فارکس فقط Paper است؛ هیچ بروکر زنده، اعتبارنامه یا سفارش واقعی مجاز نیست. "
+                "معاملهٔ زنده تا مسیر دارای مجوز رسمی فعال نمی‌شود.")
         fx_path = None
         if path is not None:
             p = Path(path)
             fx_path = p.with_name("broker_forex_paper.json")
         return ForexPaperBroker(
-            cfg.balance,
+            float(getattr(cfg, "active_balance", cfg.forex_balance)),
             spread_bps=float(getattr(cfg, "forex_spread_bps", 8.0)),
-            maker_fee=cfg.maker_fee, taker_fee=cfg.taker_fee, path=fx_path,
+            path=fx_path,
             leverage=float(getattr(cfg, "forex_leverage", 50.0)),
+            commission_usd_per_lot=float(getattr(cfg, "forex_commission_usd_per_lot", 0.0)),
             swap_long_bps_per_day=float(getattr(cfg, "forex_swap_long_bps_per_day", 0.0)),
             swap_short_bps_per_day=float(getattr(cfg, "forex_swap_short_bps_per_day", 0.0)),
         )

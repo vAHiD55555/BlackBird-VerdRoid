@@ -39,11 +39,26 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+def _forex_feed_block_reason(market: str, feed_quality: str) -> str | None:
+    """Fail closed: daily reference/synthetic/offline data is not a tradable FX quote."""
+    if str(market or "").strip().lower() == "forex" and str(feed_quality or "").strip().lower() != "live_quote":
+        return "forex_requires_fresh_tradable_quote_feed"
+    return None
+
+
+def _forex_feature_block_reason(market: str, forex_enabled: bool) -> str | None:
+    """Forex paper line is off by default behind an explicit feature flag."""
+    if str(market or "").strip().lower() == "forex" and not bool(forex_enabled):
+        return "forex_feature_disabled"
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="BlackBird Paper runner (Phase 2)")
     ap.add_argument("--symbol", default="BTCUSDT")
-    ap.add_argument("--balance", type=float, default=10_000.0)
-    ap.add_argument("--feed", default="auto", choices=["auto", "live", "bybit", "okx", "bitget", "mexc", "binance", "frankfurter", "synthetic"])
+    ap.add_argument("--balance", type=float, default=None,
+                    help="override balance; Forex uses BLACKBIRD_FOREX_BALANCE unless given")
+    ap.add_argument("--feed", default="auto", choices=["auto", "live", "bybit", "okx", "bitget", "mexc", "binance", "frankfurter", "biquote", "synthetic"])
     ap.add_argument("--broker", default="paper", help="paper-only runner; forex symbols auto-select forex_paper, live brokers are refused")
     ap.add_argument("--interval", default="5")
     ap.add_argument("--cycles", type=int, default=1)
@@ -65,11 +80,32 @@ def main() -> int:
         [cfg.symbol] + list(getattr(cfg, "symbols", []) or []), cfg.symbol)
     # hard safety: paper runner can never reach a live broker;
     # forex symbols use the Paper forex broker (spark/spread/margin accounting)
-    cfg.broker = "forex_paper" if infer_market(cfg.symbol) == "forex" else "paper"
-    cfg.balance = args.balance
+    market = infer_market(cfg.symbol)
+    cfg.broker = "forex_paper" if market == "forex" else "paper"
+    # Forex has its own budget and never changes the main paper balance.
+    if args.balance is not None:
+        if market == "forex":
+            cfg.forex_balance = float(args.balance)
+        else:
+            cfg.balance = float(args.balance)
     cfg.feed = args.feed
     cfg.interval = args.interval
     cfg.ensure_dirs()
+
+    # Forex paper line is off by default; fail closed before any probe/cycle.
+    flag_block = _forex_feature_block_reason(
+        cfg.market, bool(getattr(cfg, "forex_enabled", False)))
+    if flag_block:
+        blocked = {
+            "cycles": 0, "executed": 0, "market": cfg.market,
+            "blocked": True, "reason": flag_block, "promotable": False,
+            "forex_enabled": False,
+            "forex_balance": cfg.forex_balance,
+            "cost_model": getattr(cfg, "forex_commission_model", ""),
+        }
+        print(json.dumps(blocked, ensure_ascii=False, indent=2))
+        print("BLOCKED: Forex paper line is disabled by default (BLACKBIRD_FOREX_ENABLED=1 enables paper only).")
+        return 3
 
     errors = cfg.validate()
     if errors:
@@ -91,10 +127,33 @@ def main() -> int:
         feed_quality = "real"
     elif active == "frankfurter":
         feed_quality = "reference_real"
+    elif active == "biquote":
+        feed_quality = "live_quote"
     elif active == "synthetic":
         feed_quality = "synthetic_fallback"
     else:
         feed_quality = "unavailable"
+
+    # Frankfurter is a daily reference-rate source, not a tradable FX quote.
+    # Do not let the strategy produce apparently executable Forex paper trades
+    # from daily mid/reference data. Until a fresh bid/ask-capable public FX
+    # adapter is installed and validated, fail closed before any paper cycle.
+    if _forex_feed_block_reason(cfg.market, feed_quality):
+        blocked = {
+            "cycles": 0,
+            "executed": 0,
+            "feed_active": active,
+            "feed_quality": feed_quality,
+            "promotable": False,
+            "market": cfg.market,
+            "blocked": True,
+            "reason": "forex_requires_fresh_tradable_quote_feed",
+            "probe_error": probe_err or None,
+            "journal": str(out),
+        }
+        print(json.dumps(blocked, ensure_ascii=False, indent=2))
+        print("BLOCKED: daily reference/synthetic/offline FX data cannot drive paper entries.")
+        return 3
 
     records = []
     for k in range(max(1, args.cycles)):
@@ -107,6 +166,9 @@ def main() -> int:
             "feed_requested": cfg.feed,
             "feed_active": active,
             "feed_quality": feed_quality,
+            "forex_enabled": bool(getattr(cfg, "forex_enabled", False)),
+            "cost_model": (getattr(cfg, "forex_commission_model", "")
+                           if cfg.market == "forex" else None),
             "probe_price": probe_price,
             "probe_error": probe_err,
             "result": result,
@@ -125,11 +187,18 @@ def main() -> int:
         "feed_quality": feed_quality,
         "promotable": feed_quality == "real",
         "market": cfg.market,
+        "forex_enabled": bool(getattr(cfg, "forex_enabled", False)),
+        "forex_balance": cfg.forex_balance,
+        "active_balance": cfg.active_balance,
+        "cost_model": (getattr(cfg, "forex_commission_model", "")
+                       if cfg.market == "forex" else None),
         "session": cfg.session_status(),
         "journal": str(out),
         "last_state": records[-1]["result"].get("state") if records else None,
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if cfg.market == "forex" and getattr(cfg, "forex_commission_model", "") == "spread_only_unverified":
+        print("WARNING: Forex commission is zero/default — spread-only scenario, unverified, NOT a real broker cost.")
     if feed_quality == "reference_real":
         print("WARNING: Frankfurter daily reference rate — analytic Paper only, NOT promotable to live trading (not a tradable quote).")
     elif feed_quality != "real":

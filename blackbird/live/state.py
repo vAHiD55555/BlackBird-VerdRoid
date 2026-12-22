@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from .config import LiveConfig
+from .instruments import infer_market
 
 
 @dataclass
@@ -81,8 +82,10 @@ class Store:
 
     def __init__(self, cfg: LiveConfig) -> None:
         self.cfg = cfg
-        self.path = cfg.var_dir / "live_state.json"
-        self.trades_path = cfg.var_dir / "trades.jsonl"
+        # Keep the Forex paper ledger separate from the crypto ledger.
+        suffix = "_forex" if infer_market(getattr(cfg, "symbol", "")) == "forex" else ""
+        self.path = cfg.var_dir / f"live_state{suffix}.json"
+        self.trades_path = cfg.var_dir / f"trades{suffix}.jsonl"
         self.state = self._load()
 
     # ---------- پایه ----------
@@ -90,9 +93,10 @@ class Store:
         return time.strftime("%Y-%m-%d", time.gmtime())
 
     def _default(self) -> LiveState:
-        return LiveState(equity=self.cfg.balance, day=self._today(),
-                         start_of_day_equity=self.cfg.balance,
-                         peak_equity=self.cfg.balance)
+        start = float(getattr(self.cfg, "active_balance", self.cfg.balance))
+        return LiveState(equity=start, day=self._today(),
+                         start_of_day_equity=start,
+                         peak_equity=start)
 
     def _load(self) -> LiveState:
         if not self.path.exists():
@@ -100,12 +104,12 @@ class Store:
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
             closed = [ClosedTrade(**t) for t in d.get("closed", [])]
+            start = float(getattr(self.cfg, "active_balance", self.cfg.balance))
             st = LiveState(
-                equity=float(d.get("equity", self.cfg.balance)),
+                equity=float(d.get("equity", start)),
                 day=str(d.get("day", self._today())),
-                start_of_day_equity=float(d.get("start_of_day_equity",
-                                                self.cfg.balance)),
-                peak_equity=float(d.get("peak_equity", self.cfg.balance)),
+                start_of_day_equity=float(d.get("start_of_day_equity", start)),
+                peak_equity=float(d.get("peak_equity", start)),
                 trades_today=int(d.get("trades_today", 0)),
                 last_trade_ts=float(d.get("last_trade_ts", 0.0)),
                 halted=bool(d.get("halted", False)),
