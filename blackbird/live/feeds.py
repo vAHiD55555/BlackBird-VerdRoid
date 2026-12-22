@@ -23,7 +23,7 @@ from typing import List, Optional, Protocol
 
 from ..models import MarketData
 from .http import LiveError, get_json, with_retries
-from .instruments import is_forex_symbol, normalize_symbol, split_forex_symbol
+from .instruments import is_forex_symbol, is_metal_symbol, normalize_symbol, split_forex_symbol
 
 
 # ترتیب زنجیرهٔ خودکار کریپتو؛ همهٔ آن‌ها عمومی و بدون کلید هستند.
@@ -338,6 +338,145 @@ class MexcFeed(_HttpFeed):
         return self._normalise(out, interval, limit)
 
 
+# ---------- GoldSpotFeed (XAUUSD/XAGUSD free live spot) ----------
+class GoldSpotFeed:
+    """Free keyless gold/silver vs USD spot feed.
+
+    Primary: gold-api.com /price/<METAL> (live, no key).
+    Fallback: xaus.com /api/v1/spot (live, no key).
+    These sources give a spot price only, not bid/ask; spread stays None.
+    Quality is labelled live_quote (indicative spot, Paper only).
+    """
+
+    name = "gold-api"
+    quality = "live_quote"
+    GOLD_API = "https://api.gold-api.com"
+    XAUS = "https://xaus.com/api/v1"
+
+    def __init__(self, timeout: float = 6.0, clock=None) -> None:
+        self.timeout = float(timeout)
+        self._clock = clock or time.time
+        self._cache: dict = {}
+        self.last_quote: Optional[dict] = None
+
+    @staticmethod
+    def _pair(symbol: str) -> tuple[str, str]:
+        n = normalize_symbol(symbol)
+        if not is_metal_symbol(n):
+            raise LiveError(f"gold: metal symbol required: {symbol!r}")
+        base, quote = split_forex_symbol(n)
+        if quote != "USD":
+            raise LiveError(f"gold: only USD-quoted metals supported: {symbol!r}")
+        return base, quote
+
+    @staticmethod
+    def _iso_ts(value, now: float) -> float:
+        if not value:
+            return now
+        from datetime import datetime
+        try:
+            return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return now
+
+    def _from_gold_api(self, base: str):
+        data = get_json(f"{self.GOLD_API}/price/{base}", timeout=self.timeout)
+        if not isinstance(data, dict):
+            raise LiveError("gold-api: invalid payload")
+        if str(data.get("currency") or "USD").upper() != "USD":
+            raise LiveError("gold-api: quote is not USD")
+        price = float(data.get("price"))
+        if price <= 0:
+            raise LiveError("gold-api: invalid price")
+        source = "gold-api"
+        ts = self._iso_ts(data.get("updatedAt"), self._clock())
+        return price, source, ts
+
+    def _from_xaus(self, base: str):
+        data = get_json(f"{self.XAUS}/spot", timeout=self.timeout)
+        if not isinstance(data, dict):
+            raise LiveError("xaus: invalid payload")
+        if base == "XAU":
+            price = data.get("spot_usd_oz")
+            if price is None and isinstance(data.get("xau"), dict):
+                price = data["xau"].get("price")
+        elif base == "XAG":
+            price = data.get("silver_usd_oz")
+        else:
+            price = None
+        price = float(price) if price is not None else 0.0
+        if price <= 0:
+            raise LiveError(f"xaus: no {base} USD price")
+        return price, "xaus", self._clock()
+
+    def ticker(self, symbol: str) -> float:
+        base, _quote = self._pair(symbol)
+        errors: List[str] = []
+        for provider in (self._from_gold_api, self._from_xaus):
+            try:
+                price, source, ts = provider(base)
+            except Exception as exc:
+                errors.append(f"{provider.__name__}: {exc}")
+                continue
+            now = self._clock()
+            age = max(0.0, now - ts)
+            self.name = source
+            self.last_quote = {
+                "symbol": normalize_symbol(symbol),
+                "price": price,
+                "source": source,
+                "quality": self.quality,
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts)),
+                "age_seconds": round(age, 3),
+            }
+            return price
+        raise LiveError("gold feed unavailable: " + "; ".join(errors))
+
+    def candles(self, symbol: str, interval: str, limit: int) -> List[Candle]:
+        base, _quote = self._pair(symbol)
+        n = max(1, int(limit or 20))
+        from datetime import datetime, timezone
+        daily_key = (normalize_symbol(symbol), n,
+                     datetime.now(timezone.utc).date().isoformat())
+        if daily_key in self._cache:
+            return list(self._cache[daily_key])
+        points: List[Candle] = []
+        if base in ("XAU", "XAG"):
+            try:
+                days = min(1825, max(30, n * 2 + 7))
+                data = get_json(f"{self.XAUS}/history?days={days}",
+                                timeout=self.timeout)
+                rows = (data or {}).get("points") if isinstance(data, dict) else None
+                prev = None
+                for row in rows or []:
+                    try:
+                        close = float(row.get("c"))
+                        high = float(row.get("h", close))
+                        low = float(row.get("l", close))
+                        dt = datetime.strptime(str(row.get("d")), "%Y-%m-%d").replace(
+                            hour=12, tzinfo=timezone.utc)
+                    except (TypeError, ValueError):
+                        continue
+                    if close <= 0:
+                        continue
+                    open_ = prev if prev is not None else close
+                    points.append(Candle(ts=dt.timestamp(), open=open_,
+                                         high=max(high, open_, close),
+                                         low=min(low, open_, close),
+                                         close=close, volume=0.0))
+                    prev = close
+            except Exception:
+                points = []
+        if not points:
+            # Honest single-point fallback: current spot only, no fake history.
+            price = self.ticker(symbol)
+            points = [Candle(ts=self._clock(), open=price, high=price,
+                             low=price, close=price, volume=0.0)]
+        points = points[-n:]
+        self._cache[daily_key] = points
+        return list(points)
+
+
 # ---------- Frankfurter (Forex reference) ----------
 class FrankfurterFeed:
     """Frankfurter v1 — نرخ مرجع روزانهٔ رایگان (بدون کلید).
@@ -486,6 +625,7 @@ class AutoFeed:
         self.stale_after_sec = (stale_after_sec if stale_after_sec is not None
                                 else _env_float("FEED_STALE_SEC", 180.0))
         self.active = "none"
+        self.last_quote: Optional[dict] = None
         self._last_tick_at: Optional[float] = None
         self._last_error: Optional[str] = None
         self._last_error_at: Optional[float] = None
@@ -496,6 +636,9 @@ class AutoFeed:
                    or os.environ.get("BLACKBIRD_FRANKFURTER_BASE_URL", "")
                    or "https://api.frankfurter.dev/v1")
         self._frankfurter = FrankfurterFeed(fx_base)
+        self._gold = GoldSpotFeed(
+            timeout=(timeout if timeout is not None else _env_float("FEED_TIMEOUT", 6.0)),
+            clock=self._clock)
         self._synthetic = SyntheticFeed()
 
         kwargs = dict(timeout=timeout, retry_attempts=retry_attempts,
@@ -529,6 +672,8 @@ class AutoFeed:
     def active_quality(self) -> str:
         if self.active == "frankfurter":
             return "reference_real"
+        if self.active in ("gold-api", "xaus"):
+            return "live_quote"
         if self.active in LIVE_SOURCES:
             return "real"
         if self.active == "synthetic":
@@ -579,6 +724,9 @@ class AutoFeed:
     def _feeds_for(self, symbol: str) -> List[Feed]:
         if self.mode == "synthetic":
             return [self._synthetic]  # type: ignore[list-item]
+        # فلزات (XAUUSD/XAGUSD): منبع جداگانهٔ طلای آزاد، نه فرانکفورتر.
+        if is_metal_symbol(symbol) and self.mode in ("auto", "live", "frankfurter"):
+            return [self._gold]  # type: ignore[list-item]
         # فارکس: در حالت‌های auto/live/frankfurter همیشه فرانکفورتر (مرجع روزانه).
         if is_forex_symbol(symbol) and self.mode in ("auto", "live", "frankfurter"):
             return [self._frankfurter]  # type: ignore[list-item]
@@ -596,6 +744,8 @@ class AutoFeed:
                 errors.append(f"{feed.name}: {exc}")
                 continue
             self._record_success(feed.name)
+            meta = getattr(feed, "last_quote", None)
+            self.last_quote = dict(meta) if isinstance(meta, dict) else None
             return price
         raise self._fail(errors)
 
@@ -645,6 +795,8 @@ class AutoFeed:
                 errors.append(f"{feed.name}: {exc}")
                 continue
             self._record_success(feed.name)
+            meta = getattr(feed, "last_quote", None)
+            self.last_quote = dict(meta) if isinstance(meta, dict) else None
             closes = [c.close for c in rows] or [price]
             vwap = sum(closes) / len(closes)
             dev = (price - vwap) / max(1e-9, vwap)
