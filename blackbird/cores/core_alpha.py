@@ -138,10 +138,13 @@ class CoreAlpha:
             ac = self._ancient_config
             # Live ancient ladder: R = risk_unit (6xATR), be/lock start at
             # trailing_r_mult (1.5R), trail distance 1.5 ATR.
+            # Match the measured backtest ladder exactly:
+            # R = trailing_r_mult * ATR; breakeven at +1R; lock at +2R
+            # (1R profit) and trail 1.5 ATR behind best; weekly rebalance exit.
             self.tracker = Tracker(
-                self.cfg, self.store, self.broker, MAX_HOLD_BARS,
-                be_at_r=ac.trailing_r_mult,
-                lock_at_r=ac.trailing_r_mult,
+                self.cfg, self.store, self.broker, int(ac.rebalance_hours),
+                be_at_r=1.0,
+                lock_at_r=2.0,
                 trail_atr=ac.trail_atr_mult)
         else:
             # Flag off: keep the old tracker ladder unchanged.
@@ -594,6 +597,15 @@ class CoreAlpha:
         strat = self.last.get("strategy") if self.last else None
         self.tracker.register(prop, order, pid,
                               strat.id if strat else None)
+        if self.last and self.last.get("ancient") and self._ancient_config is not None:
+            ac = self._ancient_config
+            pos = self.store._open
+            if pos:
+                entry_atr = abs(float(prop.entry) - float(prop.stop)) / float(ac.disaster_stop_atr_mult)
+                if entry_atr > 0:
+                    pos["trail_r_unit"] = float(ac.trailing_r_mult) * entry_atr
+                    pos["trail_atr_value"] = entry_atr
+                    self.store.set_open(pos)
         self.store.mark(self._equity_at(self.last["mark"]))
         self.store.save()
         self.spool.put("orders", {

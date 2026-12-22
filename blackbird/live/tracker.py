@@ -61,7 +61,8 @@ class Tracker:
     # ---------- نردبان trailing ----------
     def _update_stop(self, pos: dict, price: float, atr: float) -> Optional[float]:
         """استاپ را بر اساس نردبان به‌روز می‌کند. استاپ جدید را برمی‌گرداند."""
-        R = float(pos.get("risk_unit", 0.0))
+        R = float(pos.get("trail_r_unit") or pos.get("risk_unit", 0.0))
+        atr_for_trail = float(pos.get("trail_atr_value") or atr or 0.0)
         entry = float(pos["entry"])
         is_buy = pos["side"] == Side.BUY.value
         direction = 1.0 if is_buy else -1.0
@@ -74,10 +75,12 @@ class Tracker:
 
         old_stop = float(pos["stop"])
         candidates = [old_stop, entry]          # breakeven حداقل
-        if gain >= self.lock_at_r * R:
+        locked = gain >= self.lock_at_r * R
+        if locked:
             candidates.append(entry + direction * R)   # قفل سود
-        if atr > 0:
-            candidates.append(price - direction * self.trail_atr * atr)
+        ancient_ladder = pos.get("trail_r_unit") is not None
+        if atr_for_trail > 0 and (not ancient_ladder or locked):
+            candidates.append(price - direction * self.trail_atr * atr_for_trail)
 
         if is_buy:
             new_stop = max(candidates)

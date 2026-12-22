@@ -67,10 +67,11 @@ class AncientConfig:
     rebalance_hours: int = 168
 
     # variants: list of dicts with lookback_hours, top, gate, skip_hours
+    # Single measured configuration from the OKX 1H backtest
+    # (lookback 72h, top 3, gate on, no skip). The old three-variant blend
+    # was never tested as a whole and produced different signals.
     variants: List[Dict[str, Any]] = field(default_factory=lambda: [
-        {"lookback_hours": 72, "top": 2, "gate": False, "skip_hours": 0},
-        {"lookback_hours": 168, "top": 2, "gate": True, "skip_hours": 0},
-        {"lookback_hours": 168, "top": 3, "gate": True, "skip_hours": 24},
+        {"lookback_hours": 72, "top": 3, "gate": True, "skip_hours": 0},
     ])
 
     disaster_stop_atr_mult: float = 6.0

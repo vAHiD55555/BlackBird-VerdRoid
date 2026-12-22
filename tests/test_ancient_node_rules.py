@@ -51,10 +51,8 @@ class TestConfig(unittest.TestCase):
     def test_variants_exact(self):
         cfg = AncientConfig()
         v = cfg.variants
-        self.assertEqual(len(v), 3)
-        self.assertEqual(v[0], {"lookback_hours": 72, "top": 2, "gate": False, "skip_hours": 0})
-        self.assertEqual(v[1], {"lookback_hours": 168, "top": 2, "gate": True, "skip_hours": 0})
-        self.assertEqual(v[2], {"lookback_hours": 168, "top": 3, "gate": True, "skip_hours": 24})
+        self.assertEqual(len(v), 1)
+        self.assertEqual(v[0], {"lookback_hours": 72, "top": 3, "gate": True, "skip_hours": 0})
 
     def test_risk_and_caps(self):
         cfg = AncientConfig()
@@ -327,15 +325,18 @@ class TestLiveAncientWiring(unittest.TestCase):
         alpha = self._alpha("1")
         self.assertTrue(alpha.ancient_enabled)
         tr = alpha.tracker
-        self.assertAlmostEqual(tr.be_at_r, 1.5)
-        self.assertAlmostEqual(tr.lock_at_r, 1.5)
+        self.assertAlmostEqual(tr.be_at_r, 1.0)
+        self.assertAlmostEqual(tr.lock_at_r, 2.0)
         self.assertAlmostEqual(tr.trail_atr, 1.5)
-        pos = {"entry": 100.0, "stop": 94.0, "side": "BUY", "risk_unit": 6.0}
-        # R = 6xATR = 6. At 1R and 1.4R the stop must not move.
-        self.assertIsNone(tr._update_stop(pos, 106.0, 2.0))
-        self.assertIsNone(tr._update_stop(pos, 108.4, 2.0))
+        self.assertEqual(tr.max_hold_bars, 168)
+        # Backtest ladder: R = 1.5*ATR = 3 (ATR=2, 6xATR stop at 6).
+        pos = {"entry": 100.0, "stop": 94.0, "side": "BUY", "risk_unit": 6.0,
+               "trail_r_unit": 3.0, "trail_atr_value": 2.0}
+        # Below 1R no move; at +4 points (>= 1R) stop moves to breakeven.
+        self.assertIsNone(tr._update_stop(pos, 102.0, 2.0))
         self.assertAlmostEqual(pos["stop"], 94.0)
-        # At 1.5R (9 points) lock 1R (6 points) and trail 1.5 ATR behind 109.
+        self.assertAlmostEqual(tr._update_stop(pos, 104.0, 2.0), 100.0)
+        # At +9 points (>= 2R) lock 1R profit and trail 1.5 ATR behind best.
         new = tr._update_stop(pos, 109.0, 2.0)
         self.assertAlmostEqual(new, 106.0)
         self.assertAlmostEqual(pos["stop"], 106.0)
