@@ -174,3 +174,23 @@ Offline unittest coverage includes stale/closed/future quotes, invalid
 spreads, cost-gate spread and commission gating, zero-commission labelling,
 partial-close commission accounting, feature-flag fail-closed behavior and
 separate Forex ledgers.
+
+## Separate Forex budget (paper only)
+
+The Forex paper line runs on its own USD budget, separate from the main
+BlackBird paper balance:
+
+- `BLACKBIRD_FOREX_BALANCE` (default `100.0` USD) funds only Forex.
+  The main `BLACKBIRD_BALANCE` never funds or limits Forex.
+- `LiveConfig.active_balance` returns the Forex budget for Forex symbols and
+  the main balance for crypto symbols. `make_broker`, `Store`, and
+  `run_paper.py` use it, so Forex sizing and risk come from the Forex budget
+  only.
+- The Forex ledger (`live_state_forex.json`, `trades_forex.jsonl`),
+  broker file (`broker_forex_paper.json`), journal (`*_forex.jsonl`), and
+  spool (`var/spool_forex/`, including its own `HALT`) are all separate.
+  A Forex budget exhaustion or Forex halt stops only Forex; the main paper
+  engine keeps running. The main engine cannot halt Forex.
+- The line stays off by default (`BLACKBIRD_FOREX_ENABLED=0`). To turn it on
+  for paper only: `BLACKBIRD_FOREX_ENABLED=1` and
+  `BLACKBIRD_FOREX_BALANCE=100`.

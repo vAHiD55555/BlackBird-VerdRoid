@@ -224,5 +224,130 @@ class ForexPartialCloseTests(unittest.TestCase):
         self.assertAlmostEqual(b.fees, 14.0)
 
 
+class ForexBudgetIsolationTests(unittest.TestCase):
+    def test_forex_balance_default_and_env_parsing(self):
+        tmp = Path(tempfile.mkdtemp()) / "missing.json"
+        cfg = LiveConfig(symbol="EURUSD", balance=1000.0)
+        self.assertEqual(cfg.forex_balance, 100.0)
+        with mock.patch.dict(os.environ, {
+                "BLACKBIRD_BALANCE": "1000",
+                "BLACKBIRD_FOREX_BALANCE": "100"}, clear=True):
+            env_cfg = LiveConfig.from_env(tmp)
+        self.assertEqual(env_cfg.balance, 1000.0)
+        self.assertEqual(env_cfg.forex_balance, 100.0)
+        with mock.patch.dict(os.environ, {
+                "BLACKBIRD_FOREX_BALANCE": "250"}, clear=True):
+            self.assertEqual(LiveConfig.from_env(tmp).forex_balance, 250.0)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(LiveConfig.from_env(tmp).forex_balance, 100.0)
+
+    def test_forex_balance_must_be_positive(self):
+        cfg = LiveConfig(symbol="EURUSD", forex_enabled=True,
+                         forex_balance=0.0)
+        self.assertTrue(any("FOREX_BALANCE" in e for e in cfg.validate()))
+        cfg.forex_balance = -5.0
+        self.assertTrue(any("FOREX_BALANCE" in e for e in cfg.validate()))
+
+    def test_active_balance_routes_by_market(self):
+        crypto = LiveConfig(symbol="BTCUSDT", balance=1000.0,
+                            forex_balance=100.0)
+        forex = LiveConfig(symbol="EURUSD", balance=1000.0,
+                           forex_balance=100.0, forex_enabled=True)
+        self.assertEqual(crypto.active_balance, 1000.0)
+        self.assertEqual(forex.active_balance, 100.0)
+
+    def test_forex_broker_uses_forex_budget_not_main_balance(self):
+        tmp = Path(tempfile.mkdtemp())
+        main = LiveConfig(symbol="BTCUSDT", balance=1000.0,
+                          forex_balance=100.0, var_dir=tmp)
+        fx = LiveConfig(symbol="EURUSD", balance=1000.0,
+                        forex_balance=100.0, forex_enabled=True, var_dir=tmp)
+        main_broker = make_broker(main, tmp / "broker_paper.json")
+        fx_broker = make_broker(fx, tmp / "broker_paper.json")
+        self.assertAlmostEqual(main_broker.cash, 1000.0)
+        self.assertEqual(main_broker.name, "paper")
+        self.assertAlmostEqual(fx_broker.cash, 100.0)
+        self.assertEqual(fx_broker.name, "forex_paper")
+        self.assertEqual(fx_broker.path.name, "broker_forex_paper.json")
+        self.assertEqual(main_broker.path.name, "broker_paper.json")
+
+    def test_forex_sizing_uses_forex_budget_only(self):
+        from blackbird.live.rulebook import RuleBook, RuleConfig
+        from blackbird.models import Proposal, Side
+        cfg = LiveConfig(symbol="EURUSD", balance=1000.0,
+                         forex_balance=100.0, forex_enabled=True,
+                         risk_per_trade=0.005, max_position_fraction=0.20,
+                         forex_leverage=50.0)
+        book = RuleBook(cfg, RuleConfig())
+        prop = Proposal(scout="rulebook", side=Side.BUY, symbol="EURUSD",
+                        entry=1.0870, stop=1.0845, target=1.0920,
+                        rationale="test", confidence=0.5)
+        qty_fx = book.size(prop, cfg.active_balance, 1.0)
+        qty_main_scale = book.size(prop, cfg.balance, 1.0)
+        self.assertAlmostEqual(qty_fx, 200.0, places=6)
+        self.assertAlmostEqual(qty_main_scale, 2000.0, places=3)
+        self.assertAlmostEqual(qty_main_scale / qty_fx, 10.0, places=3)
+
+    def test_forex_broker_rejects_order_that_fits_main_but_not_forex(self):
+        from blackbird.models import Order, Side
+        tmp = Path(tempfile.mkdtemp())
+        fx = LiveConfig(symbol="EURUSD", balance=1000.0,
+                        forex_balance=100.0, forex_enabled=True, var_dir=tmp)
+        broker = make_broker(fx, tmp / "broker_paper.json")
+        # Margin ~217 USD: above the 100 USD Forex budget but below main 1000.
+        order = Order(symbol="EURUSD", side=Side.BUY, quantity=10_000.0,
+                      price=1.087, maker=True)
+        with self.assertRaises(LiveError):
+            broker.submit(order)
+        self.assertAlmostEqual(broker.cash, 100.0)
+
+    def test_forex_state_starts_and_stays_separate_from_main(self):
+        from blackbird.live.state import Store
+        tmp = Path(tempfile.mkdtemp())
+        main_cfg = LiveConfig(symbol="BTCUSDT", balance=1000.0,
+                              forex_balance=100.0, var_dir=tmp)
+        fx_cfg = LiveConfig(symbol="EURUSD", balance=1000.0,
+                            forex_balance=100.0, forex_enabled=True,
+                            var_dir=tmp)
+        main_store = Store(main_cfg)
+        main_store.mark(1500.0)
+        main_store.save()
+        fx_store = Store(fx_cfg)
+        self.assertAlmostEqual(main_store.state.equity, 1500.0)
+        self.assertAlmostEqual(fx_store.state.equity, 100.0)
+        self.assertAlmostEqual(fx_store.state.peak_equity, 100.0)
+        # A Forex drawdown halt touches only the Forex ledger.
+        fx_store.mark(50.0)
+        fx_store.halt("forex_drawdown")
+        fx_reloaded = Store(fx_cfg)
+        main_reloaded = Store(main_cfg)
+        self.assertTrue(fx_reloaded.state.halted)
+        self.assertEqual(fx_reloaded.state.halt_reason, "forex_drawdown")
+        self.assertFalse(main_reloaded.state.halted)
+        self.assertEqual(main_reloaded.state.halt_reason, "")
+        self.assertAlmostEqual(main_reloaded.state.equity, 1500.0)
+
+    def test_forex_halt_spool_does_not_block_main_spool(self):
+        from blackbird.live.spool import Spool
+        tmp = Path(tempfile.mkdtemp())
+        main_cfg = LiveConfig(symbol="BTCUSDT", balance=1000.0,
+                              forex_balance=100.0, var_dir=tmp)
+        fx_cfg = LiveConfig(symbol="EURUSD", balance=1000.0,
+                            forex_balance=100.0, forex_enabled=True,
+                            var_dir=tmp)
+        main_spool = Spool(main_cfg)
+        fx_spool = Spool(fx_cfg)
+        self.assertEqual(main_spool.root.name, "spool")
+        self.assertEqual(fx_spool.root.name, "spool_forex")
+        fx_spool.set_halt("forex_budget_exhausted")
+        self.assertEqual(fx_spool.halt_reason(), "forex_budget_exhausted")
+        self.assertEqual(main_spool.halt_reason(), "")
+        # A main-engine halt must not stop the Forex line either.
+        fx_spool.clear_halt()
+        main_spool.set_halt("main_drawdown")
+        self.assertEqual(main_spool.halt_reason(), "main_drawdown")
+        self.assertEqual(fx_spool.halt_reason(), "")
+
+
 if __name__ == "__main__":
     unittest.main()
