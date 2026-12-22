@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from .config import LiveConfig
+from .instruments import infer_market
 
 
 @dataclass
@@ -81,8 +82,11 @@ class Store:
 
     def __init__(self, cfg: LiveConfig) -> None:
         self.cfg = cfg
-        self.path = cfg.var_dir / "live_state.json"
-        self.trades_path = cfg.var_dir / "trades.jsonl"
+        # Forex paper gets its own ledger; crypto keeps the original names.
+        self.is_forex = infer_market(getattr(cfg, "symbol", "")) == "forex"
+        suffix = "_forex" if self.is_forex else ""
+        self.path = cfg.var_dir / f"live_state{suffix}.json"
+        self.trades_path = cfg.var_dir / f"trades{suffix}.jsonl"
         self._open: Optional[dict] = None
         self.state = self._load()
 
@@ -90,8 +94,13 @@ class Store:
     def _today(self) -> str:
         return time.strftime("%Y-%m-%d", time.gmtime())
 
+    def _start_equity(self) -> float:
+        if self.is_forex:
+            return float(getattr(self.cfg, "forex_balance", 100.0))
+        return float(getattr(self.cfg, "active_balance", self.cfg.balance))
+
     def _default(self) -> LiveState:
-        start = float(getattr(self.cfg, "active_balance", self.cfg.balance))
+        start = self._start_equity()
         return LiveState(equity=start, day=self._today(),
                          start_of_day_equity=start,
                          peak_equity=start)
@@ -104,7 +113,7 @@ class Store:
             closed = [ClosedTrade(**t) for t in d.get("closed", [])]
             op = d.get("open")
             self._open = dict(op) if isinstance(op, dict) else None
-            start = float(getattr(self.cfg, "active_balance", self.cfg.balance))
+            start = self._start_equity()
             st = LiveState(
                 equity=float(d.get("equity", start)),
                 day=str(d.get("day", self._today())),
@@ -142,15 +151,17 @@ class Store:
         tmp.write_text(body, encoding="utf-8")
         os.replace(tmp, self.path)
         # Append an equity snapshot so performance history survives restarts.
-        try:
-            from .performance import record_equity_snapshot
-            record_equity_snapshot(
-                self.cfg, ts=self.state.updated,
-                equity=self.state.equity,
-                peak_equity=self.state.peak_equity,
-            )
-        except Exception:
-            pass
+        # Forex has a separate budget and must not write into the crypto series.
+        if not self.is_forex:
+            try:
+                from .performance import record_equity_snapshot
+                record_equity_snapshot(
+                    self.cfg, ts=self.state.updated,
+                    equity=self.state.equity,
+                    peak_equity=self.state.peak_equity,
+                )
+            except Exception:
+                pass
 
     # ---------- گردش روز ----------
     def roll_day(self) -> bool:
