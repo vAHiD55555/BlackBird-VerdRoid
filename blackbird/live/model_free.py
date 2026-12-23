@@ -275,7 +275,8 @@ def _advisor_lessons(cfg: Any, history: list, old_lessons: list,
             + json.dumps(compact, ensure_ascii=False)
             + ". Old lessons: " + json.dumps(old_lessons or [], ensure_ascii=False)
             + ". Write up to 3 short lessons (max 14 words each) that fit this "
-            "evidence; keep old lessons only if they still hold. "
+            "evidence; keep an old lesson only if the recent trades still "
+            "support it, drop the rest. "
             "Answer as a JSON array of strings only.")},
     ]
     try:
@@ -318,7 +319,15 @@ def _fallback_lessons(history: list, state: dict) -> list:
     if st["n"] >= 3 and st["net"] < 0:
         out.append(f"Net result is {st['net']:.2f} over {st['n']} trades. "
                    "Only take trades with a clear edge.")
-    return out[:3]
+    for side, s in st["by_side"].items():
+        if s["n"] >= 2 and s["pnl"] > 0:
+            out.append(f"{side} trades made +{s['pnl']:.2f} over {s['n']} "
+                       f"trades. Keep taking that kind of setup.")
+    for sym, s in st["by_symbol"].items():
+        if s["n"] >= 2 and s["pnl"] > 0:
+            out.append(f"{sym} made +{s['pnl']:.2f} over {s['n']} trades. "
+                       f"Its setups suit you.")
+    return out[:4]
 
 
 def build_training_text(state: dict) -> str:
@@ -355,7 +364,10 @@ def build_training_text(state: dict) -> str:
 def _refresh_lessons(cfg: Any, state: dict, market: str) -> None:
     history = list(state.get("history") or [])[-MAX_HISTORY:]
     old = [str(x) for x in (state.get("lessons") or []) if str(x).strip()]
-    lessons = _advisor_lessons(cfg, history, old, market)
+    lessons: list = []
+    # Call the advisor only on enough evidence; rule-based lessons otherwise.
+    if len(history) >= 5:
+        lessons = _advisor_lessons(cfg, history, old, market)
     if not lessons:
         lessons = _fallback_lessons(history, state)
     if not lessons:
