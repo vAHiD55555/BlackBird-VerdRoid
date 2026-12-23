@@ -20,7 +20,9 @@ Primary model is ``gemma-4-31b-it`` with a free fallback chain
 503 the call is retried once after a short backoff, then the next model is
 tried.  Missing key, disabled flag, halted engine, daily cap or minimum
 interval between calls all skip the call.  The API key is read from
-``GEMINI_API_KEY`` only and is never logged.
+``GEMINI_API_KEY`` only and is never logged.  An optional region proxy is
+configured with ``GEMINI_BASE_URL`` and ``GEMINI_PROXY_TOKEN`` (the proxy
+token is sent as a bearer header and is never logged).
 """
 
 from __future__ import annotations
@@ -101,6 +103,20 @@ def api_key() -> str:
     return _env("GEMINI_API_KEY")
 
 
+def base_url() -> str:
+    """API base URL.  Optional region proxy via GEMINI_BASE_URL."""
+    return _env("GEMINI_BASE_URL", BASE_URL).rstrip("/")
+
+
+def proxy_token() -> str:
+    """Optional bearer token for the region proxy.  Never log it."""
+    return _env("GEMINI_PROXY_TOKEN")
+
+
+def endpoint_url(model: str) -> str:
+    return f"{base_url()}/models/{model}:generateContent"
+
+
 def model_chain() -> list[str]:
     primary = _env("BLACKBIRD_GEMINI_ONDUTY_PRIMARY_MODEL", DEFAULT_PRIMARY_MODEL)
     raw = _env("BLACKBIRD_GEMINI_ONDUTY_FALLBACK_MODELS",
@@ -163,7 +179,8 @@ def _default_state() -> dict:
         "day": _today(), "calls_today": 0, "last_call_ts": 0.0,
         "cycles": 0, "watch_quiet": 0, "watch_note": 0, "watch_errors": 0,
         "watch_skipped": 0, "veto_allow": 0, "veto_veto": 0,
-        "watch_last_error": "", "last_note": None, "last_veto": None,
+        "watch_last_error": None, "last_watch": None,
+        "last_note": None, "last_veto": None,
     }
 
 
@@ -264,12 +281,16 @@ def extract_json_object(text: str) -> Optional[dict]:
 def _http_post(model: str, payload: dict, key: str,
                timeout: float) -> tuple[int, dict]:
     """One POST to generateContent.  Returns (status, body).  Never logs key."""
-    url = f"{BASE_URL}/models/{model}:generateContent"
+    url = endpoint_url(model)
+    headers = {"Content-Type": "application/json",
+               "x-goog-api-key": key,
+               "User-Agent": "BlackBird-Core/gemini-onduty"}
+    bearer = proxy_token()
+    if bearer:
+        headers["Authorization"] = "Bearer " + bearer
     req = urllib.request.Request(
         url, data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json",
-                 "x-goog-api-key": key,
-                 "User-Agent": "BlackBird-Core/gemini-onduty"},
+        headers=headers,
         method="POST")
     try:
         with urllib.request.urlopen(req, timeout=float(timeout)) as resp:
@@ -467,20 +488,20 @@ def watch_check(cfg: Any, summary: Optional[dict] = None, *,
             state["watch_last_error"] = f"invalid_watch:{watch[:40]}"
             _save_state(state, cfg)
         return None
-    if watch == "QUIET":
-        with _LOCK:
-            state = _load_state(cfg)
-            state["watch_quiet"] = int(state.get("watch_quiet", 0)) + 1
-            _save_state(state, cfg)
-        return None
     record = {
         "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts)),
-        "kind": "watch", "symbol": symbol, "watch": "NOTE",
-        "verdict": "NOTE", "reason": note, "confidence": confidence,
+        "kind": "watch", "symbol": symbol, "watch": watch,
+        "verdict": watch, "reason": note, "confidence": confidence,
         "model": model_name, "latency_ms": round(latency_ms, 1),
     }
     with _LOCK:
         state = _load_state(cfg)
+        state["watch_last_error"] = None
+        state["last_watch"] = record
+        if watch == "QUIET":
+            state["watch_quiet"] = int(state.get("watch_quiet", 0)) + 1
+            _save_state(state, cfg)
+            return None
         state["watch_note"] = int(state.get("watch_note", 0)) + 1
         state["last_note"] = record
         _save_state(state, cfg)
@@ -635,10 +656,11 @@ def status_payload(cfg: Any = None) -> dict:
         "watch_quiet": int(state.get("watch_quiet", 0)),
         "watch_note": int(state.get("watch_note", 0)),
         "watch_errors": int(state.get("watch_errors", 0)),
-        "watch_last_error": state.get("watch_last_error", ""),
+        "watch_last_error": state.get("watch_last_error") or None,
         "watch_skipped": int(state.get("watch_skipped", 0)),
         "veto_allow": int(state.get("veto_allow", 0)),
         "veto_veto": int(state.get("veto_veto", 0)),
+        "last_watch": state.get("last_watch"),
         "last_note": state.get("last_note"),
         "last_veto": state.get("last_veto"),
         "models": model_chain(),
@@ -646,7 +668,8 @@ def status_payload(cfg: Any = None) -> dict:
 
 
 __all__ = [
-    "enabled", "api_key", "model_chain", "daily_cap", "min_interval",
+    "enabled", "api_key", "base_url", "proxy_token", "endpoint_url",
+    "model_chain", "daily_cap", "min_interval",
     "watch_every", "journal_path", "state_path", "call_gemini",
     "call_gemini_meta", "extract_json_object", "watch_check", "maybe_watch",
     "veto_check", "proposal_dict", "build_gate_state", "status_payload",
