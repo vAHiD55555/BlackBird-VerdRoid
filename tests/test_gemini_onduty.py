@@ -138,6 +138,43 @@ class GeminiOndutyTests(unittest.TestCase):
         self.assertEqual(meta["error"], "invalid_json")
         self.assertEqual(len(calls), 3)
 
+    def test_proxy_base_url_and_token_header_not_leaked(self):
+        captured = {}
+
+        class FakeResp:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, *args):
+                return json.dumps(_ok_body({"watch": "QUIET"})).encode()
+
+        def fake_urlopen(req, timeout=None):
+            captured["url"] = req.full_url
+            captured["auth"] = req.get_header("Authorization")
+            captured["goog"] = req.get_header("X-goog-api-key")
+            return FakeResp()
+
+        with self._env(GEMINI_BASE_URL="https://proxy.example/v1beta/",
+                       GEMINI_PROXY_TOKEN="proxy-token-not-real"):
+            self.assertEqual(go.base_url(), "https://proxy.example/v1beta")
+            self.assertEqual(
+                go.endpoint_url("gemma-4-31b-it"),
+                "https://proxy.example/v1beta/models/gemma-4-31b-it:generateContent")
+            with mock.patch.object(go.urllib.request, "urlopen", side_effect=fake_urlopen):
+                data, meta = go.call_gemini_meta("hello")
+        self.assertEqual(data, {"watch": "QUIET"})
+        self.assertEqual(captured["url"],
+                         "https://proxy.example/v1beta/models/gemma-4-31b-it:generateContent")
+        self.assertEqual(captured["auth"], "Bearer proxy-token-not-real")
+        self.assertEqual(captured["goog"], "test-key-not-real")
+        self.assertNotIn("proxy-token-not-real", json.dumps(meta))
+        self.assertNotIn("test-key-not-real", json.dumps(meta))
+
     def test_missing_key_returns_none_without_call(self):
         calls: list[str] = []
 
@@ -252,6 +289,10 @@ class GeminiOndutyTests(unittest.TestCase):
         self.assertEqual(status["watch_note"], 1)
         self.assertEqual(status["watch_quiet"], 1)
         self.assertEqual(status["last_note"]["watch"], "NOTE")
+        self.assertIsNone(status["watch_last_error"])
+        self.assertEqual(status["last_watch"]["watch"], "QUIET")
+        self.assertIn("model", status["last_watch"])
+        self.assertIn("latency_ms", status["last_watch"])
 
     # ---- guard rails ----
     def test_cap_reached_skips_call(self):
