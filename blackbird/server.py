@@ -2017,6 +2017,25 @@ def _load_techniques() -> list:
                 "code": cells[0], "name": cells[1], "market": cells[2],
                 "timeframe": cells[3], "level": cells[4], "status": cells[5],
             })
+    try:
+        from .live.technique_scores import scores_by_code
+        scores = scores_by_code()
+    except Exception:
+        scores = {}
+    for item in out:
+        sc = scores.get(item["code"])
+        if sc:
+            item["score"] = sc["score"]
+            item["score_status"] = sc["status"]
+            item["score_status_fa"] = sc["status_fa"]
+            item["score_breakdown"] = sc["breakdown"]
+            item["backtest_n"] = sc["backtest_n"]
+            item["paper_n"] = sc["paper_n"]
+            item["paper_avg_r"] = sc["paper_avg_r"]
+        else:
+            item["score"] = 0
+            item["score_status"] = "untested"
+            item["score_status_fa"] = "آزمایش‌نشده"
     return out
 
 

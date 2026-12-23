@@ -413,7 +413,13 @@ class CoreAlpha:
                 self.journal.append("closed", {
                     "id": closed.id, "reason": closed.reason,
                     "pnl": closed.pnl, "r": closed.r_multiple,
-                    "strategy": opened_strategy})
+                    "strategy": opened_strategy,
+                    "technique": getattr(closed, "technique", "")})
+                try:  # امتیاز تکنیک‌بانک را خودکار به‌روز کن
+                    from ..live import technique_scores as _ts0
+                    _ts0.refresh_from_store(self.store.trades_path)
+                except Exception as exc:
+                    self.journal.append("technique_scores_error", {"error": repr(exc)[:160]})
 
         halted = self._guard(equity)
         if halted:
@@ -719,7 +725,8 @@ class CoreAlpha:
         self.store.note_trade_opened(time.time())
         strat = self.last.get("strategy") if self.last else None
         self.tracker.register(prop, order, pid,
-                              strat.id if strat else None)
+                              strat.id if strat else None,
+                              technique=self.last.get("technique") if self.last else None)
         if self.last and self.last.get("ancient") and self._ancient_config is not None:
             ac = self._ancient_config
             pos = self.store._open

@@ -275,6 +275,8 @@
       card.appendChild(el("h4", null, (t.code || "") + " — " + (t.name || "")));
       card.appendChild(el("p", "meta", "بازار: " + (t.market || "—") + " · تایم‌فریم: " + (t.timeframe || "—") + " · سطح: " + (t.level || "—")));
       card.appendChild(el("p", "meta", "وضعیت: " + (t.status || "—")));
+      var sc = typeof t.score === "number" ? t.score : 0;
+      card.appendChild(el("p", "meta", "امتیاز: " + (sc > 0 ? "+" : "") + sc + " · " + (t.score_status_fa || "آزمایش‌نشده")));
       root.appendChild(card);
     });
   }

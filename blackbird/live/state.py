@@ -33,6 +33,7 @@ class ClosedTrade:
     pnl: float
     fee: float
     reason: str
+    technique: str = ""
 
 
 @dataclass

@@ -40,7 +40,11 @@ class Tracker:
 
     # ---------- باز کردن ----------
     def register(self, proposal, order, trade_id: str,
-                 strategy_id: Optional[str] = None) -> None:
+                 strategy_id: Optional[str] = None,
+                 technique: Optional[str] = None) -> None:
+        technique = (technique
+                     or getattr(proposal, "technique", None)
+                     or self._technique_for_scout(getattr(proposal, "scout", None)))
         self.store.set_open({
             "id": trade_id,
             "symbol": proposal.symbol,
@@ -53,10 +57,17 @@ class Tracker:
             "bars": 0,
             "last_bar_ts": 0,
             "strategy": strategy_id,
+            "scout": getattr(proposal, "scout", None),
+            "technique": technique or "",
             "risk": abs(proposal.entry - proposal.stop) * order.quantity,
             "risk_unit": abs(proposal.entry - proposal.stop),
             "best": order.price,
         })
+
+    @staticmethod
+    def _technique_for_scout(scout) -> str:
+        from . import technique_scores
+        return technique_scores.technique_for_scout(scout)
 
     # ---------- نردبان trailing ----------
     def _update_stop(self, pos: dict, price: float, atr: float) -> Optional[float]:
@@ -183,6 +194,7 @@ class Tracker:
             opened=float(pos["opened"]), closed=time.time(),
             r_multiple=round(pnl / risk, 4), pnl=round(pnl, 6),
             fee=0.0, reason=reason,
+            technique=str(pos.get("technique") or ""),
         )
         self.store.add_closed(trade)
         self.store.set_open(None)

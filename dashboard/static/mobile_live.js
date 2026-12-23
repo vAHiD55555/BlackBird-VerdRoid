@@ -449,6 +449,9 @@
       card.appendChild(el("div", "tech-meta",
         "بازار: " + (item.market || MISSING) + " · تایم‌فریم: " + (item.timeframe || MISSING) +
         " · سطح: " + (item.level || MISSING) + " · وضعیت: " + (item.status || MISSING)));
+      var sc = typeof item.score === "number" ? item.score : 0;
+      var scoreEl = el("div", "tech-meta", "امتیاز: " + (sc > 0 ? "+" : "") + sc + " · " + (item.score_status_fa || "آزمایش‌نشده"));
+      card.appendChild(scoreEl);
       root.appendChild(card);
     });
   }

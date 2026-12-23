@@ -550,7 +550,8 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
                     entry=exec_price, stop=stop,
                     target=float(target) if target is not None else 0.0,
                     rationale=reason or "trader intent", confidence=0.5)
-    Tracker(cfg, store, broker).register(prop, order, order_id, strategy_id or None)
+    Tracker(cfg, store, broker).register(prop, order, order_id, strategy_id or None,
+                                              technique=technique_id or None)
     store.note_trade_opened(now)
     store.mark(broker.equity(mark))
     store.save()

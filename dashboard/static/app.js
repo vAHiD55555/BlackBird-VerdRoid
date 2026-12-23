@@ -1217,7 +1217,8 @@
       tr.appendChild(el("td", null, t.market));
       tr.appendChild(el("td", null, t.timeframe));
       tr.appendChild(el("td", null, t.level));
-      tr.appendChild(el("td", null, t.status));
+      var sc = typeof t.score === "number" ? t.score : 0;
+      tr.appendChild(el("td", null, (t.status || "") + " · امتیاز " + (sc > 0 ? "+" : "") + sc + " (" + (t.score_status_fa || "آزمایش‌نشده") + ")"));
       body.appendChild(tr);
     });
     if (!items || !items.length) {
