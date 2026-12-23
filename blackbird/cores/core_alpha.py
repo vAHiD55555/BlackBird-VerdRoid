@@ -515,6 +515,34 @@ class CoreAlpha:
                 "rejection": self._last_rejection})
             return None
 
+        # Gemini on-duty entry veto (paper only, opt-in via env flag).
+        # VETO blocks only this new entry; it never touches an open position.
+        try:
+            from ..live import gemini_onduty as _go
+            if (_go.enabled()
+                    and str(getattr(self.cfg, "mode", "paper")).strip().lower() == "paper"):
+                veto_state = _go.build_gate_state(
+                    symbol=self.cfg.symbol, mark=mark, equity=equity,
+                    trades_today=self.store.state.trades_today,
+                    halted=bool(self.store.state.halted),
+                    open_position=self.store._open or None)
+                decision = _go.veto_check(
+                    self.cfg, _go.proposal_dict(proposal), veto_state,
+                    symbol=self.cfg.symbol)
+                if decision.get("verdict") == "VETO":
+                    self._last_rejection = "gemini_onduty"
+                    self.journal.append("gemini_onduty", {
+                        "action": "rejected",
+                        "symbol": self.cfg.symbol,
+                        "side": proposal.side.value,
+                        "reason": decision.get("reason", ""),
+                        "confidence": decision.get("confidence", 0.0),
+                        "model": decision.get("model", "")})
+                    self.store.save()
+                    return None
+        except Exception as exc:  # fail-open: never block entries on our error
+            self.journal.append("gemini_onduty_error", {"error": str(exc)[:200]})
+
         pid = self.spool.put("proposals", {
             "scout": proposal.scout, "side": proposal.side.value,
             "symbol": proposal.symbol, "entry": proposal.entry,
