@@ -163,7 +163,7 @@ def _default_state() -> dict:
         "day": _today(), "calls_today": 0, "last_call_ts": 0.0,
         "cycles": 0, "watch_quiet": 0, "watch_note": 0, "watch_errors": 0,
         "watch_skipped": 0, "veto_allow": 0, "veto_veto": 0,
-        "last_note": None, "last_veto": None,
+        "watch_last_error": "", "last_note": None, "last_veto": None,
     }
 
 
@@ -454,6 +454,7 @@ def watch_check(cfg: Any, summary: Optional[dict] = None, *,
         with _LOCK:
             state = _load_state(cfg)
             state["watch_errors"] = int(state.get("watch_errors", 0)) + 1
+            state["watch_last_error"] = str(meta.get("error") or "no_answer")[:200]
             _save_state(state, cfg)
         return None
     watch = str(data.get("watch") or "").strip().upper()
@@ -463,6 +464,7 @@ def watch_check(cfg: Any, summary: Optional[dict] = None, *,
         with _LOCK:
             state = _load_state(cfg)
             state["watch_errors"] = int(state.get("watch_errors", 0)) + 1
+            state["watch_last_error"] = f"invalid_watch:{watch[:40]}"
             _save_state(state, cfg)
         return None
     if watch == "QUIET":
@@ -633,6 +635,7 @@ def status_payload(cfg: Any = None) -> dict:
         "watch_quiet": int(state.get("watch_quiet", 0)),
         "watch_note": int(state.get("watch_note", 0)),
         "watch_errors": int(state.get("watch_errors", 0)),
+        "watch_last_error": state.get("watch_last_error", ""),
         "watch_skipped": int(state.get("watch_skipped", 0)),
         "veto_allow": int(state.get("veto_allow", 0)),
         "veto_veto": int(state.get("veto_veto", 0)),
