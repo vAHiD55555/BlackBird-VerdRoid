@@ -134,7 +134,20 @@ class CoreAlpha:
             except Exception as exc:  # fail-closed
                 self.ancient_enabled = False
                 self.rules_error = f"ancient load error: {exc}"
-        if self.ancient_enabled and self._ancient_config is not None:
+        # Simple weekly trend core (paper only, opt-in via BLACKBIRD_SIMPLE_TREND).
+        try:
+            from ..live import simple_trend as _st
+            self.simple_enabled: bool = (
+                _st.enabled()
+                and str(getattr(self.cfg, "mode", "paper")).strip().lower() == "paper")
+        except Exception:
+            self.simple_enabled = False
+        if self.simple_enabled:
+            # Plain stop/target/weekly time exit; no trailing ladder.
+            self.tracker = Tracker(
+                self.cfg, self.store, self.broker, _st.hold_bars(self.cfg),
+                be_at_r=1e9, lock_at_r=1e9, trail_atr=0.0)
+        elif self.ancient_enabled and self._ancient_config is not None:
             ac = self._ancient_config
             # Live ancient ladder: R = risk_unit (6xATR), be/lock start at
             # trailing_r_mult (1.5R), trail distance 1.5 ATR.
@@ -445,6 +458,29 @@ class CoreAlpha:
                 return None
 
         self.store.save()
+        # Simple weekly trend core (paper only, opt-in via BLACKBIRD_SIMPLE_TREND).
+        if getattr(self, "simple_enabled", False):
+            pool = list(getattr(self.cfg, "symbols", None) or [self.cfg.symbol])
+            if pool and self.cfg.symbol != pool[0]:
+                self._last_rejection = "simple_wait_cycle"
+                return None
+            if self.rules is None:
+                self._last_rejection = "no_rules"
+                return None
+            try:
+                from ..live import simple_trend as _st
+                simple_prop, simple_why = _st.propose(self.cfg, self.feed)
+            except Exception as exc:  # fail-closed
+                self._last_rejection = "simple_error"
+                self.journal.append("simple_error", {"error": repr(exc)[:200]})
+                return None
+            if simple_prop is None:
+                self._last_rejection = simple_why or "simple_no_trend"
+                return None
+            return self._emit_proposal(
+                simple_prop, rules=self.rules, strategy=None,
+                mark=simple_prop.entry, equity=equity,
+                ancient_used=False, source="simple-trend")
         # Free-rein mode (paper only, opt-in via BLACKBIRD_FREE_REIN): the model
         # decides new entries on its own judgment; sub-rules are suspended,
         # hard safety checks stay outside the model (see blackbird/live/model_free.py).
