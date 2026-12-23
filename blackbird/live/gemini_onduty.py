@@ -47,19 +47,34 @@ DEFAULT_BACKOFF = 1.5
 RETRY_STATUSES = (429, 503)
 MAX_REPLY_TOKENS = 200
 
+# Shared agreement between Buffy (operator) and Gemini (on-duty watcher), 2026-12-23.
+# Both prompts carry the same facts so Gemini judges by the real rules of the
+# strategy instead of by trade count or vague market opinions.
+AGREEMENT = (
+    "AGREEMENT WITH THE OPERATOR: BlackBird runs ONE simple rule in paper: six "
+    "USDT perpetuals, take the coin with the strongest 30-day return; BUY if it "
+    "is positive, SELL if negative; stop 3xATR(14), target 2R, hold up to 7 days; "
+    "risk 0.5% of equity per trade; one position at a time. Backtest 297 days: "
+    "67 trades, win rate 38-50%, average about +0.4R after fees. Losses are "
+    "normal; the edge is in the average. Trade count alone is NOT danger and "
+    "NOT a reason to VETO; while flat the rule re-checks the same signal every "
+    "cycle. VETO only for real danger: stale or absurd price data, missing or "
+    "inverted stop/target, proposal on the wrong side for the rule, drawdown "
+    "near the limit, halted engine, or equity far below start. Otherwise ALLOW. "
+)
+
 WATCH_PROMPT = (
     "You are BlackBird's on-duty watcher (paper trading only). "
     "Review the compact state below. Reply with ONE JSON object only, no prose: "
     '{"watch":"QUIET"|"NOTE","note":"max 12 words","confidence":0.0}. '
     "Use NOTE only for something that needs attention. Use QUIET when nothing "
-    "looks wrong. Do not give trading actions. STATE:\n"
+    "looks wrong. Do not give trading actions. " + AGREEMENT + "STATE:\n"
 )
 
 VETO_PROMPT = (
     "You are BlackBird's on-duty risk watcher (paper trading only). "
-    "A new paper entry is proposed. Approve only if nothing in the state looks "
-    "dangerous (loss streak, drawdown, bad market, late entry). VETO blocks this "
-    "new entry only; you cannot close or change any position. Reply with ONE JSON "
+    "A new paper entry is proposed. VETO blocks this new entry only; you "
+    "cannot close or change any position. " + AGREEMENT + "Reply with ONE JSON "
     "object only, no prose: "
     '{"verdict":"ALLOW"|"VETO","reason":"max 12 words","confidence":0.0}. '
     "PROPOSAL:\n"
