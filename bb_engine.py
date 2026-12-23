@@ -171,6 +171,44 @@ def build_snapshot(cfg_obj: LiveConfig, result, feed) -> dict:
     return snap
 
 
+def build_watch_summary(cfg_obj: LiveConfig, feed, snap: dict) -> dict:
+    """Compact state for the Gemini on-duty watcher (paper only)."""
+    symbols = list(getattr(cfg_obj, "symbols", None) or []) or [cfg_obj.symbol]
+    rows = []
+    for sym in symbols:
+        row = {"symbol": sym}
+        try:
+            row["price"] = round(float(feed.ticker(sym)), 6)
+        except Exception:
+            pass
+        atr = _atr_bp(feed, sym, cfg_obj.interval)
+        if atr is not None:
+            row["atr_bp"] = atr
+        up = _trend_up(feed, sym, cfg_obj.interval)
+        if up is not None:
+            row["trend_up"] = bool(up)
+        rows.append(row)
+    store = Store(cfg_obj)
+    st = store.state
+    pos = getattr(store, "_open", None)
+    open_pos = None
+    if isinstance(pos, dict) and pos:
+        open_pos = {k: pos.get(k) for k in
+                    ("symbol", "side", "entry", "stop", "target", "bars")
+                    if pos.get(k) is not None}
+    return {
+        "mode": getattr(cfg_obj, "mode", "paper"),
+        "active_symbol": cfg_obj.symbol,
+        "interval": str(getattr(cfg_obj, "interval", "")),
+        "equity": round(float(getattr(st, "equity", 0.0) or 0.0), 2),
+        "halted": bool(getattr(st, "halted", False)
+                       or (snap or {}).get("kill_switch")),
+        "open_position": open_pos,
+        "trades_today": int(getattr(st, "trades_today", 0) or 0),
+        "symbols": rows,
+    }
+
+
 def post(snap: dict) -> dict:
     body = json.dumps(snap, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(INGEST_URL, data=body, method="POST",
@@ -216,10 +254,20 @@ def cycle(cfg_obj: LiveConfig, feed) -> dict:
         maybe_shadow_call(cfg_obj, feed)
     except Exception:
         pass
+    # Gemini on-duty watcher: log/counter only, no trading action.
+    gemini_status = {}
+    try:
+        from blackbird.live import gemini_onduty as _go
+        if _go.enabled():
+            _go.maybe_watch(cfg_obj, build_watch_summary(cfg_obj, feed, snap))
+        gemini_status = _go.status_payload(cfg_obj)
+    except Exception:
+        gemini_status = {}
     record = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(time.time() - t0, 2),
               "executed": bool(result and result.get("executed")),
               "worst": verdict.get("worst"), "snapshot": snap, "error": error.strip(),
-              "rejection_stage": (result or {}).get("rejection_stage", "")}
+              "rejection_stage": (result or {}).get("rejection_stage", ""),
+              "gemini_onduty": gemini_status}
     _write_status(record)
     _log(f"cycle {record['seconds']}s symbol={cfg_obj.symbol} executed={record['executed']} "
          f"worst={record['worst']} reject={record['rejection_stage'] or '-'} "
