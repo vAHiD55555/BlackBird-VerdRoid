@@ -140,8 +140,10 @@ PRINCIPLES (never break):
 - Do not trade if data looks stale or wrong.
 GOAL: make the most profit with the fewest errors, using what you know about how this market moves.
 {training}
+You keep your own notebook of lessons (shown below when you have any). Use it. You may add one short lesson to it in the "memory" field.
+
 Answer with ONE strict JSON object and nothing else:
-{{"action":"TRADE" or "NO_TRADE","symbol":"<one allowed symbol>","side":"BUY" or "SELL","entry":number,"stop":number,"target":number,"risk_pct":number,"reason":"<short>"}}
+{{"action":"TRADE" or "NO_TRADE","symbol":"<one allowed symbol>","side":"BUY" or "SELL","entry":number,"stop":number,"target":number,"risk_pct":number,"reason":"<short>","memory":"<new lesson to self, or empty>"}}
 
 MARKET:
 {summary}
@@ -365,18 +367,65 @@ def _refresh_lessons(cfg: Any, state: dict, market: str) -> None:
     history = list(state.get("history") or [])[-MAX_HISTORY:]
     old = [str(x) for x in (state.get("lessons") or []) if str(x).strip()]
     lessons: list = []
-    # Call the advisor only on enough evidence; rule-based lessons otherwise.
-    if len(history) >= 5:
+    # First the model writes its own notebook; the advisor and the rule-based
+    # fallback only cover outages or too little evidence.
+    try:
+        lessons = _self_lessons(cfg, history, old, market)
+    except Exception:
+        lessons = []
+    source = "self"
+    if not lessons and len(history) >= 5:
         lessons = _advisor_lessons(cfg, history, old, market)
+        source = "advisor"
     if not lessons:
         lessons = _fallback_lessons(history, state)
+        source = "fallback"
     if not lessons:
         lessons = old
+        source = "kept"
     state["lessons"] = lessons[-MAX_LESSONS:]
     state["lessons_at"] = int(state.get("closed_trades", 0))
+    state["lessons_source"] = source
     _journal({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-              "kind": "lessons", "lessons": state["lessons"],
-              "market": market}, cfg)
+              "kind": "lessons", "source": source,
+              "lessons": state["lessons"], "market": market}, cfg)
+
+
+SELF_MEMORY_PROMPT = """You are the trader of BlackBird (paper money only). You keep a personal notebook of trading lessons to yourself so that you trade better over time.
+Recent closed paper trades you made (oldest first):
+{history}
+Your current notebook:
+{old}
+Rewrite your notebook from this evidence. Keep only lessons the trades support, drop weak ones, and add at most one new lesson from the latest trade. Use max {cap} short lessons, each under 14 words. Write in English.
+Answer with ONE strict JSON object only: {{"lessons":["..."]}}"""
+
+
+def _self_lessons(cfg: Any, history: list, old_lessons: list,
+                  market: str, *, transport: Any = None,
+                  key: Optional[str] = None,
+                  models: Optional[list[str]] = None,
+                  sleep: Any = None) -> list:
+    """Let the model itself rewrite its own lesson notebook."""
+    compact = [{k: h.get(k) for k in ("symbol", "side", "win", "pnl", "reason")
+                if h.get(k) is not None} for h in history[-12:]]
+    prompt = SELF_MEMORY_PROMPT.format(
+        history=json.dumps(compact, ensure_ascii=False),
+        old=json.dumps(old_lessons or [], ensure_ascii=False),
+        cap=MAX_LESSONS,
+    )
+    data, meta = go.call_gemini_meta(prompt, transport=transport, key=key,
+                                     models=models, sleep=sleep)
+    if not isinstance(data, dict):
+        return []
+    raw = data.get("lessons")
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        s = str(item or "").strip()
+        if s and s not in out:
+            out.append(s[:120])
+    return out[:MAX_LESSONS]
 
 
 def _advisor_feedback(cfg: Any, state: dict, transport: Any = None) -> str:
@@ -533,8 +582,17 @@ def propose(cfg: Any, summary: dict, *, transport: Any = None,
     pending = dict(clean)
     pending["time"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts))
     pending["mode"] = state.get("mode")
+    memory_note = str(data.get("memory") or "").strip()[:120]
     state = _load(cfg)
     state["pending_trade"] = pending
+    if training_enabled() and memory_note:
+        notes = [str(x) for x in (state.get("lessons") or []) if str(x).strip()]
+        if memory_note not in notes:
+            notes.append(memory_note)
+        state["lessons"] = notes[-MAX_LESSONS:]
+        state["lessons_source"] = "self_note"
+        _journal({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts)),
+                  "kind": "memory_note", "note": memory_note, "market": market}, cfg)
     _save(state, cfg)
     _journal({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts)),
               "kind": "decision", "action": "TRADE", "trade": clean,
@@ -609,6 +667,7 @@ def status_payload(cfg: Any = None) -> dict:
         "closed_trades": int(state.get("closed_trades", 0)),
         "loss_streak": int(state.get("loss_streak", 0)),
         "lessons": list(state.get("lessons") or []),
+        "lessons_source": state.get("lessons_source") or "",
         "record": _record_stats(state.get("history") or []),
     }
 

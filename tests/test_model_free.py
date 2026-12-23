@@ -208,7 +208,8 @@ class TestFlow(_Base):
         self.assertEqual(st["loss_streak"], 1)
 
     def test_fallback_lessons_after_losses(self):
-        with self._env(), mock.patch.object(mf, "_advisor_lessons", return_value=[]):
+        with self._env(), mock.patch.object(mf, "_advisor_lessons", return_value=[]), \
+                mock.patch.object(mf, "_self_lessons", return_value=[]):
             st = mf._load(self.cfg)
             st["pending_trade"] = {"symbol": "BTCUSDT", "side": "SELL", "reason": "x"}
             mf._save(st, self.cfg)
@@ -257,6 +258,37 @@ class TestFlow(_Base):
                 st = mf.record_outcome(self.cfg, -1.0)
             m.assert_not_called()
             self.assertEqual(st["lessons"], [])
+
+    def test_model_writes_its_own_lessons(self):
+        with self._env(), \
+                mock.patch.object(mf, "_self_lessons",
+                                  return_value=["Wait for a clean breakout."]) as sm:
+            st = mf.record_outcome(self.cfg, -1.0)
+        sm.assert_called()
+        self.assertEqual(st["lessons"], ["Wait for a clean breakout."])
+        self.assertEqual(st["lessons_source"], "self")
+
+    def test_memory_note_from_decision_is_saved(self):
+        trade = {"action": "TRADE", "symbol": "BTCUSDT", "side": "BUY",
+                 "entry": 100.0, "stop": 95.0, "target": 112.0,
+                 "risk_pct": 0.5, "reason": "breakout",
+                 "memory": "Do not buy into green vertical candles."}
+        with self._env(), mock.patch.object(mf.go, "call_gemini_meta",
+                                            return_value=self._meta(trade)):
+            prop, _ = mf.propose(self.cfg, self.summary)
+        self.assertIsNotNone(prop)
+        st = mf._load(self.cfg)
+        self.assertIn("Do not buy into green vertical candles.", st["lessons"])
+        self.assertEqual(st["lessons_source"], "self_note"
+                         )
+
+    def test_self_lessons_parsed(self):
+        with mock.patch.object(mf.go, "call_gemini_meta",
+                               return_value=(
+                                   {"lessons": ["a", "b", "a", "", "c", "d", "e", "f", "g"]},
+                                   {"model": "m"})):
+            out = mf._self_lessons(self.cfg, [{"win": False, "pnl": -1.0}], [], "crypto")
+        self.assertEqual(out, ["a", "b", "c", "d", "e", "f"])
 
 
 if __name__ == "__main__":
