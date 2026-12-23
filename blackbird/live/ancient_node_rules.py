@@ -85,6 +85,14 @@ class AncientConfig:
     trend_symbol: str = "BTCUSDT"
     trend_ema_period: int = 2400
 
+    # Counter-trend filter (2026-12-23). Only take a side that agrees with the
+    # symbol's own EMA trend (close vs EMA) AND the sign of its lookback
+    # momentum. On the 297-day OKX 1H sample (6 symbols, fees + slip 8bps per
+    # side) this halved max drawdown: -0.89% -> -0.33% return, DD 5.25% ->
+    # 2.87%, 148 -> 58 trades (see Vision note 2026-12-23).
+    counter_trend_filter: bool = True
+    counter_trend_ema: int = 20
+
     vol_target_annual: float = 0.45
     vol_floor: float = 0.3
     vol_cap: float = 1.6
@@ -135,6 +143,8 @@ class AncientConfig:
             errors.append("trail_atr_mult must be > 0")
         if self.trend_ema_period < 2:
             errors.append("trend_ema_period must be >= 2")
+        if self.counter_trend_ema < 2:
+            errors.append("counter_trend_ema must be >= 2")
         if not (0 < self.vol_target_annual <= 10):
             errors.append("vol_target_annual out of range")
         if not (0 < self.vol_floor <= self.vol_cap):
@@ -299,6 +309,48 @@ def check_trend_gate(
     last_close = closes[-1]
     ema_val = series[-1]
     return bool(last_close > ema_val)
+
+
+def symbol_trend_up(
+    candles: Sequence[Candle],
+    ema_period: int = 20,
+) -> Optional[bool]:
+    """Per-symbol short trend: True if last close is above EMA(ema_period).
+
+    Returns None (fail-closed) when there is not enough history.
+    """
+    if ema_period < 2:
+        raise ValueError("ema_period must be >= 2")
+    closes = _closes(candles)
+    if len(closes) < ema_period:
+        return None
+    series = _ema_list(closes, ema_period)
+    if not series:
+        return None
+    return bool(closes[-1] > series[-1])
+
+
+def filter_counter_trend(
+    longs: List[str],
+    shorts: List[str],
+    momentum: Dict[str, float],
+    trend_by_symbol: Dict[str, Optional[bool]],
+) -> Tuple[List[str], List[str]]:
+    """Drop candidates that fight the symbol's own trend or momentum sign.
+
+    Long keeps when trend is up and momentum > 0.
+    Short keeps when trend is down and momentum < 0.
+    Missing trend or momentum data drops the candidate (fail-closed).
+    """
+    keep_l = []
+    for s in longs:
+        if trend_by_symbol.get(s) is True and momentum.get(s, 0.0) > 0:
+            keep_l.append(s)
+    keep_s = []
+    for s in shorts:
+        if trend_by_symbol.get(s) is False and momentum.get(s, 0.0) < 0:
+            keep_s.append(s)
+    return keep_l, keep_s
 
 
 def compute_vol_scale(

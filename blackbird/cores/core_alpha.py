@@ -209,7 +209,7 @@ class CoreAlpha:
             AncientConfig, apply_drawdown_throttle, check_trend_gate,
             compute_vol_scale, cross_sectional_momentum, disaster_stop_price,
             rank_symbols, blend_variants, realized_vol_annual, size_position,
-            validate_data,
+            validate_data, symbol_trend_up, filter_counter_trend,
         )
         from ..models import Proposal, Side
         from ..live.rulebook import atr as _atr
@@ -265,6 +265,20 @@ class CoreAlpha:
             variant_results.append((longs, shorts))
         final_longs, final_shorts = blend_variants(variant_results)
 
+        # Counter-trend filter (vAHiD rule, 2026-12-23): never short a symbol
+        # that is trending up, never long a symbol that is trending down.
+        filtered_out = False
+        if getattr(cfg, "counter_trend_filter", True) and (final_longs or final_shorts):
+            lookback = int(cfg.variants[0]["lookback_hours"]) if cfg.variants else 72
+            mom_l = cross_sectional_momentum(candles_by_symbol, lookback, 0)
+            trend_by_sym = {
+                s: symbol_trend_up(cs, int(cfg.counter_trend_ema))
+                for s, cs in candles_by_symbol.items()
+            }
+            fl, fs = filter_counter_trend(final_longs, final_shorts, mom_l, trend_by_sym)
+            filtered_out = (not fl and not fs)
+            final_longs, final_shorts = fl, fs
+
         sym = self.cfg.symbol
         side = None
         if sym in final_longs:
@@ -272,7 +286,8 @@ class CoreAlpha:
         elif sym in final_shorts:
             side = Side.SELL
         if side is None:
-            self._last_rejection = "ancient_no_target"
+            self._last_rejection = ("ancient_counter_trend" if filtered_out
+                                    else "ancient_no_target")
             return None
 
         # Cost/vol gate: ATR must exceed min_atr_mult * cost.
