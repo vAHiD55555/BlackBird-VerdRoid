@@ -24,6 +24,9 @@ WINS_NEEDED = 3
 MAX_ENTRY_DEV = 0.02      # entry must be within 2% of the live price
 MAX_RISK_PCT = 0.5        # risk cap per trade (percent of equity)
 ROUND_TRIP_COST = 0.0022  # Bybit VIP0 taker + slip
+MAX_HISTORY = 30          # closed trades kept for the learning loop
+MAX_LESSONS = 6           # short lessons fed back into the prompt
+LESSON_EVERY = 5          # refresh lessons after this many closed trades
 
 
 def _env(key: str, default: str = "") -> str:
@@ -46,6 +49,12 @@ def wins_needed() -> int:
         return max(1, int(_env("BLACKBIRD_FREE_REIN_WINS", str(WINS_NEEDED))))
     except ValueError:
         return WINS_NEEDED
+
+
+def training_enabled() -> bool:
+    """Learn from closed trades (off with BLACKBIRD_MODEL_TRAINING=0)."""
+    return _env("BLACKBIRD_MODEL_TRAINING", "1").lower() not in (
+        "0", "false", "no", "off", "n")
 
 
 def market_of(cfg: Any) -> str:
@@ -78,6 +87,8 @@ def _default_state() -> dict:
         "mode": "free_rein", "errors": 0, "consecutive_wins": 0,
         "advisor_feedback": "", "last_errors": [], "advisor_reviews": 0,
         "advisor_rejects": 0, "opened": 0, "updated": 0,
+        "history": [], "lessons": [], "lessons_at": 0,
+        "closed_trades": 0, "loss_streak": 0, "pending_trade": None,
     }
 
 
@@ -128,7 +139,7 @@ PRINCIPLES (never break):
 - Expected profit must be bigger than the round-trip cost (about 0.22%).
 - Do not trade if data looks stale or wrong.
 GOAL: make the most profit with the fewest errors, using what you know about how this market moves.
-
+{training}
 Answer with ONE strict JSON object and nothing else:
 {{"action":"TRADE" or "NO_TRADE","symbol":"<one allowed symbol>","side":"BUY" or "SELL","entry":number,"stop":number,"target":number,"risk_pct":number,"reason":"<short>"}}
 
@@ -225,6 +236,135 @@ def validate(proposal: dict, summary: dict) -> tuple[Optional[dict], str]:
     return {"symbol": sym, "side": side, "entry": entry, "stop": stop,
             "target": target, "risk_pct": risk_pct,
             "reason": str(proposal.get("reason") or "")[:200]}, ""
+
+
+def _record_stats(history: list) -> dict:
+    hist = [h for h in (history or []) if isinstance(h, dict)]
+    last10 = hist[-10:]
+    wins = sum(1 for h in last10 if h.get("win"))
+    losses = len(last10) - wins
+    net = sum(float(h.get("pnl") or 0.0) for h in hist)
+    by_side: dict = {}
+    by_symbol: dict = {}
+    for h in hist:
+        pnl = float(h.get("pnl") or 0.0)
+        side = str(h.get("side") or "").upper()
+        sym = str(h.get("symbol") or "").upper()
+        if side:
+            s = by_side.setdefault(side, {"n": 0, "pnl": 0.0})
+            s["n"] += 1
+            s["pnl"] += pnl
+        if sym:
+            s = by_symbol.setdefault(sym, {"n": 0, "pnl": 0.0})
+            s["n"] += 1
+            s["pnl"] += pnl
+    return {"n": len(hist), "last10_wins": wins, "last10_losses": losses,
+            "net": round(net, 4), "by_side": by_side, "by_symbol": by_symbol}
+
+
+def _advisor_lessons(cfg: Any, history: list, old_lessons: list,
+                     market: str) -> list:
+    """Ask the Workers AI advisor to turn recent outcomes into short lessons."""
+    from . import event_advisor as ea
+    compact = [{k: h.get(k) for k in ("symbol", "side", "win", "pnl", "reason")
+                if h.get(k) is not None} for h in history[-12:]]
+    messages = [
+        {"role": "system", "content": "You coach a paper trader. Be short and concrete."},
+        {"role": "user", "content": (
+            f"Market: {market}. Recent closed paper trades, oldest first: "
+            + json.dumps(compact, ensure_ascii=False)
+            + ". Old lessons: " + json.dumps(old_lessons or [], ensure_ascii=False)
+            + ". Write up to 3 short lessons (max 14 words each) that fit this "
+            "evidence; keep old lessons only if they still hold. "
+            "Answer as a JSON array of strings only.")},
+    ]
+    try:
+        res = ea.call_workers_ai(ea.active_model(), messages, max_tokens=200)
+    except Exception:
+        res = {}
+    text = str((res or {}).get("text") or "").strip()
+    start, end = text.find("["), text.rfind("]")
+    if start < 0 or end <= start:
+        return []
+    try:
+        raw = json.loads(text[start:end + 1])
+    except ValueError:
+        return []
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        s = str(item or "").strip()
+        if s:
+            out.append(s[:120])
+    return out[:3]
+
+
+def _fallback_lessons(history: list, state: dict) -> list:
+    """Rule-based lessons when the advisor is unavailable."""
+    st = _record_stats(history)
+    out: list = []
+    if int(state.get("loss_streak", 0)) >= 2:
+        out.append(f"Last {int(state['loss_streak'])} trades lost. "
+                   "Wait for a clearer setup and trade less.")
+    for side, s in st["by_side"].items():
+        if s["n"] >= 2 and s["pnl"] < 0:
+            out.append(f"{side} trades lost {abs(s['pnl']):.2f} over {s['n']} "
+                       f"trades. Be stricter on {side}.")
+    for sym, s in st["by_symbol"].items():
+        if s["n"] >= 2 and s["pnl"] < 0:
+            out.append(f"{sym} lost {abs(s['pnl']):.2f} over {s['n']} trades. "
+                       f"Avoid weak setups on {sym}.")
+    if st["n"] >= 3 and st["net"] < 0:
+        out.append(f"Net result is {st['net']:.2f} over {st['n']} trades. "
+                   "Only take trades with a clear edge.")
+    return out[:3]
+
+
+def build_training_text(state: dict) -> str:
+    """Prompt section: own record and lessons learned so far."""
+    if not training_enabled():
+        return ""
+    history = list(state.get("history") or [])[-MAX_HISTORY:]
+    if not history:
+        return ""
+    st = _record_stats(history)
+    lines = ["", "YOUR OWN RECORD SO FAR (paper trades you decided):"]
+    lines.append(f"- closed trades: {st['n']}, net pnl: {st['net']:+.2f}")
+    lines.append(f"- last {min(10, st['n'])} trades: {st['last10_wins']} wins / "
+                 f"{st['last10_losses']} losses")
+    recent = []
+    for h in history[-8:]:
+        side = str(h.get("side") or "?").upper()
+        sym = str(h.get("symbol") or "?")
+        res = "WIN" if h.get("win") else "LOSS"
+        reason = str(h.get("reason") or "")[:40]
+        recent.append(f"{side} {sym} {res} {float(h.get('pnl') or 0.0):+.2f}"
+                      + (f" ({reason})" if reason else ""))
+    lines.append("- recent: " + "; ".join(recent))
+    lessons = [str(x) for x in (state.get("lessons") or []) if str(x).strip()]
+    if lessons:
+        lines.append("LESSONS FROM YOUR OWN TRADES (learn from these and do not "
+                     "repeat the mistakes):")
+        for item in lessons[-MAX_LESSONS:]:
+            lines.append("- " + item)
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _refresh_lessons(cfg: Any, state: dict, market: str) -> None:
+    history = list(state.get("history") or [])[-MAX_HISTORY:]
+    old = [str(x) for x in (state.get("lessons") or []) if str(x).strip()]
+    lessons = _advisor_lessons(cfg, history, old, market)
+    if not lessons:
+        lessons = _fallback_lessons(history, state)
+    if not lessons:
+        lessons = old
+    state["lessons"] = lessons[-MAX_LESSONS:]
+    state["lessons_at"] = int(state.get("closed_trades", 0))
+    _journal({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "kind": "lessons", "lessons": state["lessons"],
+              "market": market}, cfg)
 
 
 def _advisor_feedback(cfg: Any, state: dict, transport: Any = None) -> str:
@@ -329,6 +469,7 @@ def propose(cfg: Any, summary: dict, *, transport: Any = None,
     prompt = PROMPT.format(
         market_text=market_text,
         summary=go._compact(summary, 3500),
+        training=build_training_text(state),
     )
     data, meta = go.call_gemini_meta(prompt, transport=transport, key=key,
                                      models=models, sleep=sleep)
@@ -377,6 +518,12 @@ def propose(cfg: Any, summary: dict, *, transport: Any = None,
                     stop=float(clean["stop"]), target=float(clean["target"]),
                     rationale=clean["reason"] or "model free-rein",
                     confidence=0.6)
+    pending = dict(clean)
+    pending["time"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts))
+    pending["mode"] = state.get("mode")
+    state = _load(cfg)
+    state["pending_trade"] = pending
+    _save(state, cfg)
     _journal({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts)),
               "kind": "decision", "action": "TRADE", "trade": clean,
               "mode": state.get("mode"), "model": model_name,
@@ -384,20 +531,44 @@ def propose(cfg: Any, summary: dict, *, transport: Any = None,
     return prop, ""
 
 
-def record_outcome(cfg: Any, pnl: float) -> dict:
-    """Update the win streak after a closed trade on this account."""
+def record_outcome(cfg: Any, pnl: float, trade: Optional[dict] = None) -> dict:
+    """Update win streak and the learning record after a closed trade."""
     if not enabled():
         return _default_state()
     state = _load(cfg)
     market = market_of(cfg)
+    pnl = float(pnl)
+    if not isinstance(trade, dict) or not trade:
+        trade = state.get("pending_trade") or {}
+    entry: dict = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                   "pnl": round(pnl, 4), "win": pnl > 0}
+    for key in ("symbol", "side", "entry", "stop", "target", "reason"):
+        if trade.get(key) is not None:
+            entry[key] = trade[key]
+    hist = list(state.get("history") or []) + [entry]
+    state["history"] = hist[-MAX_HISTORY:]
+    state["pending_trade"] = None
+    state["closed_trades"] = int(state.get("closed_trades", 0)) + 1
+    state["loss_streak"] = 0 if pnl > 0 else int(state.get("loss_streak", 0)) + 1
+    _journal({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "kind": "outcome", "pnl": round(pnl, 4), "trade": entry,
+              "loss_streak": state["loss_streak"], "market": market}, cfg)
+    if training_enabled():
+        due = (state["closed_trades"] % LESSON_EVERY == 0
+               or state["loss_streak"] >= 2
+               or not state.get("lessons"))
+        if due:
+            try:
+                _refresh_lessons(cfg, state, market)
+            except Exception as exc:  # never block exit handling
+                _journal({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                          "kind": "lessons_error", "error": repr(exc)[:160],
+                          "market": market}, cfg)
     if state.get("mode") == "advisor_supervised":
-        if float(pnl) > 0:
+        if pnl > 0:
             state["consecutive_wins"] = int(state.get("consecutive_wins", 0)) + 1
         else:
             state["consecutive_wins"] = 0
-        _journal({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                  "kind": "outcome", "pnl": round(float(pnl), 4),
-                  "consecutive_wins": state["consecutive_wins"], "market": market}, cfg)
         if state["consecutive_wins"] >= wins_needed():
             state["mode"] = "free_rein"
             state["errors"] = 0
@@ -405,7 +576,7 @@ def record_outcome(cfg: Any, pnl: float) -> dict:
             state["last_errors"] = []
             _journal({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                       "kind": "back_to_free", "market": market}, cfg)
-        _save(state, cfg)
+    _save(state, cfg)
     return state
 
 
@@ -423,9 +594,14 @@ def status_payload(cfg: Any = None) -> dict:
         "last_errors": state.get("last_errors") or [],
         "advisor_reviews": int(state.get("advisor_reviews", 0)),
         "advisor_rejects": int(state.get("advisor_rejects", 0)),
+        "closed_trades": int(state.get("closed_trades", 0)),
+        "loss_streak": int(state.get("loss_streak", 0)),
+        "lessons": list(state.get("lessons") or []),
+        "record": _record_stats(state.get("history") or []),
     }
 
 
 __all__ = ["enabled", "market_of", "state_path", "journal_path", "build_summary",
            "validate", "propose", "record_outcome", "status_payload",
-           "error_limit", "wins_needed"]
+           "error_limit", "wins_needed", "training_enabled",
+           "build_training_text"]

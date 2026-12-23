@@ -187,6 +187,77 @@ class TestFlow(_Base):
             s = dict(self.summary, open_position={"symbol": "BTCUSDT"})
             self.assertEqual(mf.propose(self.cfg, s)[1], "free_position_open")
 
+    def test_pending_trade_and_history_recorded(self):
+        trade = {"action": "TRADE", "symbol": "BTCUSDT", "side": "BUY",
+                 "entry": 100.0, "stop": 95.0, "target": 112.0,
+                 "risk_pct": 0.5, "reason": "breakout"}
+        with self._env(), mock.patch.object(mf.go, "call_gemini_meta",
+                                            return_value=self._meta(trade)), \
+                mock.patch.object(mf, "_advisor_lessons", return_value=[]) :
+            prop, _ = mf.propose(self.cfg, self.summary)
+            self.assertIsNotNone(prop)
+            self.assertEqual(mf._load(self.cfg)["pending_trade"]["side"], "BUY")
+            st = mf.record_outcome(self.cfg, -1.25)
+        self.assertIsNone(st["pending_trade"])
+        self.assertEqual(st["closed_trades"], 1)
+        h = st["history"][-1]
+        self.assertEqual(h["symbol"], "BTCUSDT")
+        self.assertEqual(h["side"], "BUY")
+        self.assertEqual(h["reason"], "breakout")
+        self.assertFalse(h["win"])
+        self.assertEqual(st["loss_streak"], 1)
+
+    def test_fallback_lessons_after_losses(self):
+        with self._env(), mock.patch.object(mf, "_advisor_lessons", return_value=[]):
+            st = mf._load(self.cfg)
+            st["pending_trade"] = {"symbol": "BTCUSDT", "side": "SELL", "reason": "x"}
+            mf._save(st, self.cfg)
+            mf.record_outcome(self.cfg, -1.0)
+            st = mf._load(self.cfg)
+            st["pending_trade"] = {"symbol": "BTCUSDT", "side": "SELL", "reason": "x"}
+            mf._save(st, self.cfg)
+            mf.record_outcome(self.cfg, -1.0)
+            st = mf._load(self.cfg)
+        self.assertTrue(st["lessons"])
+        self.assertTrue(any("lost" in l.lower() for l in st["lessons"]))
+
+    def test_lessons_appear_in_prompt(self):
+        seen = {}
+
+        def fake(prompt, **kw):
+            seen["prompt"] = prompt
+            return self._meta({"action": "NO_TRADE"})
+
+        with self._env(), mock.patch.object(mf.go, "call_gemini_meta", side_effect=fake):
+            st = mf._load(self.cfg)
+            st["history"] = [{"symbol": "ETHUSDT", "side": "SELL", "win": False,
+                              "pnl": -1.0, "reason": "rejection"}]
+            st["lessons"] = ["Avoid shorting weak ETHUSDT bounces."]
+            mf._save(st, self.cfg)
+            mf.propose(self.cfg, self.summary)
+        self.assertIn("LESSONS FROM YOUR OWN TRADES", seen["prompt"])
+        self.assertIn("Avoid shorting weak ETHUSDT bounces.", seen["prompt"])
+        self.assertIn("SELL ETHUSDT LOSS -1.00", seen["prompt"])
+
+    def test_advisor_lessons_parsed_from_json_array(self):
+        class _R(dict):
+            pass
+
+        fake_res = {"text": 'Here you go: ["Wait for a clean breakout.", "Skip late shorts."]'}
+        with mock.patch("blackbird.live.event_advisor.call_workers_ai",
+                        return_value=fake_res), \
+                mock.patch("blackbird.live.event_advisor.active_model", return_value="m"):
+            out = mf._advisor_lessons(self.cfg, [{"win": False, "pnl": -1.0}], [], "crypto")
+        self.assertEqual(out, ["Wait for a clean breakout.", "Skip late shorts."])
+
+    def test_training_flag_off_disables_learning(self):
+        with self._env(BLACKBIRD_MODEL_TRAINING="0"):
+            self.assertEqual(mf.build_training_text({"history": [{"win": True, "pnl": 1.0}]}), "")
+            with mock.patch.object(mf, "_advisor_lessons") as m:
+                st = mf.record_outcome(self.cfg, -1.0)
+            m.assert_not_called()
+            self.assertEqual(st["lessons"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
