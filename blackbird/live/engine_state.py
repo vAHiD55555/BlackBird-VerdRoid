@@ -10,11 +10,98 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .config import LiveConfig
+
+# The dashboard polls several endpoints in parallel and every poll reads the
+# engine state.  Journal files grow all day, so we never load them whole:
+# only the last lines are parsed and the line count is taken from a cached
+# scan of the file.  Results are cached until a file changes (size+mtime).
+JOURNAL_TAIL_LINES = 400
+_JOURNAL_CACHE: Dict[str, Tuple[int, int, int, List[Dict[str, Any]], bool, List[str]]] = {}
+_JOURNAL_CACHE_LOCK = threading.Lock()
+_JOURNAL_CACHE_MAX = 40
+_STATE_CACHE: Dict[str, Tuple[Any, Dict[str, Any]]] = {}
+_STATE_CACHE_LOCK = threading.Lock()
+_STATE_CACHE_MAX = 8
+
+
+def _journal_signature(path: Path):
+    st = path.stat()
+    return st.st_size, st.st_mtime_ns
+
+
+def _read_journal_tail(path: Path, max_lines: int = JOURNAL_TAIL_LINES):
+    """Return (line_count, tail_entries, ok, errors) for one jsonl journal."""
+    key = str(path)
+    try:
+        size, mtime_ns = _journal_signature(path)
+    except OSError as exc:
+        return 0, [], False, [f"{path.name}: cannot read ({exc})"]
+    with _JOURNAL_CACHE_LOCK:
+        hit = _JOURNAL_CACHE.get(key)
+    if hit is not None and hit[0] == size and hit[1] == mtime_ns:
+        return hit[2], hit[3], hit[4], hit[5]
+
+    count = 0
+    tail_bytes = b""
+    try:
+        with path.open("rb") as fh:
+            chunk = fh.read(1 << 20)
+            while chunk:
+                count += chunk.count(b"\n")
+                chunk = fh.read(1 << 20)
+        if size > 0:
+            with path.open("rb") as fh:
+                fh.seek(size - 1)
+                if fh.read(1) != b"\n":
+                    count += 1
+        block = 65536
+        while True:
+            start = max(0, size - block)
+            with path.open("rb") as fh:
+                fh.seek(start)
+                data = fh.read(size - start)
+            lines = data.splitlines()
+            if start > 0:
+                lines = lines[1:]
+            if len(lines) >= max_lines or start == 0:
+                tail_bytes = b"\n".join(lines[-max_lines:])
+                break
+            block *= 2
+    except OSError as exc:
+        return 0, [], False, [f"{path.name}: cannot read ({exc})"]
+
+    entries: List[Dict[str, Any]] = []
+    errors: List[str] = []
+    ok = True
+    first_line_no = max(1, count - max_lines + 1)
+    for offset, line in enumerate(tail_bytes.splitlines()):
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line.decode("utf-8"))
+        except (json.JSONDecodeError, ValueError, UnicodeDecodeError) as exc:
+            errors.append(f"{path.name}:{first_line_no + offset}: invalid json ({exc})")
+            ok = False
+            continue
+        if not isinstance(item, dict):
+            errors.append(f"{path.name}:{first_line_no + offset}: not a json object")
+            ok = False
+            continue
+        item = dict(item)
+        item.setdefault("core", path.stem)
+        entries.append(item)
+
+    with _JOURNAL_CACHE_LOCK:
+        if len(_JOURNAL_CACHE) >= _JOURNAL_CACHE_MAX and key not in _JOURNAL_CACHE:
+            _JOURNAL_CACHE.pop(next(iter(_JOURNAL_CACHE)), None)
+        _JOURNAL_CACHE[key] = (size, mtime_ns, count, entries, ok, errors)
+    return count, entries, ok, errors
 
 
 def _var_dir(cfg: Optional[LiveConfig] = None,
@@ -55,11 +142,49 @@ def read_engine_state(var_dir=None, cfg=None) -> Dict[str, Any]:
     ``available`` is True only when ``engine_status.json`` exists and parses
     as a JSON object.  Missing/empty/invalid files are reported in ``errors``;
     they are never replaced with synthetic or invented values.
+
+    Results are cached until one of the watched files changes, so parallel
+    dashboard polls do not re-parse the same state again and again.
     """
     cfg = cfg if cfg is not None else None
     if cfg is None and var_dir is None:
         cfg = LiveConfig.from_env()
     base = _var_dir(cfg, var_dir)
+    key = str(base)
+    sig = _state_signature(base)
+    with _STATE_CACHE_LOCK:
+        hit = _STATE_CACHE.get(key)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    result = _read_engine_state(base, cfg)
+    with _STATE_CACHE_LOCK:
+        if len(_STATE_CACHE) >= _STATE_CACHE_MAX and key not in _STATE_CACHE:
+            _STATE_CACHE.pop(next(iter(_STATE_CACHE)), None)
+        _STATE_CACHE[key] = (sig, result)
+    return result
+
+
+def _state_signature(base: Path):
+    parts: List[Any] = []
+    for name in ("engine_status.json", "broker_paper.json", "live_state.json"):
+        try:
+            parts.append(_journal_signature(base / name))
+        except OSError:
+            parts.append(None)
+    journal_parts: List[Any] = []
+    journal_dir = base / "journal"
+    try:
+        for path in sorted(journal_dir.glob("*.jsonl")):
+            try:
+                journal_parts.append((path.name, _journal_signature(path)))
+            except OSError:
+                journal_parts.append((path.name, None))
+    except OSError:
+        pass
+    return (tuple(parts), tuple(journal_parts))
+
+
+def _read_engine_state(base: Path, cfg: Optional[LiveConfig]) -> Dict[str, Any]:
 
     errors: List[str] = []
     status_path = base / "engine_status.json"
@@ -72,33 +197,24 @@ def read_engine_state(var_dir=None, cfg=None) -> Dict[str, Any]:
     live_state, live_ok, live_reason = _read_json(state_path, errors, "live_state.json")
 
     journal_entries: List[Dict[str, Any]] = []
+    journal_count = 0
     journal_ok = True
     if journal_dir.exists():
         for path in sorted(journal_dir.glob("*.jsonl")):
-            if path.stat().st_size == 0:
-                continue
             try:
-                lines = path.read_text(encoding="utf-8").splitlines()
+                if path.stat().st_size == 0:
+                    continue
             except OSError as exc:
                 errors.append(f"{path.name}: cannot read ({exc})")
                 journal_ok = False
                 continue
-            for line_no, line in enumerate(lines, 1):
-                if not line.strip():
-                    continue
-                try:
-                    item = json.loads(line)
-                except (json.JSONDecodeError, ValueError) as exc:
-                    errors.append(f"{path.name}:{line_no}: invalid json ({exc})")
-                    journal_ok = False
-                    continue
-                if not isinstance(item, dict):
-                    errors.append(f"{path.name}:{line_no}: not a json object")
-                    journal_ok = False
-                    continue
-                item = dict(item)
-                item.setdefault("core", path.stem)
-                journal_entries.append(item)
+            count, entries, ok, jerrors = _read_journal_tail(path)
+            journal_count += count
+            journal_entries.extend(entries)
+            if jerrors:
+                errors.extend(jerrors)
+            if not ok:
+                journal_ok = False
     else:
         # A missing journal directory is not an error for a fresh engine.
         pass
@@ -132,7 +248,7 @@ def read_engine_state(var_dir=None, cfg=None) -> Dict[str, Any]:
         "live_state": live_state if live_ok else None,
         "live_state_reason": live_reason,
         "journal_entries": journal_entries,
-        "journal_count": len(journal_entries),
+        "journal_count": journal_count,
         "journal_recent": journal_entries[-40:],
         "journal_ok": bool(journal_ok),
         "fresh": bool(fresh),

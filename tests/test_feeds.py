@@ -360,6 +360,23 @@ class TestEngineStateExposure(unittest.TestCase):
         self.assertFalse(state["feed_stale"])
         self.assertEqual(state["feed_sources"], snapshot["feed_sources"])
 
+    def test_large_journal_is_read_from_tail_only(self):
+        tmp = Path(tempfile.mkdtemp())
+        journal = tmp / "journal"
+        journal.mkdir()
+        big = journal / "alpha.jsonl"
+        with big.open("w", encoding="utf-8") as fh:
+            for i in range(5000):
+                fh.write(json.dumps({"index": i, "kind": "observe"}) + "\n")
+        state = read_engine_state(var_dir=tmp)
+        self.assertEqual(state["journal_count"], 5000)
+        self.assertTrue(state["journal_ok"])
+        self.assertLessEqual(len(state["journal_entries"]), 400)
+        recent = state["journal_recent"]
+        self.assertEqual(len(recent), 40)
+        self.assertEqual([r["index"] for r in recent], list(range(4960, 5000)))
+        self.assertEqual(recent[0]["core"], "alpha")
+
 
 if __name__ == "__main__":
     unittest.main()
