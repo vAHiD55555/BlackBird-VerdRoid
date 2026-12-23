@@ -387,6 +387,12 @@ class CoreAlpha:
                 if opened_strategy:
                     self.bank.record_result(opened_strategy, closed.r_multiple,
                                             closed.pnl)
+                try:
+                    from ..live import model_free as _mf0
+                    if _mf0.enabled():
+                        _mf0.record_outcome(self.cfg, closed.pnl)
+                except Exception as exc:  # never block exit handling
+                    self.journal.append("model_free_error", {"error": repr(exc)[:160]})
                 self.spool.put("outcomes", {
                     "scout": "constitution", "correct": closed.pnl > 0,
                     "pnl": closed.pnl, "r": closed.r_multiple,
@@ -439,6 +445,37 @@ class CoreAlpha:
                 return None
 
         self.store.save()
+        # Free-rein mode (paper only, opt-in via BLACKBIRD_FREE_REIN): the model
+        # decides new entries on its own judgment; sub-rules are suspended,
+        # hard safety checks stay outside the model (see blackbird/live/model_free.py).
+        try:
+            from ..live import model_free as _mf
+        except Exception:
+            _mf = None
+        if _mf is not None and _mf.enabled():
+            # One model call per engine cycle: only on the first symbol.
+            pool = list(getattr(self.cfg, "symbols", None) or [self.cfg.symbol])
+            if pool and self.cfg.symbol != pool[0]:
+                self._last_rejection = "free_wait_cycle"
+                return None
+            summary = _mf.build_summary(
+                self.cfg, self.feed, equity=equity,
+                halted=bool(self.store.state.halted),
+                open_position=self.store._open or None)
+            free_prop, free_reason = _mf.propose(self.cfg, summary)
+            if free_prop is None:
+                self._last_rejection = free_reason or "free_no_trade"
+                self.journal.append("no_trade", {
+                    "price": mark, "feed": self.feed.active,
+                    "trades_today": self.store.state.trades_today,
+                    "rejection": self._last_rejection})
+                return None
+            if self.rules is None:
+                self._last_rejection = "no_rules"
+                return None
+            return self._emit_proposal(
+                free_prop, rules=self.rules, strategy=None, mark=mark,
+                equity=equity, ancient_used=False, source="model-free")
         # انتخاب ابزار از بانک براساس رژیم بازار
         strategy = self.bank.select(data.trend)
         if strategy is not None:
@@ -520,8 +557,6 @@ class CoreAlpha:
                 candles, mark, self.cfg.symbol, equity,
                 self.store.state.trades_today, self.store.state.last_trade_ts,
                 time.time())
-        if proposal is not None:
-            self._last_rejection = ""
         if proposal is None:
             self._last_rejection = (self._last_rejection or "no_proposal")
             self.journal.append("no_trade", {
@@ -529,12 +564,20 @@ class CoreAlpha:
                 "trades_today": self.store.state.trades_today,
                 "rejection": self._last_rejection})
             return None
+        return self._emit_proposal(proposal, rules=rules, strategy=strategy,
+                                   mark=mark, equity=equity,
+                                   ancient_used=_ancient_used, source="rules")
 
+    def _emit_proposal(self, proposal, *, rules, strategy, mark, equity,
+                       ancient_used=False, source="rules"):
+        """Common tail: optional Gemini veto, spool proposal, save self.last."""
+        self._last_rejection = ""
         # Gemini on-duty entry veto (paper only, opt-in via env flag).
         # VETO blocks only this new entry; it never touches an open position.
+        # Skipped for model-free proposals: the model itself is the trader.
         try:
             from ..live import gemini_onduty as _go
-            if (_go.enabled()
+            if (source != "model-free" and _go.enabled()
                     and str(getattr(self.cfg, "mode", "paper")).strip().lower() == "paper"):
                 veto_state = _go.build_gate_state(
                     symbol=self.cfg.symbol, mark=mark, equity=equity,
@@ -571,7 +614,8 @@ class CoreAlpha:
             "strategy": strategy.id if strategy else None})
         self.last = {"id": pid, "proposal": proposal, "equity": equity,
                      "mark": mark, "strategy": strategy, "rules": rules,
-                     "ancient": _ancient_used,
+                     "ancient": ancient_used,
+                     "source": source,
                      "ancient_risk_mult": self._ancient_risk_mult}
         return self.last
 

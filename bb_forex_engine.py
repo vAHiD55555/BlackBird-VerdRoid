@@ -181,7 +181,10 @@ def main() -> None:
     _log(f"BlackBird Forex paper engine start: mode={cfg.mode} symbols={symbols} "
          f"interval={cfg.interval} feed={FOREX_FEED} cycle={CYCLE_SECONDS}s")
     once = "--once" in sys.argv
+    cycle_no = 0
+    watch_every = max(1, int(os.environ.get("BLACKBIRD_GEMINI_FOREX_WATCH_EVERY", "5") or 5))
     while True:
+        cycle_no += 1
         t0 = time.time()
         record: dict = {
             "source": "forex-engine",
@@ -207,6 +210,24 @@ def main() -> None:
                            "results": out["results"], "errors": out["errors"]})
             if out["errors"]:
                 error = "; ".join(e["error"] for e in out["errors"])[:300]
+            # On-duty (Gemini) watch on the Forex line: own journal and state.
+            try:
+                from blackbird.live import gemini_onduty as _go
+                from blackbird.live import model_free as _mf
+                if _go.enabled() and (cycle_no % watch_every) == 1:
+                    rows = [{"symbol": q.get("symbol"), "price": q.get("price")}
+                            for q in (record.get("quotes") or [])]
+                    summary = {
+                        "mode": "paper", "market": "forex",
+                        "active_symbol": (rows[0]["symbol"] if rows else ""),
+                        "interval": cfg.interval, "halted": False,
+                        "open_position": None, "trades_today": 0,
+                        "symbols": rows}
+                    _go.maybe_watch(cfg, summary)
+                record["gemini_onduty"] = _go.status_payload(cfg)
+                record["model_free"] = _mf.status_payload(cfg)
+            except Exception as exc:  # never break the Forex loop
+                record["gemini_onduty_error"] = f"{type(exc).__name__}: {exc}"[:160]
         except Exception:  # noqa: BLE001 - never crash the parent process
             error = traceback.format_exc(limit=4)
             record.update({"enabled": True, "quotes": [], "results": [], "errors": []})

@@ -156,7 +156,10 @@ def journal_path(cfg: Any = None) -> Path:
         return Path(raw).expanduser()
     var_dir = getattr(cfg, "var_dir", None) if cfg is not None else None
     base = Path(var_dir) if var_dir else Path("var")
-    return base / "journal" / "gemini_onduty.jsonl"
+    name = ("gemini_onduty_forex.jsonl"
+            if str(getattr(cfg, "broker", "") or "").lower() == "forex_paper"
+            else "gemini_onduty.jsonl")
+    return base / "journal" / name
 
 
 def state_path(cfg: Any = None) -> Path:
@@ -664,6 +667,7 @@ def status_payload(cfg: Any = None) -> dict:
         "last_note": state.get("last_note"),
         "last_veto": state.get("last_veto"),
         "models": model_chain(),
+        "market": ("forex" if str(getattr(cfg, "broker", "") or "").lower() == "forex_paper" else "crypto"),
     }
 
 

@@ -1,0 +1,192 @@
+"""Tests for the free-rein model mode (paper only)."""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from blackbird.live import model_free as mf
+from blackbird.live.config import LiveConfig
+
+
+class _Base(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        self.cfg = LiveConfig(
+            mode="paper", symbol="BTCUSDT", balance=1000.0,
+            var_dir=self.tmp / "var", broker="paper", feed="synthetic",
+            interval="60", klines=100, respect_market_session=False)
+        self.cfg.ensure_dirs()
+        self.summary = {
+            "market": "crypto", "allowed_symbols": ["BTCUSDT", "ETHUSDT"],
+            "equity": 985.0, "halted": False, "open_position": None,
+            "symbols": [{"symbol": "BTCUSDT", "price": 100.0},
+                        {"symbol": "ETHUSDT", "price": 50.0}],
+        }
+
+    def _env(self, **kw):
+        env = {"BLACKBIRD_FREE_REIN": "1"}
+        env.update(kw)
+        return mock.patch.dict(os.environ, env, clear=False)
+
+
+class TestValidate(unittest.TestCase):
+    def _s(self):
+        return {"allowed_symbols": ["BTCUSDT", "ETHUSDT"],
+                "symbols": [{"symbol": "BTCUSDT", "price": 100.0}]}
+
+    def test_good_buy(self):
+        clean, err = mf.validate({"symbol": "BTCUSDT", "side": "BUY",
+                                  "entry": 100.0, "stop": 95.0, "target": 112.0,
+                                  "risk_pct": 0.5, "reason": "x"}, self._s())
+        self.assertEqual(err, "")
+        self.assertEqual(clean["side"], "BUY")
+
+    def test_good_sell(self):
+        clean, err = mf.validate({"symbol": "BTCUSDT", "side": "SELL",
+                                  "entry": 100.0, "stop": 105.0, "target": 88.0,
+                                  "risk_pct": 0.4}, self._s())
+        self.assertEqual(err, "")
+
+    def test_unknown_symbol(self):
+        _, err = mf.validate({"symbol": "DOGEUSDT", "side": "BUY", "entry": 100.0,
+                              "stop": 95.0, "target": 112.0, "risk_pct": 0.5}, self._s())
+        self.assertEqual(err, "unknown_symbol")
+
+    def test_entry_far_from_price(self):
+        _, err = mf.validate({"symbol": "BTCUSDT", "side": "BUY", "entry": 200.0,
+                              "stop": 195.0, "target": 220.0, "risk_pct": 0.5}, self._s())
+        self.assertEqual(err, "entry_far_from_price")
+
+    def test_stop_on_wrong_side(self):
+        _, err = mf.validate({"symbol": "BTCUSDT", "side": "BUY", "entry": 100.0,
+                              "stop": 101.0, "target": 112.0, "risk_pct": 0.5}, self._s())
+        self.assertEqual(err, "wrong_side_stop_or_target")
+
+    def test_target_below_cost(self):
+        _, err = mf.validate({"symbol": "BTCUSDT", "side": "BUY", "entry": 100.0,
+                              "stop": 95.0, "target": 100.1, "risk_pct": 0.5}, self._s())
+        self.assertEqual(err, "target_below_cost")
+
+    def test_risk_above_cap(self):
+        _, err = mf.validate({"symbol": "BTCUSDT", "side": "BUY", "entry": 100.0,
+                              "stop": 95.0, "target": 112.0, "risk_pct": 1.0}, self._s())
+        self.assertEqual(err, "risk_above_cap")
+
+
+class TestFlow(_Base):
+    def _meta(self, data):
+        return (data, {"ok": data is not None, "model": "gemma-4-31b-it",
+                       "latency_ms": 10.0, "error": "" if data else "invalid_json"})
+
+    def test_disabled_returns_none(self):
+        with mock.patch.dict(os.environ, {"BLACKBIRD_FREE_REIN": "0"}, clear=False):
+            prop, why = mf.propose(self.cfg, self.summary, transport=lambda m, p: (200, {}))
+        self.assertIsNone(prop)
+        self.assertEqual(why, "free_disabled")
+
+    def test_trade_builds_proposal(self):
+        trade = {"action": "TRADE", "symbol": "BTCUSDT", "side": "BUY",
+                 "entry": 100.0, "stop": 95.0, "target": 112.0,
+                 "risk_pct": 0.5, "reason": "breakout"}
+        with self._env(), mock.patch.object(mf.go, "call_gemini_meta",
+                                            return_value=self._meta(trade)):
+            prop, why = mf.propose(self.cfg, self.summary)
+        self.assertIsNotNone(prop)
+        self.assertEqual(prop.scout, "model-free")
+        self.assertEqual(prop.side.value, "BUY")
+        self.assertEqual(prop.stop, 95.0)
+
+    def test_no_trade_is_not_an_error(self):
+        with self._env(), mock.patch.object(mf.go, "call_gemini_meta",
+                                            return_value=self._meta({"action": "NO_TRADE"})):
+            prop, why = mf.propose(self.cfg, self.summary)
+        self.assertIsNone(prop)
+        self.assertEqual(why, "free_no_trade")
+        self.assertEqual(mf._load(self.cfg)["errors"], 0)
+
+    def test_three_errors_stop_and_advisor_then_supervised(self):
+        bad = {"action": "TRADE", "symbol": "BTCUSDT", "side": "BUY",
+               "entry": 200.0, "stop": 195.0, "target": 220.0,
+               "risk_pct": 0.5}
+        with self._env(), \
+                mock.patch.object(mf.go, "call_gemini_meta", return_value=self._meta(bad)), \
+                mock.patch.object(mf, "_advisor_feedback", return_value="weak stop math"):
+            for _ in range(2):
+                prop, why = mf.propose(self.cfg, self.summary)
+                self.assertIsNone(prop)
+                self.assertTrue(why.startswith("free_error:"))
+            self.assertEqual(mf._load(self.cfg)["mode"], "free_rein")
+            prop, why = mf.propose(self.cfg, self.summary)
+            self.assertIsNone(prop)
+            st = mf._load(self.cfg)
+            self.assertEqual(st["errors"], 3)
+            self.assertEqual(st["mode"], "advisor_supervised")
+            self.assertEqual(st["advisor_feedback"], "weak stop math")
+
+    def test_advisor_review_gate(self):
+        trade = {"action": "TRADE", "symbol": "BTCUSDT", "side": "SELL",
+                 "entry": 100.0, "stop": 105.0, "target": 88.0,
+                 "risk_pct": 0.4}
+        with self._env():
+            st = mf._load(self.cfg)
+            st["mode"] = "advisor_supervised"
+            mf._save(st, self.cfg)
+            with mock.patch.object(mf.go, "call_gemini_meta", return_value=self._meta(trade)), \
+                    mock.patch.object(mf, "_advisor_review", return_value=(False, "no")):
+                prop, why = mf.propose(self.cfg, self.summary)
+            self.assertIsNone(prop)
+            self.assertEqual(why, "advisor_rejected")
+            with mock.patch.object(mf.go, "call_gemini_meta", return_value=self._meta(trade)), \
+                    mock.patch.object(mf, "_advisor_review", return_value=(True, "ok")):
+                prop, why = mf.propose(self.cfg, self.summary)
+            self.assertIsNotNone(prop)
+            self.assertEqual(mf._load(self.cfg)["advisor_reviews"], 2)
+
+    def test_three_wins_return_to_free(self):
+        with self._env():
+            st = mf._load(self.cfg)
+            st["mode"] = "advisor_supervised"
+            st["errors"] = 3
+            mf._save(st, self.cfg)
+            mf.record_outcome(self.cfg, 2.0)
+            mf.record_outcome(self.cfg, 1.5)
+            self.assertEqual(mf._load(self.cfg)["mode"], "advisor_supervised")
+            mf.record_outcome(self.cfg, 3.0)
+            st = mf._load(self.cfg)
+            self.assertEqual(st["mode"], "free_rein")
+            self.assertEqual(st["errors"], 0)
+            self.assertEqual(st["consecutive_wins"], 0)
+
+    def test_loss_resets_win_streak(self):
+        with self._env():
+            st = mf._load(self.cfg)
+            st["mode"] = "advisor_supervised"
+            mf._save(st, self.cfg)
+            mf.record_outcome(self.cfg, 1.0)
+            mf.record_outcome(self.cfg, 1.0)
+            mf.record_outcome(self.cfg, -2.0)
+            self.assertEqual(mf._load(self.cfg)["consecutive_wins"], 0)
+
+    def test_separate_state_per_market(self):
+        fx = LiveConfig(mode="paper", symbol="EURUSD", balance=100.0,
+                        var_dir=self.tmp / "var", broker="forex_paper",
+                        feed="frankfurter", interval="60", klines=100)
+        self.assertEqual(mf.market_of(self.cfg), "crypto")
+        self.assertEqual(mf.market_of(fx), "forex")
+        self.assertNotEqual(mf.state_path(self.cfg), mf.state_path(fx))
+        self.assertNotEqual(mf.journal_path(self.cfg), mf.journal_path(fx))
+
+    def test_halted_or_open_position_skips(self):
+        with self._env():
+            s = dict(self.summary, halted=True)
+            self.assertEqual(mf.propose(self.cfg, s)[1], "free_halted")
+            s = dict(self.summary, open_position={"symbol": "BTCUSDT"})
+            self.assertEqual(mf.propose(self.cfg, s)[1], "free_position_open")
+
+
+if __name__ == "__main__":
+    unittest.main()

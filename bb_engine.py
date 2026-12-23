@@ -255,19 +255,24 @@ def cycle(cfg_obj: LiveConfig, feed) -> dict:
     except Exception:
         pass
     # Gemini on-duty watcher: log/counter only, no trading action.
+    # In free-rein mode the same model already decides entries, so skip the
+    # extra watch calls to save quota and latency.
     gemini_status = {}
+    free_status = {}
     try:
         from blackbird.live import gemini_onduty as _go
-        if _go.enabled():
+        from blackbird.live import model_free as _mf
+        if _go.enabled() and not _mf.enabled():
             _go.maybe_watch(cfg_obj, build_watch_summary(cfg_obj, feed, snap))
         gemini_status = _go.status_payload(cfg_obj)
+        free_status = _mf.status_payload(cfg_obj)
     except Exception:
         gemini_status = {}
     record = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(time.time() - t0, 2),
               "executed": bool(result and result.get("executed")),
               "worst": verdict.get("worst"), "snapshot": snap, "error": error.strip(),
               "rejection_stage": (result or {}).get("rejection_stage", ""),
-              "gemini_onduty": gemini_status}
+              "gemini_onduty": gemini_status, "model_free": free_status}
     _write_status(record)
     _log(f"cycle {record['seconds']}s symbol={cfg_obj.symbol} executed={record['executed']} "
          f"worst={record['worst']} reject={record['rejection_stage'] or '-'} "
