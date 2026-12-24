@@ -10,7 +10,8 @@
 
 سازگاری با وضعیت قدیمی: اگر پوزیشن ذخیره‌شده ``entry_fee`` نداشته باشد،
 کارمزد ورود از نرخ ذخیره‌شدهٔ پوزیشن (``fee_rate``) برآورد می‌شود و در نبود
-آن از ``taker_fee`` بروکر استفاده می‌شود؛ هرگز کرش نمی‌کند.
+آن از ``maker_fee`` بروکر استفاده می‌شود (بروکر قدیمی ورود را maker می‌گرفت)؛
+هرگز کرش نمی‌کند.
 """
 
 from __future__ import annotations
@@ -204,7 +205,9 @@ class PaperBroker:
 
     def _estimate_entry_fee(self, qty: float, entry: float,
                             fee_rate: Optional[float] = None) -> float:
-        rate = self.taker_fee if fee_rate is None else float(fee_rate)
+        # Old state has no fee_rate: the pre-multi-position broker charged
+        # maker on entry, so maker is the honest estimate there.
+        rate = self.maker_fee if fee_rate is None else float(fee_rate)
         return abs(float(qty)) * abs(float(entry)) * rate
 
     def _entry_fee(self, pos: dict) -> float:

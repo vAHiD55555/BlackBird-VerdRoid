@@ -299,8 +299,8 @@ class TestAccountingUnit(unittest.TestCase):
     def test_legacy_position_without_entry_fee_loads_and_estimates_fee(self):
         from blackbird.live.brokers.paper import PaperBroker
 
-        taker = 0.0006
-        entry_fee = 0.01 * 100.0 * taker
+        maker = 0.0002  # old broker charged maker on entry
+        entry_fee = 0.01 * 100.0 * maker
         self.write_json("broker_paper.json", {
             "cash": 1000.0 - 0.01 * 100.0 - entry_fee,
             "positions": {"BTCUSDT": {
@@ -310,7 +310,7 @@ class TestAccountingUnit(unittest.TestCase):
             "fees": entry_fee, "realized_pnl": 0.0, "trades": 0, "wins": 0,
             "initial_balance": 1000.0,
         })
-        broker = PaperBroker(1000.0, taker_fee=taker,
+        broker = PaperBroker(1000.0, taker_fee=0.0006,
                              path=self.var / "broker_paper.json")
         pos = broker.position("BTCUSDT")
         self.assertIsNotNone(pos)
