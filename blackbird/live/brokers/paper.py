@@ -4,6 +4,13 @@
 مشتقهٔ واقعی. قوانین سخت: کارمزد، بدون لغزش برای Maker، رد سفارش اگر
 موجودی/وثیقه کافی نیست. حالت در `var/broker_paper.json` ذخیره می‌شود
 تا بعد از ری‌استارت هم زنده بماند.
+
+هر پوزیشن کارمزد ورود خود را در ``entry_fee`` نگه می‌دارد و سود/زیان
+بستن شامل کارمزد ورود + کارمزد خروج است تا با تغییر واقعی نقدی برابر باشد.
+
+سازگاری با وضعیت قدیمی: اگر پوزیشن ذخیره‌شده ``entry_fee`` نداشته باشد،
+کارمزد ورود از نرخ ذخیره‌شدهٔ پوزیشن (``fee_rate``) برآورد می‌شود و در نبود
+آن از ``taker_fee`` بروکر استفاده می‌شود؛ هرگز کرش نمی‌کند.
 """
 
 from __future__ import annotations
@@ -81,7 +88,7 @@ class PaperBroker:
             key = ""
             self.positions[key] = {
                 "symbol": "", "qty": value, "entry": 0.0,
-                "opened": time.time(),
+                "opened": time.time(), "entry_fee": 0.0,
             }
         elif value == 0.0:
             if len(self.positions) == 1:
@@ -112,7 +119,7 @@ class PaperBroker:
             key = ""
             self.positions[key] = {
                 "symbol": "", "qty": 0.0, "entry": value,
-                "opened": 0.0,
+                "opened": 0.0, "entry_fee": 0.0,
             }
         else:
             self.positions[key]["entry"] = value
@@ -132,7 +139,7 @@ class PaperBroker:
             key = ""
             self.positions[key] = {
                 "symbol": "", "qty": 0.0, "entry": 0.0,
-                "opened": float(value),
+                "opened": float(value), "entry_fee": 0.0,
             }
         else:
             self.positions[key]["opened"] = float(value)
@@ -158,25 +165,62 @@ class PaperBroker:
                     if abs(qty) <= 1e-12:
                         continue
                     key = str(pos.get("symbol") or sym or "")
-                    self.positions[key] = {
+                    entry = float(pos.get("entry", 0.0))
+                    fee_rate = pos.get("fee_rate")
+                    entry_fee = pos.get("entry_fee")
+                    if entry_fee is None:
+                        entry_fee = self._estimate_entry_fee(qty, entry, fee_rate)
+                    row = {
                         "symbol": key,
                         "qty": qty,
-                        "entry": float(pos.get("entry", 0.0)),
+                        "entry": entry,
                         "opened": float(pos.get("opened", 0.0)),
+                        "entry_fee": max(0.0, float(entry_fee)),
                     }
+                    if fee_rate is not None:
+                        row["fee_rate"] = float(fee_rate)
+                    self.positions[key] = row
             else:
                 qty = float(d.get("qty", 0.0))
                 entry = float(d.get("entry", 0.0))
                 opened = float(d.get("opened", 0.0))
                 if abs(qty) > 1e-12:
                     key = str(d.get("symbol") or "")
-                    self.positions[key] = {
+                    fee_rate = d.get("fee_rate")
+                    entry_fee = d.get("entry_fee")
+                    if entry_fee is None:
+                        entry_fee = self._estimate_entry_fee(qty, entry, fee_rate)
+                    row = {
                         "symbol": key, "qty": qty, "entry": entry,
                         "opened": opened,
+                        "entry_fee": max(0.0, float(entry_fee)),
                     }
+                    if fee_rate is not None:
+                        row["fee_rate"] = float(fee_rate)
+                    self.positions[key] = row
         except (json.JSONDecodeError, OSError, ValueError, TypeError):
             self.positions = {}
             pass   # فایل خراب → شروع تازه با موجودی اولیه
+
+    def _estimate_entry_fee(self, qty: float, entry: float,
+                            fee_rate: Optional[float] = None) -> float:
+        rate = self.taker_fee if fee_rate is None else float(fee_rate)
+        return abs(float(qty)) * abs(float(entry)) * rate
+
+    def _entry_fee(self, pos: dict) -> float:
+        raw = pos.get("entry_fee")
+        if raw is not None:
+            try:
+                return max(0.0, float(raw))
+            except (TypeError, ValueError):
+                pass
+        rate = pos.get("fee_rate")
+        try:
+            rate = float(rate) if rate is not None else self.taker_fee
+        except (TypeError, ValueError):
+            rate = self.taker_fee
+        return self._estimate_entry_fee(
+            pos.get("qty", 0.0), pos.get("entry", 0.0), rate)
 
     def _save(self) -> None:
         if not self.path:
@@ -245,6 +289,7 @@ class PaperBroker:
             "qty": float(pos.get("qty", 0.0)),
             "entry": float(pos.get("entry", 0.0)),
             "opened": float(pos.get("opened", 0.0)),
+            "entry_fee": self._entry_fee(pos),
         }
 
     def open_positions(self) -> dict[str, dict]:
@@ -277,6 +322,8 @@ class PaperBroker:
             "qty": qty,
             "entry": order.price,
             "opened": time.time(),
+            "entry_fee": fee,
+            "fee_rate": fee_rate,
         }
         self.fees += fee
         order.filled = True
@@ -311,15 +358,20 @@ class PaperBroker:
             exit_price = fill_price(mark, side, self.slippage_fee, exit=True)
             fee_rate = self.taker_fee
         fee = q * exit_price * fee_rate
+        entry_fee_total = self._entry_fee(pos)
+        abs_pos = abs(pos_qty)
+        entry_fee = (entry_fee_total * (q / abs_pos)
+                     if abs_pos > 1e-12 else 0.0)
         if pos_qty > 0:   # بلند → فروش برای بستن
-            pnl = (exit_price - entry) * q - fee
+            pnl = (exit_price - entry) * q - fee - entry_fee
             self.cash += q * exit_price - fee
             remaining = pos_qty - q
         else:              # کوتاه → خرید برای بستن
-            pnl = (entry - exit_price) * q - fee
+            pnl = (entry - exit_price) * q - fee - entry_fee
             self.cash -= q * exit_price + fee
             remaining = pos_qty + q
         self.fees += fee
+        pos["entry_fee"] = max(0.0, entry_fee_total - entry_fee)
         if abs(remaining) <= 1e-12:
             self.positions.pop(key, None)
         else:
@@ -390,6 +442,51 @@ class PaperBroker:
             m = mark if mark is not None else (self._mark if self._mark else self.entry)
             return self.equity(m) if m else self.cash
         return self.equity_with_marks(default_mark=mark)
+
+    def reconcile(self, marks: Optional[dict] = None,
+                  default_mark: Optional[float] = None) -> dict:
+        """Reconcile account identity from initial balance using marks.
+
+        ``unrealized_pnl`` is net of open positions' entry fees so that
+        equity == initial_balance + realized_pnl + unrealized_pnl.
+        """
+        if isinstance(marks, (int, float)):
+            if default_mark is None:
+                default_mark = float(marks)
+            marks = {}
+        marks = marks or {}
+        position_value = 0.0
+        gross_unrealized = 0.0
+        entry_fees_open = 0.0
+        for key, pos in self.positions.items():
+            sym = str(pos.get("symbol") or key)
+            qty = float(pos.get("qty", 0.0))
+            entry = float(pos.get("entry", 0.0))
+            price = marks.get(sym)
+            if price is None:
+                price = default_mark if default_mark is not None else entry
+            price = float(price or 0.0)
+            position_value += qty * price
+            gross_unrealized += (price - entry) * qty
+            entry_fees_open += self._entry_fee(pos)
+        unrealized_pnl = gross_unrealized - entry_fees_open
+        equity = self.cash + position_value
+        expected = self.initial_balance + self.realized_pnl + unrealized_pnl
+        difference = equity - expected
+        return {
+            "initial_balance": self.initial_balance,
+            "cash": self.cash,
+            "position_value": position_value,
+            "equity": equity,
+            "realized_pnl": self.realized_pnl,
+            "fees": self.fees,
+            "unrealized_pnl": unrealized_pnl,
+            "entry_fees_open": entry_fees_open,
+            "gross_unrealized_pnl": gross_unrealized,
+            "expected_equity": expected,
+            "difference": difference,
+            "check": abs(difference) < 1e-6,
+        }
 
     def win_rate(self) -> float:
         if self.trades <= 0:

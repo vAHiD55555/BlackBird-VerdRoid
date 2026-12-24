@@ -33,6 +33,24 @@ class CostModelTest(unittest.TestCase):
                                places=9)
         self.assertGreater(book.cost_price(100.0), 100.0 * (2 * self.cfg.maker_fee))
 
+    def test_paper_round_trip_at_entry_price_loses_both_fees(self) -> None:
+        from blackbird.live.brokers.paper import PaperBroker
+        from blackbird.models import Order, Side
+
+        broker = PaperBroker(1000.0, self.cfg.maker_fee, self.cfg.taker_fee)
+        broker.submit(Order(symbol="BTCUSDT", side=Side.BUY, quantity=1.0,
+                            price=100.0, maker=False))
+        entry_fee = 100.0 * self.cfg.taker_fee
+        exit_fee = 100.0 * self.cfg.maker_fee
+        pnl = broker.close(1.0, 100.0, "target", symbol="BTCUSDT")
+        self.assertAlmostEqual(pnl, -(entry_fee + exit_fee), places=9)
+        self.assertAlmostEqual(broker.cash, 1000.0 - entry_fee - exit_fee,
+                               places=9)
+        broker.record_trade(pnl)
+        rec = broker.reconcile()
+        self.assertTrue(rec["check"])
+        self.assertAlmostEqual(rec["equity"], broker.cash, places=9)
+
     def test_single_fee_source_matches_config_risk_limits_and_gate(self) -> None:
         model = costs.CostModel()
         self.assertAlmostEqual(model.maker_fee, 0.0002, places=12)

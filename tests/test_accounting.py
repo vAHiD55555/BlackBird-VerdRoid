@@ -137,7 +137,8 @@ class TestAccountingUnit(unittest.TestCase):
             self.assertEqual(order.slippage, 0.0)
             pnl = broker.close(1.0, 110.0, reason, symbol="BTCUSDT")
             close_fee = 110.0 * maker
-            self.assertAlmostEqual(pnl, (110.0 - 100.0) - close_fee, places=9)
+            entry_fee = 100.0 * maker
+            self.assertAlmostEqual(pnl, (110.0 - 100.0) - close_fee - entry_fee, places=9)
             self.assertAlmostEqual(broker.fees, 100.0 * maker + close_fee, places=9)
             self.assertAlmostEqual(
                 broker.cash,
@@ -157,7 +158,8 @@ class TestAccountingUnit(unittest.TestCase):
             pnl = broker.close(1.0, 95.0, reason, symbol="BTCUSDT")
             exit_px = 95.0 * (1.0 - slip)
             close_fee = exit_px * taker
-            self.assertAlmostEqual(pnl, (exit_px - 100.0) - close_fee, places=9)
+            entry_fee = 100.0 * maker
+            self.assertAlmostEqual(pnl, (exit_px - 100.0) - close_fee - entry_fee, places=9)
             self.assertAlmostEqual(broker.fees, 100.0 * maker + close_fee, places=9)
             self.assertAlmostEqual(
                 broker.cash,
@@ -174,7 +176,8 @@ class TestAccountingUnit(unittest.TestCase):
         pnl = broker.close(1.0, 95.0, "stop", symbol="BTCUSDT")
         exit_px = 95.0 * (1.0 + slip)
         close_fee = exit_px * taker
-        self.assertAlmostEqual(pnl, (100.0 - exit_px) - close_fee, places=9)
+        entry_fee = 100.0 * maker
+        self.assertAlmostEqual(pnl, (100.0 - exit_px) - close_fee - entry_fee, places=9)
         self.assertAlmostEqual(
             broker.cash,
             10_000.0 + 100.0 - 100.0 * maker - exit_px - close_fee,
@@ -191,8 +194,14 @@ class TestAccountingUnit(unittest.TestCase):
         self.assertAlmostEqual(target["open_fee"], 100.0 * 0.0006, places=8)
         self.assertAlmostEqual(target["close_fee"], 110.0 * 0.0002, places=8)
         self.assertAlmostEqual(stop["open_fee"], 100.0 * 0.0006, places=8)
-        self.assertAlmostEqual(stop["close_fee"], 110.0 * 0.0006, places=8)
+        self.assertAlmostEqual(stop["close_fee"],
+                               110.0 * (1.0 - 0.0005) * 0.0006, places=8)
         self.assertGreater(stop["fee"], target["fee"])
+        short_stop = self.acc._trade_fee_info(
+            _trade("t3", side="SELL", reason="stop"), self.cfg,
+        )
+        self.assertAlmostEqual(short_stop["close_fee"],
+                               110.0 * (1.0 + 0.0005) * 0.0006, places=8)
 
     def test_cash_movements_and_match(self):
         self.cfg.maker_fee = 0.0
@@ -229,6 +238,84 @@ class TestAccountingUnit(unittest.TestCase):
         self.assertIn("deposit", types)
         self.assertIn("withdrawal", types)
         self.assertIn("funding", types)
+
+    def test_round_trip_at_entry_price_loses_entry_and_exit_fees(self):
+        from blackbird.live.brokers.paper import PaperBroker
+        from blackbird.models import Order, Side
+
+        maker, taker = 0.0002, 0.0006
+        for side, open_side in ((Side.BUY, "long"), (Side.SELL, "short")):
+            broker = PaperBroker(1000.0, maker, taker)
+            broker.submit(Order(symbol="BTCUSDT", side=side, quantity=1.0,
+                                price=100.0, maker=False))
+            entry_fee = 100.0 * taker
+            pnl = broker.close(1.0, 100.0, "target", symbol="BTCUSDT")
+            exit_fee = 100.0 * maker
+            self.assertAlmostEqual(pnl, -(entry_fee + exit_fee), places=9, msg=open_side)
+            self.assertAlmostEqual(broker.cash, 1000.0 - entry_fee - exit_fee,
+                                   places=9, msg=open_side)
+            self.assertAlmostEqual(broker.fees, entry_fee + exit_fee,
+                                   places=9, msg=open_side)
+            broker.record_trade(pnl)
+            rec = broker.reconcile()
+            self.assertTrue(rec["check"], open_side)
+            self.assertAlmostEqual(rec["equity"], broker.cash, places=9)
+
+    def test_reconcile_no_position_open_position_and_after_close(self):
+        from blackbird.live.brokers.paper import PaperBroker
+        from blackbird.models import Order, Side
+
+        broker = PaperBroker(1000.0, 0.0002, 0.0006)
+        rec0 = broker.reconcile()
+        for key in ("initial_balance", "cash", "position_value", "equity",
+                    "realized_pnl", "fees", "unrealized_pnl", "check"):
+            self.assertIn(key, rec0)
+        self.assertTrue(rec0["check"])
+        self.assertAlmostEqual(rec0["equity"], 1000.0, places=9)
+
+        broker.submit(Order(symbol="BTCUSDT", side=Side.BUY, quantity=1.0,
+                            price=100.0, maker=False))
+        rec1 = broker.reconcile({"BTCUSDT": 120.0})
+        self.assertTrue(rec1["check"])
+        self.assertAlmostEqual(rec1["position_value"], 120.0, places=9)
+        self.assertAlmostEqual(rec1["entry_fees_open"], 0.06, places=9)
+        self.assertAlmostEqual(rec1["unrealized_pnl"], 20.0 - 0.06, places=9)
+        self.assertAlmostEqual(
+            rec1["equity"],
+            broker.initial_balance + broker.realized_pnl + rec1["unrealized_pnl"],
+            places=9,
+        )
+
+        pnl = broker.close(1.0, 120.0, "target", symbol="BTCUSDT")
+        broker.record_trade(pnl)
+        rec2 = broker.reconcile()
+        self.assertTrue(rec2["check"])
+        self.assertEqual(rec2["position_value"], 0.0)
+        self.assertAlmostEqual(rec2["unrealized_pnl"], 0.0, places=9)
+        self.assertAlmostEqual(rec2["realized_pnl"], pnl, places=9)
+        self.assertAlmostEqual(rec2["equity"], broker.cash, places=9)
+        self.assertAlmostEqual(broker.cash, 1000.0 + pnl, places=9)
+
+    def test_legacy_position_without_entry_fee_loads_and_estimates_fee(self):
+        from blackbird.live.brokers.paper import PaperBroker
+
+        taker = 0.0006
+        entry_fee = 0.01 * 100.0 * taker
+        self.write_json("broker_paper.json", {
+            "cash": 1000.0 - 0.01 * 100.0 - entry_fee,
+            "positions": {"BTCUSDT": {
+                "symbol": "BTCUSDT", "qty": 0.01, "entry": 100.0,
+                "opened": 900.0,
+            }},
+            "fees": entry_fee, "realized_pnl": 0.0, "trades": 0, "wins": 0,
+            "initial_balance": 1000.0,
+        })
+        broker = PaperBroker(1000.0, taker_fee=taker,
+                             path=self.var / "broker_paper.json")
+        pos = broker.position("BTCUSDT")
+        self.assertIsNotNone(pos)
+        self.assertAlmostEqual(pos["entry_fee"], entry_fee, places=9)
+        self.assertTrue(broker.reconcile({"BTCUSDT": 100.0})["check"])
 
     def test_missing_data_is_not_silent_zero(self):
         data = self.acc.build_accounting(self.cfg, account={}, now=1_010_000.0)
