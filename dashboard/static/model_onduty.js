@@ -129,9 +129,13 @@
     }
     return MISSING;
   }
-  function laneTitle(root, title, badgeText) {
+  function laneTitle(root, title, badgeText, meaning) {
     var head = el("div", "onduty-head");
     head.appendChild(el("h3", "onduty-title", title));
+    if (meaning && window.BBSemantic && window.BBSemantic.badge) {
+      var sb = window.BBSemantic.badge(meaning);
+      if (sb) head.appendChild(sb);
+    }
     if (badgeText) head.appendChild(el("span", "onduty-badge", badgeText));
     root.appendChild(head);
   }
@@ -140,7 +144,7 @@
     var g = data.gemini_onduty;
     if (g) {
       var box = el("div", "onduty-lane");
-      laneTitle(box, "دیده‌بان جمنای (Gemini)", g.state_fa || MISSING);
+      laneTitle(box, "دیده‌بان جمنای (Gemini)", g.state_fa || MISSING, g.meaning);
       var models = Array.isArray(g.models) && g.models.length ? g.models.join("، ") : MISSING;
       var rows = [
         ["مدل(ها)", models, "", true],
@@ -156,7 +160,7 @@
     var ad = data.model_advisor;
     if (ad) {
       var boxA = el("div", "onduty-lane");
-      laneTitle(boxA, "مشاور Workers AI", ad.state_fa || MISSING);
+      laneTitle(boxA, "مشاور Workers AI", ad.state_fa || MISSING, ad.meaning);
       var free = Array.isArray(ad.free_models) && ad.free_models.length ? ad.free_models.join("، ") : MISSING;
       addRows(boxA, [
         ["مدل فعال", ad.active_model || MISSING, "", true],
@@ -169,7 +173,7 @@
     var mf = data.model_free;
     if (mf) {
       var boxM = el("div", "onduty-lane");
-      laneTitle(boxM, "معامله‌گر آزاد جمنای", mf.state_fa || MISSING);
+      laneTitle(boxM, "معامله‌گر آزاد جمنای", mf.state_fa || MISSING, mf.meaning);
       var rec = mf.record || {};
       var sideParts = [];
       if (rec && rec.by_side && typeof rec.by_side === "object") {
@@ -204,6 +208,15 @@
       badge.textContent = state === "active" ? "کشیک فعال"
         : state === "stopped" ? "آخرین مدل"
         : state === "never" ? "بدون کشیک" : MISSING;
+    }
+    var head = document.querySelector("#ondutySection .onduty-head");
+    if (head && window.BBSemantic && window.BBSemantic.badge) {
+      var old = head.querySelector(".bb-sem-badge");
+      if (old) old.remove();
+      var mk = data && data.meaning;
+      if (!mk) mk = state === "active" ? "onduty" : (state === "stopped" || state === "never" ? "quiet" : "unknown");
+      var ob = window.BBSemantic.badge(mk);
+      if (ob) head.insertBefore(ob, head.firstChild ? head.firstChild.nextSibling : null);
     }
     body.replaceChildren();
     var win = (data && data.window) || {};

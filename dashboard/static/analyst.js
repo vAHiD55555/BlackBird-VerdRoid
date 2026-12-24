@@ -110,7 +110,12 @@
       if (!item || typeof item.summary_fa !== "string" || !item.summary_fa) return;
       var card = el("div", "analyst-item");
       var when = isNum(item.ts) ? timeFa(item.ts) : (item.time || MISSING);
-      card.appendChild(el("div", "analyst-time", when + " · " + sourceFa(item.source)));
+      var meta = el("div", "analyst-time", when + " · " + sourceFa(item.source));
+      if (window.BBSemantic && window.BBSemantic.badge) {
+        var sb = window.BBSemantic.badge(item.meaning || "unknown");
+        if (sb) meta.appendChild(sb);
+      }
+      card.appendChild(meta);
       card.appendChild(el("p", "analyst-summary", item.summary_fa));
       if (Array.isArray(item.highlights_fa) && item.highlights_fa.length) {
         var ul = el("ul", "analyst-highlights");

@@ -161,6 +161,11 @@
     r.appendChild(v);
     return r;
   }
+  function addSemBadge(parent, meaning) {
+    if (!parent || !meaning || !window.BBSemantic || !window.BBSemantic.badge) return;
+    var b = window.BBSemantic.badge(meaning);
+    if (b) parent.appendChild(b);
+  }
   function renderAIActivity(ai) {
     var body = $("aiActivityBody");
     if (!body) return;
@@ -173,6 +178,7 @@
     boxG.className = "side-card ai";
     var hG = document.createElement("h3");
     hG.textContent = "دیده‌بان جمنای (Gemini Watchman)";
+    addSemBadge(hG, g.meaning);
     boxG.appendChild(hG);
     boxG.appendChild(activityRow("وضعیت", g.state_fa || MISSING));
     boxG.appendChild(activityRow("مدل", g.model ? String(g.model) : MISSING, "ltr"));
@@ -186,6 +192,7 @@
     boxA.className = "side-card ai";
     var hA = document.createElement("h3");
     hA.textContent = "مشاور Workers AI";
+    addSemBadge(hA, ad.meaning);
     boxA.appendChild(hA);
     boxA.appendChild(activityRow("مدل فعال", ad.active_model ? String(ad.active_model) : MISSING, "ltr"));
     boxA.appendChild(activityRow("فراخوانی‌ها (کل دوره)", numOrMissing(ad.calls), "ltr"));
@@ -196,6 +203,7 @@
     boxM.className = "side-card sys";
     var hM = document.createElement("h3");
     hM.textContent = "معامله‌گر آزاد جمنای (خاموش)";
+    addSemBadge(hM, mf.meaning);
     boxM.appendChild(hM);
     boxM.appendChild(activityRow("وضعیت", mf.state_fa || MISSING));
     boxM.appendChild(activityRow("معاملات بسته‌شده", numOrMissing(mf.closed_trades), "ltr"));
