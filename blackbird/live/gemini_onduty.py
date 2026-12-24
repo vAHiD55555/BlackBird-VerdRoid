@@ -181,7 +181,8 @@ def state_path(cfg: Any = None) -> Path:
     raw = _env("BLACKBIRD_GEMINI_ONDUTY_STATE")
     if raw:
         return Path(raw).expanduser()
-    return journal_path(cfg).with_name("gemini_onduty_state.json")
+    jp = journal_path(cfg)
+    return jp.with_name(jp.stem + "_state.json")
 
 
 # ---------------------------------------------------------------------------

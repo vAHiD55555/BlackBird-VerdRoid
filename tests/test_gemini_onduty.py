@@ -379,5 +379,31 @@ class GeminiOndutyTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+class OndutyStatePerMarketTests(unittest.TestCase):
+    """Crypto and Forex lines must not share the on-duty state file."""
+
+    def test_state_paths_differ_and_state_is_not_shared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            crypto = type("Cfg", (), {"var_dir": base, "broker": "paper"})()
+            forex = type("Cfg", (), {"var_dir": base, "broker": "forex_paper"})()
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("BLACKBIRD_GEMINI_ONDUTY_STATE", None)
+                os.environ.pop("BLACKBIRD_GEMINI_ONDUTY_JOURNAL", None)
+                crypto_state = go.state_path(crypto)
+                forex_state = go.state_path(forex)
+                self.assertEqual(crypto_state.name, "gemini_onduty_state.json")
+                self.assertEqual(forex_state.name, "gemini_onduty_forex_state.json")
+                self.assertNotEqual(crypto_state, forex_state)
+                self.assertEqual(go.journal_path(forex).name,
+                                 "gemini_onduty_forex.jsonl")
+                # A busy crypto state must not raise the Forex daily call count.
+                busy = go._default_state()
+                busy["calls_today"] = 77
+                go._save_state(busy, crypto)
+                self.assertEqual(go._load_state(forex)["calls_today"], 0)
+                self.assertEqual(go._load_state(crypto)["calls_today"], 77)
+
+
 if __name__ == "__main__":
     unittest.main()
