@@ -121,6 +121,77 @@
     if (parts.length) root.appendChild(el("p", "onduty-stats", parts.join(" · ")));
   }
 
+  function stdTime(v) {
+    if (isNum(v)) return timeFa(v);
+    if (typeof v === "string" && v) {
+      var d = new Date(v);
+      if (!isNaN(d.getTime())) return timeFa(d.getTime() / 1000);
+    }
+    return MISSING;
+  }
+  function laneTitle(root, title, badgeText) {
+    var head = el("div", "onduty-head");
+    head.appendChild(el("h3", "onduty-title", title));
+    if (badgeText) head.appendChild(el("span", "onduty-badge", badgeText));
+    root.appendChild(head);
+  }
+  function renderLanes(root, data) {
+    if (!data) return;
+    var g = data.gemini_onduty;
+    if (g) {
+      var box = el("div", "onduty-lane");
+      laneTitle(box, "دیده‌بان جمنای (Gemini)", g.state_fa || MISSING);
+      var models = Array.isArray(g.models) && g.models.length ? g.models.join("، ") : MISSING;
+      var rows = [
+        ["مدل(ها)", models, "", true],
+        ["تصمیم وتو: ALLOW / VETO (کل دوره)", faInt.format(isNum(g.veto_allow) ? g.veto_allow : 0) + " / " + faInt.format(isNum(g.veto_veto) ? g.veto_veto : 0), "", false],
+        ["بازرسی: NOTE / QUIET / خطا (کل دوره)", faInt.format(isNum(g.watch_note) ? g.watch_note : 0) + " / " + faInt.format(isNum(g.watch_quiet) ? g.watch_quiet : 0) + " / " + faInt.format(isNum(g.watch_errors) ? g.watch_errors : 0), "", false],
+        ["تماس امروز / سقف (ریست ۰۳:۳۰ تهران)", isNum(g.calls_today) ? faInt.format(g.calls_today) + (isNum(g.daily_cap) ? " / " + faInt.format(g.daily_cap) : "") : MISSING, "", false],
+        ["آخرین فعالیت", stdTime(g.last_activity_ts || (g.last_watch && g.last_watch.time) || (g.last_veto && g.last_veto.time)), "", false]
+      ];
+      if (g.watch_last_error) rows.push(["آخرین خطا", String(g.watch_last_error), "", false]);
+      addRows(box, rows);
+      root.appendChild(box);
+    }
+    var ad = data.model_advisor;
+    if (ad) {
+      var boxA = el("div", "onduty-lane");
+      laneTitle(boxA, "مشاور Workers AI", ad.state_fa || MISSING);
+      var free = Array.isArray(ad.free_models) && ad.free_models.length ? ad.free_models.join("، ") : MISSING;
+      addRows(boxA, [
+        ["مدل فعال", ad.active_model || MISSING, "", true],
+        ["فراخوانی‌ها (کل دوره)", isNum(ad.calls) ? faInt.format(ad.calls) : MISSING, "", false],
+        ["آخرین فراخوانی", isNum(ad.last_call_ts) ? timeFa(ad.last_call_ts) : stdTime(ad.last_call_iso), "", false],
+        ["مدل‌های رایگان / آخرین تماس‌ها", free + " · " + (Array.isArray(ad.recent_calls) ? faInt.format(ad.recent_calls.length) : MISSING), "", false]
+      ]);
+      root.appendChild(boxA);
+    }
+    var mf = data.model_free;
+    if (mf) {
+      var boxM = el("div", "onduty-lane");
+      laneTitle(boxM, "معامله‌گر آزاد جمنای", mf.state_fa || MISSING);
+      var rec = mf.record || {};
+      var sideParts = [];
+      if (rec && rec.by_side && typeof rec.by_side === "object") {
+        Object.keys(rec.by_side).forEach(function (k) {
+          var s = rec.by_side[k] || {};
+          sideParts.push(k + ": " + faInt.format(isNum(s.n) ? s.n : 0));
+        });
+      }
+      addRows(boxM, [
+        ["وضعیت", mf.state_fa || MISSING, "", false],
+        ["معاملات بسته‌شده", isNum(mf.closed_trades) ? faInt.format(mf.closed_trades) : MISSING, "", false],
+        ["باخت پیاپی", isNum(mf.loss_streak) ? faInt.format(mf.loss_streak) : MISSING, "", false],
+        ["برد / باخت (۱۰ تای آخر)", faInt.format(isNum(rec.last10_wins) ? rec.last10_wins : 0) + " / " + faInt.format(isNum(rec.last10_losses) ? rec.last10_losses : 0), "", false],
+        ["سود خالص (کل دوره)", money(rec.net), tone(rec.net), true],
+        ["به تفکیک جهت", sideParts.length ? sideParts.join(" · ") : MISSING, "", false],
+        ["درس‌ها", isNum(mf.lessons_count) ? faInt.format(mf.lessons_count) : MISSING, "", false]
+      ]);
+      if (mf.note_fa) boxM.appendChild(el("p", "onduty-note", mf.note_fa));
+      root.appendChild(boxM);
+    }
+  }
+
   function render(data) {
     var root = document.getElementById("ondutySection");
     if (!root) return;
@@ -190,6 +261,7 @@
       ]);
     }
     if (data) {
+      renderLanes(body, data);
       addQuality(body, data);
       addStats(body, data);
     }
