@@ -74,6 +74,54 @@ Sidecar: `ANALYST_HOST`, `ANALYST_PORT`, `ANALYST_SECRET`, `ANALYST_DATA_DIR`,
 `ANALYST_LLM_URL`, `ANALYST_LLM_KEY`, `ANALYST_LLM_MODEL`,
 `ANALYST_CF_ACCOUNT_ID`, `ANALYST_CF_API_TOKEN`.
 
+## D. Fixed semantic colour + dynamic glyph language
+
+- Fixed map: `blackbird/live/semantic.py` and its exact mirror
+  `dashboard/static/semantic.js`. Keys: `profit`, `loss`, `risk`, `onduty`,
+  `veto`, `error`, `quiet`, `unknown`. Unknown input is rejected (`resolve()`
+  returns `None`, `require()` raises, JS `BBSemantic.get()` returns `null` and
+  `apply()` returns `false`).
+- Every meaning has one fixed CSS class (`sem-good`, `sem-bad`, `sem-warn`,
+  `sem-active`, `sem-veto`, `sem-error`, `sem-quiet`, `sem-unknown`) and one
+  small animated glyph (`trend-up`, `trend-down`, `risk-needle`, `pulse`,
+  `veto-blink`, `dot`) in `dashboard/static/semantic.css`.
+- Colour is never the only carrier: every badge also shows a short symbol
+  (▲ ▼ ◐ ● ✕ ! … ?) and a short Persian label.
+- API responses send only meaning keys (`meaning`, `overall.meaning`, risk
+  `level`); the browser looks up the fixed map. Analyst reports and the
+  analyst panel use the same keys (`interpretations[].meaning`).
+
+## E. Server 1 = complete log stream, server 2 = dashboard + analyst
+
+- **Server 1 (BotKeep / BlackBird Core)**: `blackbird/live/log_stream.py`
+  turns every important event into one fixed JSON line:
+  `{"v":1,"id":"<unique>","ts":...,"time":"...Z","source":"core",
+  "kind":"...","level":"debug|info|warn|error","meaning":"...",
+  "data":{...}}`. Kinds: trade open/close, proposal/veto, Gemini watch,
+  Workers AI advisor, model-free outcome, risk, errors, on-duty changes.
+  Lines are appended to `BLACKBIRD_LOG_STREAM_PATH` (default
+  `var/logs/stream.jsonl`) and pushed non-blockingly by `analyst_forward` to
+  the second server (`POST /api/events` with `lines`, or directly
+  `POST /api/log/ingest`).
+- **Server 2**: `services/dashboard_analyst/` now also stores the stream
+  (`Store.stream`, dedupe by id, optional `ANALYST_STREAM_KEEP` retention with
+  a persistent source→kind tree) and serves the full dashboard itself on the
+  same port (`GET /`, `/api/dashboard`, `/api/log/recent`, `/api/log/tree`,
+  static `/static/*`). `GET /api/dashboard` is secret-protected by default;
+  `ANALYST_DASHBOARD_PUBLIC=1` opens only that read-only endpoint for a
+  private panel.
+- **BotKeep in log-only mode**: set `BLACKBIRD_DASHBOARD_URL` (second-server
+  base URL) or `BLACKBIRD_LOG_ONLY=1`. Then `/dashboard`, `/mobile`,
+  `/performance`, `/accounting` redirect to the light `/logs` page, which
+  reads only the local stream through `GET /api/log/recent`. When
+  `BLACKBIRD_DASHBOARD_URL` is empty (and log-only is not forced), nothing
+  changes: the old dashboard works locally and `/api/analyst` still proxies
+  when `BLACKBIRD_ANALYST_URL` is set.
+- Local test without a second server: run the sidecar with
+  `ANALYST_DATA_DIR=/tmp/bb ANALYST_STREAM_FILE=var/logs/stream.jsonl
+  ANALYST_DASHBOARD_PUBLIC=1` (optional `ANALYST_STREAM_TAIL=1` to poll the
+  file) or run the unit suite.
+
 ## Authorship
 
 - Buffy (Freebuff coding agent): 100% of code, tests and docs.

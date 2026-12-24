@@ -55,9 +55,52 @@ The model key is read from the environment only. When no model/key is
 configured or the model fails, the service writes a rule-based Persian
 fallback that uses only the real event counts.
 
+## Server 2: receive the log stream and serve the dashboard
+
+This folder is the second server. One process, one port: it receives the
+complete single-line log stream from BotKeep, stores it, runs the analyst and
+serves the dashboard itself.
+
+- Stream format (one JSON line per event, unique `id` + UTC `time`):
+  `{"v":1,"id":"...","ts":1700000000.0,"time":"...Z","source":"core",
+  "kind":"trade_closed","level":"info","meaning":"profit","data":{...}}`.
+- Inputs: `POST /api/log/ingest` (JSON `{"lines":[...]}`, JSON array, or raw
+  NDJSON body) or the existing `POST /api/events` with `lines`; both need
+  `X-BlackBird-Secret`. Optionally replay/tail a shared file with
+  `ANALYST_STREAM_FILE` (+ `ANALYST_STREAM_TAIL=1`).
+- Dashboard: open `http://<server2>:8099/`. The page reads only
+  `GET /api/dashboard` (built from the stored stream + interpretations).
+  Protected by the shared secret by default; set `ANALYST_DASHBOARD_PUBLIC=1`
+  to open only that read-only endpoint on a private network.
+
+```bash
+# on server 2 (no inbound access to BotKeep needed)
+ANALYST_SECRET=change-me ANALYST_DASHBOARD_PUBLIC=1 \
+ANALYST_DATA_DIR=/var/lib/blackbird-analyst \
+python3 -m services.dashboard_analyst.run
+# on server 1 (BotKeep):
+# BLACKBIRD_ANALYST_URL or BLACKBIRD_DASHBOARD_URL = http://<server2>:8099
+# BLACKBIRD_ANALYST_SECRET = change-me
+# BLACKBIRD_LOG_STREAM_PATH = var/logs/stream.jsonl
+```
+
+When `BLACKBIRD_DASHBOARD_URL` is set, BotKeep stops serving the old
+heavy dashboard and serves the light `GET /logs` page (local stream only).
+Empty URL = old local dashboard behavior, unchanged.
+
+New env vars: `ANALYST_DASHBOARD_PUBLIC` (`0`), `ANALYST_STREAM_KEEP`
+(`0` = keep all; else keep newest N lines, tree counts persist),
+`ANALYST_STREAM_FILE` (optional replay path), `ANALYST_STREAM_TAIL` (`0`).
+On BotKeep: `BLACKBIRD_DASHBOARD_URL`, `BLACKBIRD_LOG_ONLY`, and
+`BLACKBIRD_LOG_STREAM_PATH`.
+
 ## API
 
-- `POST /api/events` — `{"events":[{ "ts": 0, "kind": "watch_note", "data": {...} }]}`
+- `GET /`, `/dashboard`, `/logs` — server-2 dashboard page (strict CSP)
+- `GET /api/dashboard?limit=200` — full data tree from stream + analysis
+- `GET /api/log/recent?limit=200`, `GET /api/log/tree` — stream lines / tree
+- `POST /api/log/ingest` — ingest stream lines (JSON or NDJSON)
+- `POST /api/events` — `{"events":[{ "ts": 0, "kind": "watch_note", "data": {...} }], "lines":[...]}`
 - `POST /api/analyst/run` — interpret the next batch now
 - `GET /api/analyst/dashboard?limit=5` — latest interpretations + `layout`
 - `GET /healthz` — `{"status":"ok"}`
@@ -68,7 +111,7 @@ Protected routes need `X-BlackBird-Secret: <secret>` (or Bearer token).
 
 `trade_opened`, `trade_closed`, `proposal_allowed`, `proposal_vetoed`,
 `watch_note`, `watch_quiet`, `watch_error`, `advisor_call`, `engine_error`,
-`onduty_state`, `model_free_outcome`.
+`onduty_state`, `model_free_outcome`, `risk`, `error`.
 
 Forwarding is non-blocking: a bounded queue (200) and a daemon worker with a
 short timeout. If the sidecar is slow or down, events are dropped; the trading

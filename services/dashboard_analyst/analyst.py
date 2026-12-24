@@ -16,6 +16,12 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .layout import PANEL_SIZES, PANEL_WHITELIST, sanitize_layout_hint
+from .stream import StreamStore
+
+try:
+    from blackbird.live import semantic as _semantic
+except Exception:  # pragma: no cover - standalone folder fallback
+    _semantic = None  # type: ignore
 
 DEFAULT_MODEL_CHAIN = (
     "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
@@ -105,6 +111,7 @@ class Store:
         self.events_path = self.dir / "events.jsonl"
         self.interpretations_path = self.dir / "interpretations.jsonl"
         self.state_path = self.dir / "state.json"
+        self.stream = StreamStore(self.dir)
 
     @staticmethod
     def _read_jsonl(path: Path) -> list[dict]:
@@ -154,6 +161,19 @@ class Store:
     def read_events(self) -> list[dict]:
         return self._read_jsonl(self.events_path)
 
+    def append_stream(self, raw_lines: Any) -> int:
+        """Store complete single-line log-stream records (deduped, bounded)."""
+        return self.stream.append_lines(raw_lines)
+
+    def read_stream(self, limit: Optional[int] = None) -> list[dict]:
+        return self.stream.read_lines(limit=limit)
+
+    def stream_count(self) -> int:
+        return self.stream.count()
+
+    def stream_tree(self) -> dict:
+        return self.stream.tree()
+
     def event_count(self) -> int:
         return len(self.read_events())
 
@@ -174,14 +194,36 @@ class Store:
         except (OSError, ValueError, TypeError):
             return 0
 
-    def set_cursor(self, cursor: int) -> None:
+    def _write_state(self, **values: Any) -> None:
+        data: dict = {}
+        try:
+            loaded = json.loads(self.state_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except (OSError, ValueError, TypeError):
+            data = {}
+        data.update(values)
+        data["updated_at"] = time.time()
         try:
             tmp = self.state_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"cursor": int(cursor), "updated_at": time.time()}),
-                           encoding="utf-8")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
             tmp.replace(self.state_path)
         except OSError:
             pass
+
+    def set_cursor(self, cursor: int) -> None:
+        self._write_state(cursor=int(cursor))
+
+    def get_stream_cursor(self) -> int:
+        try:
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
+            val = data.get("stream_cursor") if isinstance(data, dict) else 0
+            return max(0, int(val or 0))
+        except (OSError, ValueError, TypeError):
+            return 0
+
+    def set_stream_cursor(self, cursor: int) -> None:
+        self._write_state(stream_cursor=int(cursor))
 
     def latest_layout(self) -> Optional[dict]:
         for row in reversed(self.read_interpretations()):
@@ -456,6 +498,23 @@ def build_prompt(events: list[dict], summary: dict) -> str:
     )
 
 
+def _meaning_for_summary(summary: dict) -> str:
+    if _semantic is not None:
+        return _semantic.meaning_for_analysis(summary)
+    counts = summary.get("by_kind") or {}
+    if int(summary.get("errors") or 0) > 0:
+        return "error"
+    if counts.get("trade_closed"):
+        pnl = float(summary.get("closed_pnl") or 0.0)
+        if pnl > 0:
+            return "profit"
+        if pnl < 0:
+            return "loss"
+    if counts.get("proposal_vetoed"):
+        return "veto"
+    return "onduty" if summary.get("total") else "quiet"
+
+
 def interpret_batch(events: list[dict], *, transport: Optional[Callable[[str, str], Any]] = None,
                     chain: Optional[list[str]] = None, now: Optional[float] = None) -> dict:
     """Produce one interpretation record (model answer or Persian fallback)."""
@@ -471,7 +530,8 @@ def interpret_batch(events: list[dict], *, transport: Optional[Callable[[str, st
                "highlights_fa": parsed["highlights_fa"], "layout": layout,
                "layout_rejected": bool(parsed.get("layout_rejected")),
                "events_count": len([e for e in events if isinstance(e, dict)]),
-               "counts": summary["by_kind"], "source": "model", "model": model, "error": None}
+               "counts": summary["by_kind"], "source": "model", "model": model, "error": None,
+               "meaning": _meaning_for_summary(summary)}
         if layout is None:
             fb_layout = fallback_layout(summary)
             if fb_layout is not None and not parsed.get("layout_rejected"):
@@ -483,7 +543,8 @@ def interpret_batch(events: list[dict], *, transport: Optional[Callable[[str, st
             "layout_rejected": False,
             "events_count": len([e for e in events if isinstance(e, dict)]),
             "counts": summary["by_kind"], "source": "fallback", "model": None,
-            "error": err or "invalid_model_reply"}
+            "error": err or "invalid_model_reply",
+            "meaning": _meaning_for_summary(summary)}
 
 
 def run_batch(store: Store, *, transport: Optional[Callable[[str, str], Any]] = None,
@@ -493,12 +554,27 @@ def run_batch(store: Store, *, transport: Optional[Callable[[str, str], Any]] = 
     events = store.read_events()
     cursor = store.get_cursor()
     batch = events[cursor:cursor + max(1, int(max_events))]
-    if not batch:
+    if batch:
+        rec = interpret_batch(batch, transport=transport, chain=chain, now=now)
+        store.append_interpretation(rec)
+        store.set_cursor(cursor + len(batch))
+        return rec
+    # Server 2 may receive only the single-line log stream (no /api/events).
+    stream_cursor = store.get_stream_cursor()
+    stream_batch = store.read_stream()[stream_cursor:stream_cursor + max(1, int(max_events))]
+    if not stream_batch:
         return None
-    rec = interpret_batch(batch, transport=transport, chain=chain, now=now)
+    as_events = [{"ts": r.get("ts"), "kind": r.get("kind"), "data": r.get("data") or {}} for r in stream_batch]
+    rec = interpret_batch(as_events, transport=transport, chain=chain, now=now)
     store.append_interpretation(rec)
-    store.set_cursor(cursor + len(batch))
+    store.set_stream_cursor(stream_cursor + len(stream_batch))
     return rec
+
+
+def _clean_meaning(value: Any) -> str:
+    if _semantic is not None:
+        return _semantic.sanitize_key(value, "unknown")
+    return value if value in ("profit", "loss", "risk", "onduty", "veto", "error", "quiet", "unknown") else "unknown"
 
 
 def dashboard_payload(store: Store, *, limit: int = 5, now: Optional[float] = None) -> dict:
@@ -516,6 +592,7 @@ def dashboard_payload(store: Store, *, limit: int = 5, now: Optional[float] = No
             "source": rec.get("source"), "model": rec.get("model"),
             "events_count": rec.get("events_count"),
             "layout_rejected": bool(rec.get("layout_rejected")),
+            "meaning": _clean_meaning(rec.get("meaning")),
         })
     return {"ok": True, "available": True, "generated_at": now,
             "interpretations": clean, "layout": store.latest_layout(),
