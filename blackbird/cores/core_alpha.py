@@ -393,10 +393,29 @@ class CoreAlpha:
         if self.store._open:
             opened_strategy = self.store._open.get("strategy")
             halted_now = self._guard(equity) is not None
-            closed = self.tracker.check(
-                candles[-1] if candles else None, mark, halted=halted_now)
+            # خروج باید همیشه با کندل و قیمتِ خودِ نمادِ پوزیشن باز بررسی شود؛
+            # وگرنه کندل نماد دیگر (مثلاً SUI با قیمت ۰.۵۷) هدف شورت BTC را
+            # «خورده» نشان می‌دهد و خروج جعلی با سود ۲R می‌سازد.
+            open_symbol = str(self.store._open.get("symbol") or "")
+            exit_candle = candles[-1] if candles else None
+            exit_mark = mark
+            if open_symbol and open_symbol != str(self.cfg.symbol):
+                exit_candle, exit_mark = None, None
+                try:
+                    open_data = self.feed.market(open_symbol)
+                    open_candles = self.feed.candles(
+                        open_symbol, self.cfg.interval, self.cfg.klines)
+                    exit_candle = open_candles[-1] if open_candles else None
+                    exit_mark = float(open_data.price)
+                except Exception as exc:
+                    self.journal.append("exit_data_error", {
+                        "symbol": open_symbol, "error": repr(exc)[:160]})
+            closed = None
+            if exit_mark is not None and exit_mark > 0:
+                closed = self.tracker.check(
+                    exit_candle, exit_mark, halted=halted_now)
             if closed is not None:
-                self.store.mark(self._equity_at(mark))
+                self.store.mark(self._equity_at(exit_mark))
                 if opened_strategy:
                     self.bank.record_result(opened_strategy, closed.r_multiple,
                                             closed.pnl)
