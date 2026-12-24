@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<title>جریان لاگ بلک‌برد — BotKeep</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/semantic.css?v=__ASSET_VERSION__">
+<link rel="stylesheet" href="/static/logs.css?v=__ASSET_VERSION__">
+</head>
+<body>
+<div class="logs-shell">
+  <header class="logs-head">
+    <div>
+      <h1>جریان لاگ بلک‌برد</h1>
+      <p class="logs-sub">حالت سبک «فقط لاگ» روی BotKeep · داشبورد و تحلیل روی سرور دوم اجرا می‌شوند.</p>
+    </div>
+    <div class="logs-actions">
+      <span id="modePill" class="pill">حالت: نامشخص</span>
+      <button id="refreshBtn" class="btn" type="button">تازه‌سازی</button>
+    </div>
+  </header>
+
+  <section id="overallPanel" class="bb-sem-panel" aria-live="polite">
+    <span id="overallBadge"></span>
+    <span id="overallNote" class="note">وضعیت کلی از جریان یک‌خطی خوانده می‌شود.</span>
+  </section>
+
+  <div id="authMsg" class="msg hidden" role="alert">برای دیدن جریان لاگ باید وارد داشبورد شوید.</div>
+  <div id="errorBox" class="msg hidden" role="alert"></div>
+  <p id="logMeta" class="note"></p>
+  <div id="logList" class="log-list"><p class="note">در حال خواندن جریان…</p></div>
+
+  <footer class="logs-foot">
+    <p>جریان کامل یک‌خطی (NDJSON) با شناسهٔ یکتا و زمان UTC در سرور اول نوشته می‌شود و به سرور دوم فرستاده می‌شود.</p>
+  </footer>
+</div>
+<script src="/static/semantic.js?v=__ASSET_VERSION__" defer></script>
+<script src="/static/logs.js?v=__ASSET_VERSION__" defer></script>
+</body>
+</html>

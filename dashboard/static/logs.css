@@ -1,0 +1,28 @@
+/* BlackBird — light "log only" page on BotKeep (server 1, when dashboard moved). */
+:root{--bg:#05070d;--txt:#e8eef7;--dim:#93a5c0;--line:rgba(255,255,255,.10);--cyan:#22d3ee}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;min-height:100vh;color:var(--txt);font-family:Tahoma,"Segoe UI",system-ui,sans-serif;
+  background:radial-gradient(900px 420px at 85% -10%,rgba(34,211,238,.10),transparent 60%),var(--bg)}
+.ltr{direction:ltr;unicode-bidi:embed;font-variant-numeric:tabular-nums}
+.hidden{display:none!important}
+.logs-shell{max-width:920px;margin:0 auto;padding:14px 12px 30px}
+.logs-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.logs-head h1{margin:0;font-size:18px}
+.logs-sub{margin:4px 0 0;font-size:10.5px;color:var(--dim);line-height:1.7}
+.logs-actions{display:flex;align-items:center;gap:6px}
+.pill{font-size:10.5px;color:var(--dim);border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:99px;padding:5px 9px}
+.btn{border:1px solid rgba(34,211,238,.4);background:rgba(34,211,238,.12);color:var(--cyan);border-radius:12px;padding:8px 11px;font-size:12px;font-weight:700;cursor:pointer;min-height:38px}
+.bb-sem-panel{margin-bottom:12px;justify-content:flex-start;flex-wrap:wrap}
+.note{font-size:10.5px;color:var(--dim);line-height:1.8;margin:0 0 8px}
+.msg{border:1px solid rgba(251,113,133,.5);background:rgba(251,113,133,.10);color:#fecdd3;border-radius:14px;padding:10px 12px;font-size:12px;line-height:1.8;margin-bottom:12px}
+.log-list{display:flex;flex-direction:column;gap:6px}
+.log-row{display:grid;grid-template-columns:1fr;gap:5px;border:1px solid var(--line);border-radius:12px;padding:9px;background:rgba(17,25,40,.85)}
+.log-when{font-size:10px;color:var(--dim);direction:ltr;unicode-bidi:embed;white-space:nowrap}
+.log-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px}
+.log-kind{font-weight:800}
+.log-src{font-size:10px;color:var(--dim);direction:ltr}
+.log-data{font-size:10px;color:var(--dim);direction:ltr;unicode-bidi:embed;overflow-wrap:anywhere;white-space:pre-wrap;margin:0}
+.logs-foot{margin-top:18px;text-align:center;font-size:10.5px;color:var(--dim);line-height:1.9}
+@media (min-width:560px){.log-row{grid-template-columns:110px 1fr}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
