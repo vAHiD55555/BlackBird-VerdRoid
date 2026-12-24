@@ -170,6 +170,25 @@ def normalize_overview(data: dict, server_module) -> dict:
     risk["limits"] = limits
     risk["usage"] = usage
     data["risk"] = risk
+    # Expose AI workers in /api/overview too (Gemini watchman, advisor, free-rein).
+    try:
+        from . import ai_activity
+        cfg = getattr(server_module, "CFG", None)
+        activity = ai_activity.ai_activity_payload(cfg)
+        data["gemini_onduty"] = activity["gemini_onduty"]
+        data["model_advisor"] = activity["model_advisor"]
+        data["model_free"] = activity["model_free"]
+        data["lanes"] = ai_activity.lanes(
+            cfg, gemini=activity["gemini_onduty"],
+            advisor=activity["model_advisor"], free=activity["model_free"],
+        )
+        try:
+            from .performance import model_on_duty_payload
+            data["onduty"] = model_on_duty_payload(cfg)
+        except Exception:  # noqa: BLE001
+            pass
+    except Exception:  # noqa: BLE001 - overview keeps working without extras
+        pass
     return data
 
 
@@ -225,6 +244,18 @@ def _inject_links(raw: bytes, path_name: str, version: str = "") -> bytes:
                 f'<script src="/static/model_advisor.js{suffix}" defer></script>\n</body>',
                 1,
             )
+        if "/static/analyst.css" not in text and "</head>" in text:
+            text = text.replace(
+                "</head>",
+                f'<link rel="stylesheet" href="/static/analyst.css{suffix}">\n</head>',
+                1,
+            )
+        if "/static/analyst.js" not in text and "</body>" in text:
+            text = text.replace(
+                "</body>",
+                f'<script src="/static/analyst.js{suffix}" defer></script>\n</body>',
+                1,
+            )
     elif path_name == "index.html":
         marker = '<a class="rail-link" href="#risk"'
         link = (
@@ -240,6 +271,30 @@ def _inject_links(raw: bytes, path_name: str, version: str = "") -> bytes:
                 f'<script src="/static/dashboard_live.js{suffix}" defer></script>\n</body>',
                 1,
             )
+        if "/static/analyst.css" not in text and "</head>" in text:
+            text = text.replace(
+                "</head>",
+                f'<link rel="stylesheet" href="/static/analyst.css{suffix}">\n</head>',
+                1,
+            )
+        if "/static/analyst.js" not in text and "</body>" in text:
+            text = text.replace(
+                "</body>",
+                f'<script src="/static/analyst.js{suffix}" defer></script>\n</body>',
+                1,
+            )
+        if "analystSection" not in text:
+            marker = '<section class="section" id="overview"'
+            panel = (
+                '<section class="glass analyst-card" id="analystSection" hidden '
+                'aria-labelledby="analystTitle">\n'
+                '<div class="analyst-head"><h2 class="analyst-title" id="analystTitle">تحلیل</h2>'
+                '<span class="analyst-badge" id="analystBadge">نامشخص</span></div>\n'
+                '<div class="analyst-body" id="analystBody"></div>\n'
+                '</section>\n'
+            )
+            if marker in text:
+                text = text.replace(marker, panel + marker, 1)
     # Shared cross-panel shortcuts on every non-mobile page (mobile has its own
     # in-page copy of the same nav).  Only links + a stylesheet are injected so
     # the pages keep their strict CSP.
@@ -277,7 +332,7 @@ def install(server_module, handler_cls) -> None:
         path = parsed.path
         if path in ("/performance", "/performance/") or path in (
             "/api/performance", "/api/performance/trades", "/api/model/onduty",
-            "/api/model/advisor"
+            "/api/model/advisor", "/api/analyst"
         ) or path in ("/accounting", "/accounting/") or path in (
             "/api/accounting", "/api/accounting/reconcile"
         ) or path in ("/api/overview", "/api/snapshot"):
@@ -339,6 +394,10 @@ def install(server_module, handler_cls) -> None:
             if path == "/api/model/advisor":
                 from . import event_advisor
                 self._json(event_advisor.advisor_payload(server_module.CFG))
+                return
+            if path == "/api/analyst":
+                from . import analyst_client
+                self._json(analyst_client.fetch_dashboard())
                 return
             q = parse_qs(parsed.query)
             try:
