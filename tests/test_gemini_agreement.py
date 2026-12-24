@@ -3,6 +3,7 @@ from blackbird.live import gemini_onduty as go
 
 
 def test_agreement_states_trade_count_is_not_a_veto_reason():
+    assert "up to three positions at a time, one per symbol" in go.AGREEMENT
     assert "Trade count alone is NOT danger" in go.AGREEMENT
     assert "VETO only for real danger" in go.AGREEMENT
 
