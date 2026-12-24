@@ -1,8 +1,11 @@
-"""Non-blocking forwarder of important BlackBird events to the analyst sidecar.
+"""Non-blocking forwarder of the BlackBird single-line log stream to server 2.
 
-Env-gated: ``BLACKBIRD_ANALYST_URL`` (base URL) and ``BLACKBIRD_ANALYST_SECRET``.
-Events go into a bounded queue and a daemon worker posts them with a short
-timeout. A full queue or a failed POST drops the event; trading never waits.
+Env-gated: ``BLACKBIRD_ANALYST_URL`` (or ``BLACKBIRD_DASHBOARD_URL``) and
+``BLACKBIRD_ANALYST_SECRET``.  Every event becomes one canonical stream line
+(unique ``id`` + UTC ``time``, see ``log_stream``).  The line is appended to
+the local stream file first, then queued (bounded queue, daemon worker, short
+timeout).  A full queue or a failed POST only drops the remote copy; trading
+and logging never wait.
 """
 from __future__ import annotations
 
@@ -24,7 +27,10 @@ _SENDER: Optional[Callable[[dict], bool]] = None
 
 
 def url() -> str:
-    return (os.environ.get("BLACKBIRD_ANALYST_URL") or "").strip().rstrip("/")
+    raw = (os.environ.get("BLACKBIRD_DASHBOARD_URL") or "").strip()
+    if not raw:
+        raw = os.environ.get("BLACKBIRD_ANALYST_URL") or ""
+    return raw.strip().rstrip("/")
 
 
 def secret() -> str:
@@ -43,15 +49,31 @@ def enabled() -> bool:
     return bool(url())
 
 
+def _event_from_record(rec: dict, line: str) -> dict:
+    return {
+        "ts": rec["ts"],
+        "kind": rec["kind"],
+        "data": rec["data"],
+        "id": rec["id"],
+        "time": rec["time"],
+        "source": rec["source"],
+        "level": rec["level"],
+        "meaning": rec["meaning"],
+        "line": line,
+    }
+
+
 def _post(event: dict) -> bool:
     base = url()
     if not base:
         return False
-    body = json.dumps({"events": [event]}, ensure_ascii=False, default=str).encode("utf-8")
+    lines = [event["line"]] if isinstance(event.get("line"), str) and event["line"] else []
+    body = json.dumps({"events": [event], "lines": lines},
+                      ensure_ascii=False, default=str).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
         "X-BlackBird-Secret": secret(),
-        "User-Agent": "BlackBird-Core/analyst-forward",
+        "User-Agent": "BlackBird-Core/log-stream",
     }
     req = urllib.request.Request(base + "/api/events", data=body, headers=headers, method="POST")
     try:
@@ -83,23 +105,49 @@ def _ensure_worker() -> None:
             _WORKER.start()
 
 
-def forward_event(kind: str, data: Optional[dict] = None, *,
-                  ts: Optional[float] = None) -> bool:
-    """Queue one event for the analyst sidecar. Never raises or blocks."""
+def _enqueue(event: dict) -> bool:
     try:
-        if not enabled():
-            return False
-        event = {
-            "ts": float(time.time() if ts is None else ts),
-            "kind": str(kind or "event")[:64],
-            "data": data if isinstance(data, dict) else {},
-        }
         _ensure_worker()
         try:
             _QUEUE.put_nowait(event)
         except queue.Full:
             return False
         return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def forward_record(rec: dict) -> bool:
+    """Queue one already-built canonical stream record (never raises/blocks)."""
+    try:
+        if not isinstance(rec, dict):
+            return False
+        from . import log_stream
+        clean = log_stream.parse_line(rec)
+        if clean is None:
+            return False
+        if not enabled():
+            return False
+        return _enqueue(_event_from_record(clean, log_stream.to_line(clean)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def forward_event(kind: str, data: Optional[dict] = None, *,
+                  ts: Optional[float] = None) -> bool:
+    """Build one stream line, keep it locally, then queue the remote copy.
+
+    Never raises or blocks.  Returns False when no second-server URL is set.
+    """
+    try:
+        from . import log_stream
+        rec = log_stream.format_record(kind, data if isinstance(data, dict) else {},
+                                       source="core", ts=ts)
+        line = log_stream.to_line(rec)
+        log_stream.append_line(line)
+        if not enabled():
+            return False
+        return _enqueue(_event_from_record(rec, line))
     except Exception:  # noqa: BLE001
         return False
 
@@ -131,6 +179,6 @@ def reset_for_tests() -> None:
 
 
 __all__ = [
-    "enabled", "url", "secret", "timeout", "forward_event",
+    "enabled", "url", "secret", "timeout", "forward_event", "forward_record",
     "queue_size", "pending_count", "drain", "MAX_QUEUE", "reset_for_tests",
 ]
