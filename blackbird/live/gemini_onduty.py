@@ -490,21 +490,39 @@ def watch_check(cfg: Any, summary: Optional[dict] = None, *,
     latency_ms = float(meta.get("latency_ms") or 0.0)
     model_name = str(meta.get("model") or "")
     if not isinstance(data, dict):
+        err_text = str(meta.get("error") or "no_answer")[:200]
+        err_record = {
+            "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts)),
+            "kind": "watch_error", "symbol": symbol, "watch": "ERROR",
+            "verdict": "ERROR", "error": err_text, "reason": err_text,
+            "model": model_name, "latency_ms": round(latency_ms, 1),
+        }
         with _LOCK:
             state = _load_state(cfg)
             state["watch_errors"] = int(state.get("watch_errors", 0)) + 1
-            state["watch_last_error"] = str(meta.get("error") or "no_answer")[:200]
+            state["watch_last_error"] = err_text
             _save_state(state, cfg)
+        _append_journal(err_record, cfg)
+        _forward("watch_error", err_record)
         return None
     watch = str(data.get("watch") or "").strip().upper()
     confidence = _confidence(data.get("confidence"))
     note = str(data.get("note") or data.get("reason") or "").strip()[:200]
     if watch not in ("QUIET", "NOTE"):
+        err_text = f"invalid_watch:{watch[:40]}"
+        err_record = {
+            "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts)),
+            "kind": "watch_error", "symbol": symbol, "watch": "ERROR",
+            "verdict": "ERROR", "error": err_text, "reason": err_text,
+            "model": model_name, "latency_ms": round(latency_ms, 1),
+        }
         with _LOCK:
             state = _load_state(cfg)
             state["watch_errors"] = int(state.get("watch_errors", 0)) + 1
-            state["watch_last_error"] = f"invalid_watch:{watch[:40]}"
+            state["watch_last_error"] = err_text
             _save_state(state, cfg)
+        _append_journal(err_record, cfg)
+        _forward("watch_error", err_record)
         return None
     record = {
         "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts)),
@@ -519,11 +537,15 @@ def watch_check(cfg: Any, summary: Optional[dict] = None, *,
         if watch == "QUIET":
             state["watch_quiet"] = int(state.get("watch_quiet", 0)) + 1
             _save_state(state, cfg)
+            # Journal QUIET too: journal is the single source for counters.
+            _append_journal(record, cfg)
+            _forward("watch_quiet", record)
             return None
         state["watch_note"] = int(state.get("watch_note", 0)) + 1
         state["last_note"] = record
         _save_state(state, cfg)
     _append_journal(record, cfg)
+    _forward("watch_note", record)
     return record
 
 
@@ -613,6 +635,7 @@ def veto_check(
             state["last_veto"] = record
             _save_state(state, cfg)
         _append_journal(record, cfg)
+        _forward("proposal_allowed", record)
         return {"verdict": "ALLOW", "reason": reason, "confidence": 0.0,
                 "model": model_name, "latency_ms": round(latency_ms, 1),
                 "fail_open": True}
@@ -655,34 +678,182 @@ def veto_check(
         state["last_veto"] = record
         _save_state(state, cfg)
     _append_journal(record, cfg)
+    _forward("proposal_vetoed" if verdict == "VETO" else "proposal_allowed", record)
     return {"verdict": verdict, "reason": reason, "confidence": confidence,
             "model": model_name, "latency_ms": round(latency_ms, 1)}
+
+
+# ---------------------------------------------------------------------------
+# journal as the single source for lifetime counters
+# ---------------------------------------------------------------------------
+_JOURNAL_COUNTER_KEYS = ("watch_quiet", "watch_note", "watch_errors",
+                         "veto_allow", "veto_veto")
+_COUNTER_WINDOWS = {
+    "calls_today": "today (resets 00:00 UTC = 03:30 Tehran)",
+    "watch_quiet": "lifetime",
+    "watch_note": "lifetime",
+    "watch_errors": "lifetime",
+    "veto_allow": "lifetime",
+    "veto_veto": "lifetime",
+    "watch_skipped": "lifetime (state file; skips are not model calls)",
+}
+
+
+def _read_journal(cfg: Any = None) -> list[dict]:
+    rows: list[dict] = []
+    try:
+        target = journal_path(cfg)
+        if not target.exists():
+            return rows
+        with target.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except (json.JSONDecodeError, ValueError):
+                    continue
+                if isinstance(item, dict):
+                    rows.append(item)
+    except OSError:
+        pass
+    return rows
+
+
+def journal_stats(cfg: Any = None, *, state: Optional[dict] = None,
+                  now: Optional[float] = None) -> dict:
+    """Count decisions from the journal (single source of truth).
+
+    A one-time ``kind: baseline`` row absorbs legacy state-file counters that
+    were never journaled before this fix (old quiet watches / errors), so the
+    journal keeps both consistency and history.
+    """
+    rows = _read_journal(cfg)
+    counts = {key: 0 for key in _JOURNAL_COUNTER_KEYS}
+    last_watch = last_note = last_veto = last_error = None
+    has_baseline = False
+    for rec in rows:
+        kind = str(rec.get("kind") or "").strip().lower()
+        if kind == "baseline":
+            has_baseline = True
+            base = rec.get("counts") if isinstance(rec.get("counts"), dict) else {}
+            for key in _JOURNAL_COUNTER_KEYS:
+                val = base.get(key)
+                if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
+                    counts[key] += int(val)
+        elif kind == "watch":
+            watch = str(rec.get("watch") or rec.get("verdict") or "").strip().upper()
+            if watch == "NOTE":
+                counts["watch_note"] += 1
+                last_note = rec
+            elif watch == "QUIET":
+                counts["watch_quiet"] += 1
+            last_watch = rec
+        elif kind == "watch_error":
+            counts["watch_errors"] += 1
+            last_error = rec
+        elif kind == "veto":
+            verdict = str(rec.get("verdict") or "").strip().upper()
+            if verdict == "VETO":
+                counts["veto_veto"] += 1
+            else:
+                counts["veto_allow"] += 1
+            last_veto = rec
+    if state is not None and not has_baseline:
+        excess = {}
+        for key in _JOURNAL_COUNTER_KEYS:
+            try:
+                state_val = int(state.get(key, 0) or 0)
+            except (TypeError, ValueError):
+                state_val = 0
+            gap = state_val - counts[key]
+            if gap > 0:
+                excess[key] = gap
+        if excess:
+            ts_now = time.time() if now is None else float(now)
+            baseline = {
+                "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts_now)),
+                "kind": "baseline", "counts": excess,
+                "note": "legacy state counters before quiet/error journaling",
+            }
+            _append_journal(baseline, cfg)
+            for key, gap in excess.items():
+                counts[key] += gap
+            rows.append(baseline)
+    return {
+        "counts": counts,
+        "last_watch": last_watch,
+        "last_note": last_note,
+        "last_veto": last_veto,
+        "last_error": last_error,
+        "rows": len(rows),
+    }
+
+
+def _forward(kind: str, record: dict) -> None:
+    try:
+        from . import analyst_forward
+        analyst_forward.forward_event(kind, record)
+    except Exception:  # noqa: BLE001 - forwarding is best effort
+        pass
 
 
 # ---------------------------------------------------------------------------
 # status visibility
 # ---------------------------------------------------------------------------
 def status_payload(cfg: Any = None) -> dict:
-    """Small dict for the existing engine status JSON.  Never has the key."""
+    """Small dict for the existing engine status JSON.  Never has the key.
+
+    Lifetime counters come from the journal; ``calls_today`` is the only
+    today-window counter (resets at 00:00 UTC = 03:30 Tehran).
+    """
     state = _load_state(cfg)
+    jstats = journal_stats(cfg, state=state)
+    counts = jstats["counts"]
+    watch_last = state.get("last_watch") or jstats.get("last_watch")
+    last_note = state.get("last_note") or jstats.get("last_note")
+    last_veto = state.get("last_veto") or jstats.get("last_veto")
+    last_error = jstats.get("last_error")
     return {
         "enabled": enabled(),
         "calls_today": int(state.get("calls_today", 0)),
         "daily_cap": daily_cap(),
         "min_interval_sec": min_interval(),
         "watch_every": watch_every(),
-        "watch_quiet": int(state.get("watch_quiet", 0)),
-        "watch_note": int(state.get("watch_note", 0)),
-        "watch_errors": int(state.get("watch_errors", 0)),
+        "watch_quiet": int(counts["watch_quiet"]),
+        "watch_note": int(counts["watch_note"]),
+        "watch_errors": int(counts["watch_errors"]),
         "watch_last_error": state.get("watch_last_error") or None,
         "watch_skipped": int(state.get("watch_skipped", 0)),
-        "veto_allow": int(state.get("veto_allow", 0)),
-        "veto_veto": int(state.get("veto_veto", 0)),
-        "last_watch": state.get("last_watch"),
-        "last_note": state.get("last_note"),
-        "last_veto": state.get("last_veto"),
+        "veto_allow": int(counts["veto_allow"]),
+        "veto_veto": int(counts["veto_veto"]),
+        "last_watch": watch_last,
+        "last_note": last_note,
+        "last_veto": last_veto,
+        "last_error": last_error,
         "models": model_chain(),
         "market": ("forex" if str(getattr(cfg, "broker", "") or "").lower() == "forex_paper" else "crypto"),
+        "counters_source": "journal",
+        "journal_rows": jstats["rows"],
+        "counters_window": dict(_COUNTER_WINDOWS),
+        "today": {
+            "day": state.get("day"),
+            "calls_today": int(state.get("calls_today", 0)),
+            "daily_cap": daily_cap(),
+            "window": "today",
+            "resets_fa": "۰۰:۰۰ UTC = ۰۳:۳۰ تهران",
+        },
+        "lifetime": {
+            "watch_quiet": int(counts["watch_quiet"]),
+            "watch_note": int(counts["watch_note"]),
+            "watch_errors": int(counts["watch_errors"]),
+            "veto_allow": int(counts["veto_allow"]),
+            "veto_veto": int(counts["veto_veto"]),
+            "watch_skipped": int(state.get("watch_skipped", 0)),
+            "window": "lifetime",
+            "source": "journal",
+        },
     }
 
 
@@ -692,4 +863,5 @@ __all__ = [
     "watch_every", "journal_path", "state_path", "call_gemini",
     "call_gemini_meta", "extract_json_object", "watch_check", "maybe_watch",
     "veto_check", "proposal_dict", "build_gate_state", "status_payload",
+    "journal_stats",
 ]
