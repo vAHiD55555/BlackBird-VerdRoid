@@ -29,8 +29,19 @@ def _env(name: str, default: str = "") -> str:
     return (os.environ.get(name) or "").strip() or default
 
 
-def enabled() -> bool:
-    return _env("BLACKBIRD_BUFFY_TRADER").lower() in ("1", "true", "yes", "y", "on")
+def enabled(cfg: Any = None) -> bool:
+    """Explicit flag wins. With no flag, active only while an intents file exists."""
+    flag = _env("BLACKBIRD_BUFFY_TRADER").lower()
+    if flag in ("1", "true", "yes", "y", "on"):
+        return True
+    if flag in ("0", "false", "no", "off", "n"):
+        return False
+    if cfg is None:
+        return False
+    try:
+        return intents_path(cfg).exists()
+    except OSError:
+        return False
 
 
 def intents_path(cfg: Any) -> Path:

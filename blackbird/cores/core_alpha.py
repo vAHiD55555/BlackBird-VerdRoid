@@ -687,7 +687,7 @@ class CoreAlpha:
             from ..live import buffy_trader as _bt
         except Exception:
             _bt = None
-        if _bt is not None and _bt.enabled():
+        if _bt is not None and _bt.enabled(self.cfg):
             bt_prop, bt_why = _bt.propose(self.cfg, self.feed, equity=equity)
             if bt_prop is None:
                 self._last_rejection = bt_why or "buffy_no_intent"
