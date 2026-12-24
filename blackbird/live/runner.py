@@ -10,6 +10,7 @@ from typing import Any, Optional
 from .brokers.rest import make_broker
 from .config import LiveConfig
 from .feeds import AutoFeed
+from .state import max_positions as _max_positions
 from ..models import Account, Side
 from ..security.redact import redact_text
 
@@ -110,18 +111,41 @@ def run_one_tick(cfg: LiveConfig, bird: Any, feed: Any, broker: Any,
     try:
         if getattr(cycle, "order", None) is not None and getattr(cycle, "proposal", None) is not None:
             order = cycle.order
-            pos = broker.position() if hasattr(broker, "position") else None
+            proposal = cycle.proposal
+            symbol = str(getattr(order, "symbol", "") or
+                         getattr(proposal, "symbol", "") or cfg.symbol)
+            if hasattr(broker, "positions") and isinstance(getattr(broker, "positions"), dict):
+                open_rows = broker.open_positions() if hasattr(broker, "open_positions") else dict(broker.positions)
+            else:
+                pos = broker.position() if hasattr(broker, "position") else None
+                open_rows = {symbol: pos} if pos is not None else {}
+            pos = open_rows.get(symbol)
+            if pos is None and len(open_rows) == 1:
+                pos = next(iter(open_rows.values()))
+            side_val = getattr(order.side, "value", str(order.side))
             if pos is not None:
                 qty = float(pos.get("qty", 0.0))
-                side_val = getattr(order.side, "value", str(order.side))
                 if (qty > 0 and side_val == "SELL") or (qty < 0 and side_val == "BUY"):
                     try:
-                        pnl = broker.close(abs(qty), float(data.price), "signal")
+                        try:
+                            pnl = broker.close(abs(qty), float(data.price), "signal",
+                                               symbol=symbol)
+                        except TypeError:
+                            pnl = broker.close(abs(qty), float(data.price), "signal")
                         if hasattr(broker, "record_trade"):
                             broker.record_trade(float(pnl))
                     except Exception:
                         pass
-            if broker.position() is None:
+            remaining = {}
+            if hasattr(broker, "positions") and isinstance(getattr(broker, "positions"), dict):
+                remaining = (broker.open_positions()
+                             if hasattr(broker, "open_positions")
+                             else dict(broker.positions))
+            else:
+                pos_after = broker.position() if hasattr(broker, "position") else None
+                if pos_after is not None:
+                    remaining = {symbol: pos_after}
+            if symbol not in remaining and len(remaining) < _max_positions():
                 try:
                     broker.submit(order)
                 except Exception:

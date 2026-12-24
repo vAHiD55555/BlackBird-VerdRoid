@@ -17,6 +17,54 @@ from .config import LiveConfig
 from .instruments import infer_market
 
 
+def max_positions(default: int = 3) -> int:
+    """Maximum concurrent paper positions (BLACKBIRD_MAX_POSITIONS, default 3)."""
+    raw = (os.environ.get("BLACKBIRD_MAX_POSITIONS") or "").strip()
+    if not raw:
+        return default
+    try:
+        return max(1, int(float(raw)))
+    except (TypeError, ValueError):
+        return default
+
+
+class OpenPositions(dict):
+    """Symbol-keyed open positions with legacy single-position access.
+
+    Existing callers/tests sometimes read ``store._open['symbol']`` on the
+    single-position dict.  Those reads keep working while multi-position code
+    uses ``store._open[symbol]`` / ``store.get_open(symbol)``.
+    """
+
+    def _single(self) -> Optional[dict]:
+        if len(self) == 1:
+            value = next(iter(self.values()))
+            return value if isinstance(value, dict) else None
+        return None
+
+    def __getitem__(self, key):
+        if dict.__contains__(self, key):
+            return dict.__getitem__(self, key)
+        pos = self._single()
+        if pos is not None and key in pos:
+            return pos[key]
+        raise KeyError(key)
+
+    def get(self, key, default=None):
+        if dict.__contains__(self, key):
+            return dict.__getitem__(self, key)
+        pos = self._single()
+        if pos is not None:
+            return pos.get(key, default)
+        return default
+
+    def __contains__(self, key):
+        if dict.__contains__(self, key):
+            return True
+        pos = self._single()
+        return pos is not None and key in pos
+
+
 @dataclass
 class ClosedTrade:
     id: str
@@ -88,7 +136,7 @@ class Store:
         suffix = "_forex" if self.is_forex else ""
         self.path = cfg.var_dir / f"live_state{suffix}.json"
         self.trades_path = cfg.var_dir / f"trades{suffix}.jsonl"
-        self._open: Optional[dict] = None
+        self._open: Optional[OpenPositions] = None
         self.state = self._load()
 
     # ---------- پایه ----------
@@ -112,8 +160,7 @@ class Store:
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
             closed = [ClosedTrade(**t) for t in d.get("closed", [])]
-            op = d.get("open")
-            self._open = dict(op) if isinstance(op, dict) else None
+            self._open = self._parse_open(d)
             start = self._start_equity()
             st = LiveState(
                 equity=float(d.get("equity", start)),
@@ -131,6 +178,73 @@ class Store:
         except (json.JSONDecodeError, OSError, ValueError, TypeError):
             return self._default()
 
+    @staticmethod
+    def _is_single_position(op: dict) -> bool:
+        return (dict.__contains__(op, "symbol")
+                and isinstance(dict.get(op, "symbol"), str)
+                and any(dict.__contains__(op, k)
+                        for k in ("side", "entry", "qty", "stop", "target")))
+
+    def _parse_open(self, data: dict) -> Optional["OpenPositions"]:
+        op = data.get("open")
+        positions: "OpenPositions" = OpenPositions()
+        if isinstance(op, dict) and op:
+            if self._is_single_position(op):
+                sym = str(op.get("symbol") or "")
+                if sym:
+                    positions[sym] = dict(op)
+            else:
+                for sym, pos in op.items():
+                    if not isinstance(pos, dict):
+                        continue
+                    item = dict(pos)
+                    key = str(item.get("symbol") or sym or "")
+                    if key:
+                        item.setdefault("symbol", key)
+                        positions[key] = item
+        if not positions:
+            rows = data.get("open_positions")
+            if isinstance(rows, list):
+                for pos in rows:
+                    if not isinstance(pos, dict):
+                        continue
+                    sym = str(pos.get("symbol") or "")
+                    if sym:
+                        positions[sym] = dict(pos)
+        return positions or None
+
+    def _open_payload(self) -> Optional[dict]:
+        if not self._open:
+            return None
+        if len(self._open) == 1:
+            return dict(next(iter(self._open.values())))
+        return {k: dict(v) for k, v in self._open.items()}
+
+    def open_positions(self) -> "OpenPositions":
+        return self._open if self._open is not None else OpenPositions()
+
+    def get_open(self, symbol: str) -> Optional[dict]:
+        if not self._open:
+            return None
+        if dict.__contains__(self._open, symbol):
+            return dict.__getitem__(self._open, symbol)
+        for key, pos in self._open.items():
+            if str(pos.get("symbol") or key) == str(symbol):
+                return pos
+        return None
+
+    def remove_open(self, symbol: str) -> None:
+        if not self._open:
+            return
+        if dict.__contains__(self._open, symbol):
+            dict.__delitem__(self._open, symbol)
+        else:
+            for key, pos in list(self._open.items()):
+                if str(pos.get("symbol") or key) == str(symbol):
+                    dict.__delitem__(self._open, key)
+        if not self._open:
+            self._open = None
+
     def save(self) -> None:
         self.cfg.var_dir.mkdir(parents=True, exist_ok=True)
         self.state.updated = time.time()
@@ -146,7 +260,9 @@ class Store:
             "cycles": self.state.cycles,
             "updated": self.state.updated,
             "closed": [asdict(t) for t in self.state.closed[-200:]],
-            "open": self._open,
+            "open": self._open_payload(),
+            "open_positions": ([dict(p) for p in self._open.values()]
+                               if self._open else []),
         }, ensure_ascii=False)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(body, encoding="utf-8")
@@ -217,9 +333,33 @@ class Store:
             "win_rate": round(st.win_rate(), 4),
             "profit_factor": (round(st.profit_factor(), 3)
                               if st.profit_factor() != float("inf") else "∞"),
-            "open": self._open,
+            "open": self._open_payload(),
+            "open_positions": ([dict(p) for p in self._open.values()]
+                               if self._open else []),
             "updated": st.updated,
         }
 
     def set_open(self, pos: Optional[dict]) -> None:
-        self._open = pos
+        if pos is None:
+            self._open = None
+            return
+        if not isinstance(pos, dict) or not pos:
+            self._open = None
+            return
+        if not isinstance(self._open, OpenPositions):
+            self._open = OpenPositions()
+        if self._is_single_position(pos):
+            sym = str(pos.get("symbol") or "")
+            if sym:
+                self._open[sym] = pos
+            return
+        # A symbol-keyed mapping: merge each position into the book.
+        for sym, item in pos.items():
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get("symbol") or sym or "")
+            if key:
+                item.setdefault("symbol", key)
+                self._open[key] = item
+        if not self._open:
+            self._open = None

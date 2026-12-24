@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import inspect
 import time
 from typing import Optional
 
@@ -116,12 +117,38 @@ class Tracker:
         except ValueError:
             return 0.0
 
+    def _broker_close(self, qty: float, exit_price: float, reason: str,
+                      symbol: str) -> float:
+        close = self.broker.close
+        try:
+            params = inspect.signature(close).parameters
+            accepts_symbol = ("symbol" in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD
+                for p in params.values()))
+        except (TypeError, ValueError):
+            accepts_symbol = False
+        if accepts_symbol:
+            return close(qty, exit_price, reason, symbol=symbol)
+        return close(qty, exit_price, reason)
+
     # ---------- بررسی خروج ----------
     def check(self, candle: Optional[Candle], mark: float,
-              halted: bool = False) -> Optional[ClosedTrade]:
-        pos = self.store._open
+              halted: bool = False, symbol: Optional[str] = None) -> Optional[ClosedTrade]:
+        open_map = self.store.open_positions()
+        if not open_map:
+            return None
+        key = symbol
+        if key is None:
+            key = next(iter(open_map))
+        pos = self.store.get_open(key)
+        if pos is None:
+            for cand_key, cand_pos in open_map.items():
+                if str(cand_pos.get("symbol") or cand_key) == str(key):
+                    pos, key = cand_pos, cand_key
+                    break
         if not pos:
             return None
+        pos_symbol = str(pos.get("symbol") or key)
         is_buy = pos["side"] == Side.BUY.value
         exit_price: Optional[float] = None
         reason = ""
@@ -183,7 +210,7 @@ class Tracker:
             return None
 
         qty = float(pos["qty"])
-        pnl = self.broker.close(qty, exit_price, reason)
+        pnl = self._broker_close(qty, exit_price, reason, pos_symbol)
         if pnl == 0.0:
             pnl = (exit_price - pos["entry"]) * qty * (1 if is_buy else -1)
         risk = max(1e-9, float(pos.get("risk", 0.0)))
@@ -197,5 +224,5 @@ class Tracker:
             technique=str(pos.get("technique") or ""),
         )
         self.store.add_closed(trade)
-        self.store.set_open(None)
+        self.store.remove_open(key)
         return trade

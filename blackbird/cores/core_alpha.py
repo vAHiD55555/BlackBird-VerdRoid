@@ -28,7 +28,7 @@ from ..live.journal import DiskJournal
 from ..live.plugins import PluginRegistry, register_defaults
 from ..live.sessions import session_for_symbol
 from ..live.spool import Spool
-from ..live.state import Store
+from ..live.state import Store, max_positions
 from ..live.tracker import Tracker
 from ..monitor import LOAD_MONITOR
 from ..models import Account, Order, Proposal, Side
@@ -100,6 +100,7 @@ class CoreAlpha:
         self.feed = AutoFeed(self.cfg.feed, getattr(self.cfg, "frankfurter_base_url", "https://api.frankfurter.dev/v1"))
         self.broker = make_broker(self.cfg, self.cfg.var_dir / "broker_paper.json")
         self.store = Store(self.cfg)
+        self.max_positions = max_positions()
         self.spool = Spool(self.cfg)
         self.journal = DiskJournal(self.cfg, CORE)
         self.rules: Optional[ConstitutionEngine] = None
@@ -371,13 +372,37 @@ class CoreAlpha:
         return proposal
 
     def _equity_at(self, mark: float) -> float:
-        """ارزش حساب با قیمت این نماد؛ اگر پوزیشن باز از نماد دیگری است،
-        از قیمت ورود آن استفاده کن تا سود/زیان موهومی ساخته نشود."""
-        op = self.store._open
-        if op and str(op.get("symbol") or "") != str(self.cfg.symbol):
-            entry = float(op.get("entry") or self.broker.entry or mark)
-            return self.broker.equity(entry)
-        return self.broker.equity(mark)
+        """ارزش حساب با قیمت این نماد؛ پوزیشن‌های نمادهای دیگر با قیمت
+        ورودشان ارزش‌گذاری می‌شوند تا سود/زیان موهومی ساخته نشود."""
+        positions = self.store.open_positions()
+        if not positions:
+            return self.broker.equity(mark)
+        cash = float(getattr(self.broker, "cash", 0.0))
+        total = cash
+        for key, pos in positions.items():
+            sym = str(pos.get("symbol") or key)
+            qty = abs(float(pos.get("qty") or 0.0))
+            side = str(pos.get("side") or "BUY").upper()
+            signed = qty if side == Side.BUY.value else -qty
+            price = float(mark) if sym == str(self.cfg.symbol) else float(pos.get("entry") or 0.0)
+            total += signed * price
+        return total
+
+    @staticmethod
+    def _compact_positions(positions: dict) -> list:
+        rows = []
+        for key, pos in (positions or {}).items():
+            if not isinstance(pos, dict):
+                continue
+            rows.append({
+                "symbol": pos.get("symbol") or key,
+                "side": pos.get("side"),
+                "entry": pos.get("entry"),
+                "stop": pos.get("stop"),
+                "target": pos.get("target"),
+                "bars": pos.get("bars", 0),
+            })
+        return rows
 
     # ---------- گام ۱: مشاهده + پیشنهاد ----------
     def prepare(self) -> Optional[dict]:
@@ -389,56 +414,57 @@ class CoreAlpha:
         equity = self._equity_at(mark)
         self.store.mark(equity)
 
-        # مدیریت پوزیشن باز (خروج) پیش از هر ورودی جدید
-        if self.store._open:
-            opened_strategy = self.store._open.get("strategy")
+        # مدیریت پوزیشن‌های باز (خروج) پیش از هر ورودی جدید — هر پوزیشن با
+        # کندل و قیمتِ خودِ نمادش بررسی می‌شود.
+        open_map = self.store.open_positions()
+        if open_map:
             halted_now = self._guard(equity) is not None
-            # خروج باید همیشه با کندل و قیمتِ خودِ نمادِ پوزیشن باز بررسی شود؛
-            # وگرنه کندل نماد دیگر (مثلاً SUI با قیمت ۰.۵۷) هدف شورت BTC را
-            # «خورده» نشان می‌دهد و خروج جعلی با سود ۲R می‌سازد.
-            open_symbol = str(self.store._open.get("symbol") or "")
-            exit_candle = candles[-1] if candles else None
-            exit_mark = mark
-            if open_symbol and open_symbol != str(self.cfg.symbol):
-                exit_candle, exit_mark = None, None
-                try:
-                    open_data = self.feed.market(open_symbol)
-                    open_candles = self.feed.candles(
-                        open_symbol, self.cfg.interval, self.cfg.klines)
-                    exit_candle = open_candles[-1] if open_candles else None
-                    exit_mark = float(open_data.price)
-                except Exception as exc:
-                    self.journal.append("exit_data_error", {
-                        "symbol": open_symbol, "error": repr(exc)[:160]})
-            closed = None
-            if exit_mark is not None and exit_mark > 0:
-                closed = self.tracker.check(
-                    exit_candle, exit_mark, halted=halted_now)
-            if closed is not None:
-                self.store.mark(self._equity_at(exit_mark))
-                if opened_strategy:
-                    self.bank.record_result(opened_strategy, closed.r_multiple,
-                                            closed.pnl)
-                try:
-                    from ..live import model_free as _mf0
-                    if _mf0.enabled():
-                        _mf0.record_outcome(self.cfg, closed.pnl)
-                except Exception as exc:  # never block exit handling
-                    self.journal.append("model_free_error", {"error": repr(exc)[:160]})
-                self.spool.put("outcomes", {
-                    "scout": "constitution", "correct": closed.pnl > 0,
-                    "pnl": closed.pnl, "r": closed.r_multiple,
-                    "reason": closed.reason, "strategy": opened_strategy})
-                self.journal.append("closed", {
-                    "id": closed.id, "reason": closed.reason,
-                    "pnl": closed.pnl, "r": closed.r_multiple,
-                    "strategy": opened_strategy,
-                    "technique": getattr(closed, "technique", "")})
-                try:  # امتیاز تکنیک‌بانک را خودکار به‌روز کن
-                    from ..live import technique_scores as _ts0
-                    _ts0.refresh_from_store(self.store.trades_path)
-                except Exception as exc:
-                    self.journal.append("technique_scores_error", {"error": repr(exc)[:160]})
+            for open_key, open_pos in list(open_map.items()):
+                opened_strategy = open_pos.get("strategy")
+                open_symbol = str(open_pos.get("symbol") or open_key or "")
+                exit_candle = candles[-1] if candles else None
+                exit_mark = mark
+                if open_symbol and open_symbol != str(self.cfg.symbol):
+                    exit_candle, exit_mark = None, None
+                    try:
+                        open_data = self.feed.market(open_symbol)
+                        open_candles = self.feed.candles(
+                            open_symbol, self.cfg.interval, self.cfg.klines)
+                        exit_candle = open_candles[-1] if open_candles else None
+                        exit_mark = float(open_data.price)
+                    except Exception as exc:
+                        self.journal.append("exit_data_error", {
+                            "symbol": open_symbol, "error": repr(exc)[:160]})
+                closed = None
+                if exit_mark is not None and exit_mark > 0:
+                    closed = self.tracker.check(
+                        exit_candle, exit_mark, halted=halted_now,
+                        symbol=open_symbol or open_key)
+                if closed is not None:
+                    self.store.mark(self._equity_at(exit_mark))
+                    if opened_strategy:
+                        self.bank.record_result(opened_strategy, closed.r_multiple,
+                                                closed.pnl)
+                    try:
+                        from ..live import model_free as _mf0
+                        if _mf0.enabled():
+                            _mf0.record_outcome(self.cfg, closed.pnl)
+                    except Exception as exc:  # never block exit handling
+                        self.journal.append("model_free_error", {"error": repr(exc)[:160]})
+                    self.spool.put("outcomes", {
+                        "scout": "constitution", "correct": closed.pnl > 0,
+                        "pnl": closed.pnl, "r": closed.r_multiple,
+                        "reason": closed.reason, "strategy": opened_strategy})
+                    self.journal.append("closed", {
+                        "id": closed.id, "reason": closed.reason,
+                        "pnl": closed.pnl, "r": closed.r_multiple,
+                        "strategy": opened_strategy,
+                        "technique": getattr(closed, "technique", "")})
+                    try:  # امتیاز تکنیک‌بانک را خودکار به‌روز کن
+                        from ..live import technique_scores as _ts0
+                        _ts0.refresh_from_store(self.store.trades_path)
+                    except Exception as exc:
+                        self.journal.append("technique_scores_error", {"error": repr(exc)[:160]})
 
         halted = self._guard(equity)
         if halted:
@@ -446,10 +472,20 @@ class CoreAlpha:
             self.journal.append("halt", {"reason": halted})
             self.store.save()
             return None
-        if self.store._open:
+        open_map = self.store.open_positions()
+        if self.store.get_open(self.cfg.symbol) is not None:
             self._last_rejection = "position_open"
+            pos = self.store.get_open(self.cfg.symbol) or {}
             self.journal.append("position_open", {
-                "symbol": self.cfg.symbol, "bars": self.store._open.get("bars")})
+                "symbol": self.cfg.symbol, "bars": pos.get("bars"),
+                "reason": "symbol already open"})
+            self.store.save()
+            return None
+        if len(open_map) >= int(getattr(self, "max_positions", 3)):
+            self._last_rejection = "max_positions_reached"
+            self.journal.append("max_positions_reached", {
+                "symbol": self.cfg.symbol, "open": len(open_map),
+                "max": int(getattr(self, "max_positions", 3))})
             self.store.save()
             return None
         reason = self.spool.halt_reason()
@@ -519,10 +555,11 @@ class CoreAlpha:
             if pool and self.cfg.symbol != pool[0]:
                 self._last_rejection = "free_wait_cycle"
                 return None
+            open_rows = self._compact_positions(self.store.open_positions())
             summary = _mf.build_summary(
                 self.cfg, self.feed, equity=equity,
                 halted=bool(self.store.state.halted),
-                open_position=self.store._open or None)
+                open_position=(open_rows[0] if open_rows else None))
             free_prop, free_reason = _mf.propose(self.cfg, summary)
             if free_prop is None:
                 self._last_rejection = free_reason or "free_no_trade"
@@ -640,11 +677,13 @@ class CoreAlpha:
             from ..live import gemini_onduty as _go
             if (source != "model-free" and _go.enabled()
                     and str(getattr(self.cfg, "mode", "paper")).strip().lower() == "paper"):
+                open_rows = self._compact_positions(self.store.open_positions())
                 veto_state = _go.build_gate_state(
                     symbol=self.cfg.symbol, mark=mark, equity=equity,
                     trades_today=self.store.state.trades_today,
                     halted=bool(self.store.state.halted),
-                    open_position=self.store._open or None)
+                    open_position=(open_rows[0] if open_rows else None))
+                veto_state["open_positions"] = open_rows
                 decision = _go.veto_check(
                     self.cfg, _go.proposal_dict(proposal), veto_state,
                     symbol=self.cfg.symbol)
@@ -748,7 +787,7 @@ class CoreAlpha:
                               technique=self.last.get("technique") if self.last else None)
         if self.last and self.last.get("ancient") and self._ancient_config is not None:
             ac = self._ancient_config
-            pos = self.store._open
+            pos = self.store.get_open(prop.symbol)
             if pos:
                 entry_atr = abs(float(prop.entry) - float(prop.stop)) / float(ac.disaster_stop_atr_mult)
                 if entry_atr > 0:
@@ -810,7 +849,8 @@ class CoreAlpha:
             "cycles": self.store.state.cycles,
             "halted": self.store.state.halted,
             "trades_today": self.store.state.trades_today,
-            "open_position": bool(self.store._open),
+            "open_position": bool(self.store.open_positions()),
+            "open_positions": self._compact_positions(self.store.open_positions()),
             "last": self.last,
             "rules_engine": "constitution",
             "rules_source": str(constitution_path()),

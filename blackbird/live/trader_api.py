@@ -34,7 +34,7 @@ from .instruments import infer_market, normalize_symbol
 from .journal import DiskJournal
 from .risk_limits import RiskLimits
 from .spool import Spool
-from .state import ClosedTrade, Store
+from .state import ClosedTrade, Store, max_positions
 from .tracker import Tracker
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -260,18 +260,52 @@ def _paper_broker(cfg: LiveConfig):
     return PaperBroker(cfg.balance, cfg.maker_fee, cfg.taker_fee, path)
 
 
+def _broker_open_rows(broker) -> dict:
+    if hasattr(broker, "open_positions"):
+        try:
+            rows = broker.open_positions()
+            return rows if isinstance(rows, dict) else {}
+        except Exception:
+            pass
+    if hasattr(broker, "positions") and isinstance(getattr(broker, "positions"), dict):
+        return {k: dict(v) for k, v in broker.positions.items()
+                if isinstance(v, dict)}
+    pos = broker.position() if hasattr(broker, "position") else None
+    if isinstance(pos, dict) and pos:
+        return {str(pos.get("symbol") or ""): pos}
+    return {}
+
+
+def _store_meta_for(store: Store, key: str, open_map: dict) -> dict:
+    meta = store.get_open(key)
+    if isinstance(meta, dict):
+        return meta
+    if key == "" and len(open_map) == 1:
+        only = next(iter(open_map.values()))
+        return only if isinstance(only, dict) else {}
+    return {}
+
+
+def _equity_after(broker, store: Store, marks: Optional[dict] = None,
+                  default_mark: Optional[float] = None) -> float:
+    if hasattr(broker, "equity_with_marks"):
+        try:
+            return float(broker.equity_with_marks(marks or {}, default_mark))
+        except Exception:
+            pass
+    if default_mark is not None:
+        return float(broker.equity(default_mark))
+    return float(getattr(broker, "cash", 0.0))
+
+
 def positions_payload(cfg: LiveConfig) -> dict:
     """Current paper position/account state for GET /api/positions (read-only)."""
     ctx = engine_context(cfg)
     broker = _paper_broker(cfg)
     store = Store(cfg)
     st = store.state
-    meta = store._open if isinstance(store._open, dict) else {}
-    has_position = abs(broker.qty) > 1e-12
-    pos_symbol = normalize_symbol(meta.get("symbol") or cfg.symbol) if has_position else normalize_symbol(cfg.symbol)
-    resolved = resolve_mark(cfg, pos_symbol or cfg.symbol, ctx)
-    mark = resolved["price"] if resolved["fresh"] else None
-    eff_mark = mark if mark is not None else (broker.entry if broker.entry else None)
+    open_map = store.open_positions()
+    broker_rows = _broker_open_rows(broker)
     spool_halt = ""
     try:
         spool_halt = Spool(cfg).halt_reason()
@@ -280,27 +314,43 @@ def positions_payload(cfg: LiveConfig) -> dict:
     halted = bool(st.halted or ctx["kill_switch"] or spool_halt)
 
     positions: list[dict] = []
-    if has_position:
-        qty = abs(broker.qty)
-        side = "buy" if broker.qty > 0 else "sell"
-        entry = float(broker.entry or 0.0)
-        opened = meta.get("opened") or broker.opened
+    marks: dict[str, float] = {}
+    seen: set[str] = set()
+    for key, bpos in broker_rows.items():
+        meta = _store_meta_for(store, str(key), open_map)
+        qty_signed = float(bpos.get("qty", 0.0))
+        if abs(qty_signed) <= 1e-12:
+            continue
+        raw_symbol = (meta.get("symbol") or bpos.get("symbol") or key
+                      or cfg.symbol)
+        sym = normalize_symbol(raw_symbol) or normalize_symbol(cfg.symbol)
+        if sym in seen:
+            continue
+        seen.add(sym)
+        resolved = resolve_mark(cfg, sym, ctx)
+        mark = resolved["price"] if resolved["fresh"] else None
+        if mark is not None:
+            marks[sym] = float(mark)
+        entry = float(bpos.get("entry") or meta.get("entry") or 0.0)
+        opened = meta.get("opened") or bpos.get("opened")
         opened_at = None
         try:
             if opened:
-                opened_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(opened)))
+                opened_at = time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                          time.gmtime(float(opened)))
         except (TypeError, ValueError, OSError):
             opened_at = None
         target = meta.get("target")
         target = float(target) if _num(target) and float(target) > 0 else None
         stop = meta.get("stop")
         stop = float(stop) if _num(stop) and float(stop) > 0 else None
-        unrealized = broker.unrealized_pnl(eff_mark) if eff_mark else 0.0
+        eff_mark = mark if mark is not None else entry
+        unrealized = (eff_mark - entry) * qty_signed if eff_mark else 0.0
         positions.append({
-            "symbol": str(meta.get("symbol") or cfg.symbol),
-            "side": side,
-            "size": qty,
-            "qty": qty,
+            "symbol": str(meta.get("symbol") or bpos.get("symbol") or sym),
+            "side": "buy" if qty_signed > 0 else "sell",
+            "size": abs(qty_signed),
+            "qty": abs(qty_signed),
             "entry": entry,
             "stop": stop,
             "target": target,
@@ -309,8 +359,24 @@ def positions_payload(cfg: LiveConfig) -> dict:
             "opened_at": opened_at,
         })
 
-    equity = broker.equity(mark) if mark is not None else (
-        broker.cash if abs(broker.qty) <= 1e-12 else broker.equity_with_mark(eff_mark))
+    if positions:
+        primary_symbol = normalize_symbol(positions[0]["symbol"]) or normalize_symbol(cfg.symbol)
+        if primary_symbol in marks:
+            mark = marks[primary_symbol]
+            resolved = {"price": mark, "source": "engine_snapshot", "fresh": True}
+        else:
+            resolved = resolve_mark(cfg, primary_symbol, ctx)
+            mark = resolved["price"] if resolved["fresh"] else None
+        pos_symbol = primary_symbol
+    else:
+        pos_symbol = normalize_symbol(cfg.symbol)
+        resolved = resolve_mark(cfg, pos_symbol or cfg.symbol, ctx)
+        mark = resolved["price"] if resolved["fresh"] else None
+
+    equity = _equity_after(broker, store, marks,
+                           default_mark=mark if mark is not None else None)
+    qty_total = sum(float(p["qty"] * (1 if p["side"] == "buy" else -1))
+                    for p in positions)
     account = {
         "equity": equity,
         "peak": st.peak_equity,
@@ -318,7 +384,7 @@ def positions_payload(cfg: LiveConfig) -> dict:
         "halted": halted,
         "day_key": st.day,
         "cash": broker.cash,
-        "qty": broker.qty,
+        "qty": qty_total,
         "entry": broker.entry,
         "realized_pnl": broker.realized_pnl,
         "trades": broker.trades,
@@ -447,13 +513,22 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
     if server_halted or store.state.halted or ctx["kill_switch"] or spool.halt_reason():
         return _reject("KILL_SWITCH", "Core kill switch or halt is active; intent refused.")
 
-    meta = store._open if isinstance(store._open, dict) else {}
+    open_map = store.open_positions()
+    broker_rows = _broker_open_rows(broker)
     if action == "close":
-        if abs(broker.qty) <= 1e-12:
+        if not open_map and not broker_rows:
             return _reject("NO_POSITION", "No open paper position to close.")
-        mark_symbol = normalize_symbol(meta.get("symbol") or cfg.symbol) or normalize_symbol(cfg.symbol)
-        if symbol != mark_symbol:
-            return _reject("INVALID_INTENT", f"Open position symbol is {mark_symbol}.")
+        meta_for_symbol = store.get_open(symbol)
+        broker_pos = broker.position(symbol) if hasattr(broker, "position") else None
+        if meta_for_symbol is None and broker_pos is None:
+            available = []
+            for k, m in open_map.items():
+                available.append(str((m or {}).get("symbol") or k))
+            for k, p in broker_rows.items():
+                available.append(str((p or {}).get("symbol") or k))
+            avail = ", ".join(sorted({x for x in available if x})) or "unknown"
+            return _reject("INVALID_INTENT", f"Open position symbol is {avail}.")
+        mark_symbol = symbol
     else:
         mark_symbol = symbol
     resolved = resolve_mark(cfg, mark_symbol, ctx)
@@ -469,7 +544,8 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
             halted=bool(store.state.halted),
         )
         ks = KillSwitch(guard_account)
-        ks.update_equity(float(broker.equity(mark)))
+        ks.update_equity(float(_equity_after(
+            broker, store, {mark_symbol: mark})))
         if ks.active:
             reason_halt = (f"trader intent guard: daily_loss={store.state.daily_loss():.2%} "
                            f"drawdown={store.state.total_drawdown():.2%}")
@@ -498,8 +574,18 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
                    size: float, stop: Optional[float], target: Optional[float],
                    entry_req: Optional[float], technique_id: str, strategy_id: str,
                    reason: str, now: float) -> dict:
-    if abs(broker.qty) > 1e-12:
-        return _reject("POSITION_EXISTS", "A paper position is already open; close it first.")
+    open_map = store.open_positions()
+    broker_rows = _broker_open_rows(broker)
+    if store.get_open(symbol) is not None or symbol in broker_rows:
+        return _reject("POSITION_EXISTS",
+                       f"Symbol {symbol} already has an open position; close it first.")
+    pos_for_symbol = broker.position(symbol) if hasattr(broker, "position") else None
+    if pos_for_symbol is not None:
+        return _reject("POSITION_EXISTS",
+                       f"Symbol {symbol} already has an open position; close it first.")
+    if max(len(open_map), len(broker_rows)) >= max_positions():
+        return _reject("MAX_POSITIONS",
+                       f"max_positions_reached: maximum open positions ({max_positions()}) reached.")
     if stop is None or stop <= 0:
         return _reject("INVALID_INTENT", "stop is required and must be positive for open.")
     exec_price = float(entry_req if entry_req is not None else mark)
@@ -516,7 +602,7 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         if target is not None and target >= exec_price:
             return _reject("INVALID_INTENT", "For sell, target must be below entry.")
 
-    equity = float(broker.equity(mark))
+    equity = _equity_after(broker, store, {symbol: mark})
     st = store.state
     rl = RiskLimits()
     if st.trades_today >= int(cfg.max_trades_day):
@@ -553,7 +639,7 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
     Tracker(cfg, store, broker).register(prop, order, order_id, strategy_id or None,
                                               technique=technique_id or None)
     store.note_trade_opened(now)
-    store.mark(broker.equity(mark))
+    store.mark(_equity_after(broker, store, {symbol: mark}))
     store.save()
     try:
         spool.put("orders", {
@@ -585,11 +671,16 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
                     mark: float, key: str, actor: str, symbol: str, side: str,
                     size: float, technique_id: str, strategy_id: str,
                     reason: str, now: float) -> dict:
-    qty_signed = float(broker.qty)
-    if abs(qty_signed) <= 1e-12:
+    meta = store.get_open(symbol) or {}
+    bpos = broker.position(symbol) if hasattr(broker, "position") else None
+    if bpos is None:
+        if abs(broker.qty) <= 1e-12:
+            return _reject("NO_POSITION", "No open paper position to close.")
+        bpos = broker.position()
+    if bpos is None or abs(float(bpos.get("qty", 0.0))) <= 1e-12:
         return _reject("NO_POSITION", "No open paper position to close.")
-    meta = store._open if isinstance(store._open, dict) else {}
-    pos_symbol = str(meta.get("symbol") or cfg.symbol)
+    qty_signed = float(bpos.get("qty", 0.0))
+    pos_symbol = str(meta.get("symbol") or bpos.get("symbol") or symbol or cfg.symbol)
     if symbol != normalize_symbol(pos_symbol):
         return _reject("INVALID_INTENT", f"Open position symbol is {pos_symbol}.")
     expected_side = "sell" if qty_signed > 0 else "buy"
@@ -601,15 +692,19 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         return _reject("INVALID_INTENT", f"Close size {size} is larger than open size {open_qty}.")
     if abs(size - open_qty) > tol:
         return _reject("INVALID_INTENT", "Partial close is not supported; close size must equal open size.")
-    open_entry = float(broker.entry or meta.get("entry") or 0.0)
-    open_opened = meta.get("opened") or broker.opened or now
+    open_entry = float(bpos.get("entry") or meta.get("entry") or 0.0)
+    open_opened = meta.get("opened") or bpos.get("opened") or now
     open_side = str(meta.get("side") or ("BUY" if qty_signed > 0 else "SELL")).upper()
     stop_val = float(meta.get("stop") or 0.0)
     target_val = float(meta.get("target") or 0.0)
     risk_unit = float(meta.get("risk") or abs(open_entry - stop_val) * open_qty or 1e-9)
 
     try:
-        pnl = float(broker.close(open_qty, mark, reason or "trader_close"))
+        try:
+            pnl = float(broker.close(open_qty, mark, reason or "trader_close",
+                                     symbol=pos_symbol))
+        except TypeError:
+            pnl = float(broker.close(open_qty, mark, reason or "trader_close"))
     except (LiveError, ValueError) as exc:
         return _reject("RISK_LIMIT", f"Paper broker close failed: {exc}")
     broker.record_trade(pnl)
@@ -623,8 +718,8 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         reason=reason or "trader_close",
     )
     store.add_closed(trade)
-    store.set_open(None)
-    store.mark(broker.equity(mark))
+    store.remove_open(pos_symbol)
+    store.mark(_equity_after(broker, store))
     store.save()
     order_id = f"trd-close-{int(now * 1000)}-{uuid.uuid4().hex[:8]}"
     try:
