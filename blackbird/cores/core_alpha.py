@@ -680,6 +680,25 @@ class CoreAlpha:
                 return None
 
         self.store.save()
+        # Buffy slow-timeframe intents (paper only, opt-in via BLACKBIRD_BUFFY_TRADER).
+        # The intent carries entry + stop + target, so a late decision can never
+        # leave the position unprotected; hard checks live outside the model.
+        try:
+            from ..live import buffy_trader as _bt
+        except Exception:
+            _bt = None
+        if _bt is not None and _bt.enabled():
+            bt_prop, bt_why = _bt.propose(self.cfg, self.feed, equity=equity)
+            if bt_prop is None:
+                self._last_rejection = bt_why or "buffy_no_intent"
+                return None
+            if self.rules is None:
+                self._last_rejection = "no_rules"
+                return None
+            return self._emit_proposal(
+                bt_prop, rules=self.rules, strategy=None, mark=bt_prop.entry,
+                equity=equity, ancient_used=False, source="buffy",
+                candles=candles)
         # Simple weekly trend core (paper only, opt-in via BLACKBIRD_SIMPLE_TREND).
         if getattr(self, "simple_enabled", False):
             pool = list(getattr(self.cfg, "symbols", None) or [self.cfg.symbol])
