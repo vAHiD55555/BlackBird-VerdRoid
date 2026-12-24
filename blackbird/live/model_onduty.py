@@ -472,14 +472,72 @@ def build_on_duty(cfg: Any = None, *, now: Optional[float] = None,
         }
         reason = None
 
+    # Always expose every AI worker that is actually calling: Gemini watchman,
+    # Workers AI advisor and the (off) free-rein trader.  When the router has
+    # no open duty session but a live lane is calling, the card must be active
+    # instead of a forever "stopped" card.
+    ai_gemini = advisor_block = free_block = None
+    lanes: list[dict] = []
+    try:
+        from . import ai_activity
+        ai_gemini = ai_activity.gemini_dashboard_status(cfg, now=now)
+        advisor_block = ai_activity.advisor_dashboard_status(cfg, now=now)
+        free_block = ai_activity.model_free_dashboard_status(cfg, now=now)
+        lanes = ai_activity.lanes(cfg, gemini=ai_gemini, advisor=advisor_block, free=free_block)
+        live_lanes = [lane for lane in lanes if lane.get("open")]
+        if live_lanes and state != "active":
+            state = "active"
+            active_flag = True
+            reason = None
+            if decisions is None:
+                decisions = 0
+            if last_reply is None:
+                lane = live_lanes[0]
+                if lane.get("id") == "gemini_onduty":
+                    rec = ai_gemini.get("last_veto") or ai_gemini.get("last_watch")
+                    if isinstance(rec, dict):
+                        ts = rec.get("ts") or _parse_ts(rec.get("time"))
+                        last_event = {
+                            "ts": ts, "time": _iso(ts),
+                            "event": "gemini_onduty", "model": rec.get("model"),
+                            "text": rec.get("reason") or rec.get("watch"),
+                        }
+                        last_reply = {
+                            "ts": ts, "time": _iso(ts), "ok": True,
+                            "tokens": None, "latency_ms": rec.get("latency_ms"),
+                            "model": rec.get("model"),
+                            "text": rec.get("reason") or rec.get("watch"), "error": None,
+                        }
+                elif lane.get("id") == "model_advisor" and isinstance(advisor_block.get("last_call"), dict):
+                    rec = advisor_block["last_call"]
+                    ts = advisor_block.get("last_call_ts")
+                    last_event = {
+                        "ts": ts, "time": _iso(ts),
+                        "event": (rec.get("event") or {}).get("kind") if isinstance(rec.get("event"), dict) else "advisor_call",
+                        "model": rec.get("model"),
+                        "text": (rec.get("proposal") or {}).get("reason") if isinstance(rec.get("proposal"), dict) else None,
+                    }
+                    last_reply = {
+                        "ts": ts, "time": _iso(ts), "ok": True,
+                        "tokens": rec.get("tokens"), "latency_ms": rec.get("latency_ms"),
+                        "model": rec.get("model"), "text": last_event["text"], "error": rec.get("error"),
+                    }
+            if model is None:
+                model = (ai_gemini.get("model") if ai_gemini else None) or (advisor_block.get("active_model") if advisor_block else None)
+            if provider is None:
+                provider, route, provider_route_fa = ("Gemini", "Gemini API", "Gemini (دیده‌بان کشیک)")
+    except Exception:  # noqa: BLE001 - keep the router card even if extras fail
+        lanes = []
+
     missing = _missing_fields(state, model, decisions, tr, last_reply, quality)
     active_model = model if state == "active" else None
     last_model = model if state == "stopped" else None
+    live_lane_ids = [lane.get("id") for lane in lanes if lane.get("open")]
     return {
         "ok": True,
         "generated_at": now,
-        "source": "ai_router+engine_files",
-        "available": state in ("active", "stopped", "never"),
+        "source": "ai_router+engine_files+gemini_onduty+model_advisor",
+        "available": state in ("active", "stopped", "never") or bool(live_lane_ids),
         "state": state,
         "active": active_flag,
         "reason_fa": reason,
@@ -512,5 +570,10 @@ def build_on_duty(cfg: Any = None, *, now: Optional[float] = None,
             "quality_available": quality_payload is not None or quality.get("available", False),
         },
         "missing": missing,
-        "notes_fa": "داده‌ها از روتر هوش مصنوعی و پرونده‌های معاملات Core خوانده می‌شوند؛ مقدار ناموجود نامشخص است.",
+        "lanes": lanes,
+        "live_lanes": live_lane_ids,
+        "gemini_onduty": ai_gemini,
+        "model_advisor": advisor_block,
+        "model_free": free_block,
+        "notes_fa": "داده‌ها از روتر هوش مصنوعی، دیده‌بان جمنای، مشاور Workers AI و پرونده‌های معاملات Core خوانده می‌شوند؛ مقدار ناموجود نامشخص است.",
     }
