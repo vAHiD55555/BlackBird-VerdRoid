@@ -264,6 +264,34 @@ class GeminiOndutyTests(unittest.TestCase):
         self.assertEqual(lines[0]["verdict"], "ALLOW")
         self.assertTrue(lines[0]["fail_open"])
 
+    def test_build_gate_state_includes_market_and_recent(self):
+        state = go.build_gate_state(
+            symbol="BTCUSDT", mark=100.0, equity=1000.0, trades_today=0,
+            halted=False,
+            market={"trend_1h": "up", "rsi_14": 55.0, "atr_pct": 0.012},
+            recent={"last10_wins": 6, "last10_losses": 4,
+                    "last10_avg_r": 0.25, "today_pnl": -1.5,
+                    "consecutive_losses": 1})
+        self.assertEqual(state["market"]["trend_1h"], "up")
+        self.assertEqual(state["market"]["rsi_14"], 55.0)
+        self.assertEqual(state["recent"]["last10_wins"], 6)
+        self.assertEqual(state["recent"]["consecutive_losses"], 1)
+        empty = go.build_gate_state(symbol="BTCUSDT", mark=100.0, equity=1000.0)
+        self.assertEqual(empty["market"], {})
+        self.assertEqual(empty["recent"], {})
+
+    def test_prompts_require_market_features_and_concrete_danger(self):
+        for prompt in (go.AGREEMENT, go.VETO_PROMPT):
+            self.assertIn("trend_1h", prompt)
+            self.assertIn("rsi_14", prompt)
+            self.assertIn("atr_pct", prompt)
+            self.assertIn("vol_ratio", prompt)
+            self.assertIn("dist_stop_atr", prompt)
+            self.assertIn("consecutive losses", prompt)
+        self.assertIn("cite a concrete danger from the data", go.AGREEMENT)
+        self.assertIn("concrete danger", go.VETO_PROMPT)
+        self.assertIn("Trade count alone is NOT danger", go.AGREEMENT)
+
     # ---- watch layer ----
     def test_watch_only_note_is_journaled_quiet_only_counted(self):
         answers = iter([

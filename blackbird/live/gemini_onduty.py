@@ -59,9 +59,15 @@ AGREEMENT = (
     "67 trades, win rate 38-50%, average about +0.4R after fees. Losses are "
     "normal; the edge is in the average. Trade count alone is NOT danger and "
     "NOT a reason to VETO; while flat the rule re-checks the same signal every "
-    "cycle. VETO only for real danger: stale or absurd price data, missing or "
-    "inverted stop/target, proposal on the wrong side for the rule, drawdown "
-    "near the limit, halted engine, or equity far below start. Otherwise ALLOW. "
+    "cycle. Use the market features (trend_1h, trend_4h, rsi_14, atr_pct, "
+    "vol_ratio, change_24h_pct, dist_stop_atr, dist_target_atr) and recent "
+    "results (last 10 wins/losses, avg R, today pnl, consecutive losses). "
+    "VETO only for real danger, and cite a concrete danger from the data: "
+    "stale or absurd price, missing or inverted stop/target, proposal on the "
+    "wrong side for the rule or against both trend_1h and trend_4h, extreme "
+    "volatility (atr_pct/vol_ratio) versus stop distance, a fresh loss streak "
+    "with drawdown near the limit, halted engine, or equity far below start. "
+    "Otherwise ALLOW. "
 )
 
 WATCH_PROMPT = (
@@ -75,8 +81,10 @@ WATCH_PROMPT = (
 VETO_PROMPT = (
     "You are BlackBird's on-duty risk watcher (paper trading only). "
     "A new paper entry is proposed. VETO blocks this new entry only; you "
-    "cannot close or change any position. " + AGREEMENT + "Reply with ONE JSON "
-    "object only, no prose: "
+    "cannot close or change any position. Judge with the market features "
+    "(trend, RSI, ATR, volume, distance to stop/target) and recent results; "
+    "a VETO must cite one concrete danger from that data. " + AGREEMENT +
+    "Reply with ONE JSON object only, no prose: "
     '{"verdict":"ALLOW"|"VETO","reason":"max 12 words","confidence":0.0}. '
     "PROPOSAL:\n"
 )
@@ -560,7 +568,9 @@ def proposal_dict(proposal: Any) -> dict:
 def build_gate_state(*, symbol: str = "", mark: float = 0.0,
                      equity: float = 0.0, trades_today: int = 0,
                      halted: bool = False,
-                     open_position: Any = None) -> dict:
+                     open_position: Any = None,
+                     market: Optional[dict] = None,
+                     recent: Optional[dict] = None) -> dict:
     pos = None
     if isinstance(open_position, dict) and open_position:
         pos = {k: open_position.get(k)
@@ -573,6 +583,8 @@ def build_gate_state(*, symbol: str = "", mark: float = 0.0,
         "halted": bool(halted),
         "trades_today": int(trades_today or 0),
         "open_position": pos,
+        "market": dict(market) if isinstance(market, dict) else {},
+        "recent": dict(recent) if isinstance(recent, dict) else {},
     }
 
 

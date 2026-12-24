@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -89,6 +90,166 @@ def load_constitution_engine(path: Optional[Path] = None,
     if overrides:
         merged.update(overrides)
     return ConstitutionEngine.from_constitution(str(target), merged)
+
+
+def _finite_round(value, ndigits: int = 4):
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f):
+        return None
+    return round(f, ndigits)
+
+
+def _ema_direction(closes) -> Optional[str]:
+    """EMA20 vs EMA100 direction on a close series: up/down/flat."""
+    if len(closes) < 100:
+        return None
+    from ..live.rulebook import ema
+    fast = float(ema(closes, 20)[-1])
+    slow = float(ema(closes, 100)[-1])
+    if not (math.isfinite(fast) and math.isfinite(slow)):
+        return None
+    scale = abs(slow) if abs(slow) > 0 else abs(fast)
+    if scale <= 0:
+        return None
+    diff = fast - slow
+    if abs(diff) <= scale * 0.0001:
+        return "flat"
+    return "up" if diff > 0 else "down"
+
+
+def _aggregate_4h_closes(candles) -> list:
+    n = len(candles)
+    if n < 4:
+        return []
+    start = n % 4
+    return [float(candles[i + 3].close) for i in range(start, n - 3, 4)]
+
+
+def _gemini_market_features(candles, proposal, mark) -> dict:
+    """Compact, JSON-friendly market features from the loaded candles.
+
+    Any feature that cannot be computed is skipped rather than guessed.
+    """
+    market: dict = {}
+    if not candles:
+        return market
+    try:
+        from ..live.rulebook import atr as _atr
+        from ..live.strategy import rsi as _rsi
+        closes = [float(c.close) for c in candles]
+    except Exception:
+        return market
+    if not closes:
+        return market
+    price = float(mark or closes[-1] or 0.0)
+    if price <= 0:
+        price = closes[-1]
+
+    trend_1h = _ema_direction(closes)
+    if trend_1h is not None:
+        market["trend_1h"] = trend_1h
+    trend_4h = _ema_direction(_aggregate_4h_closes(candles))
+    if trend_4h is not None:
+        market["trend_4h"] = trend_4h
+
+    if len(closes) >= 15:
+        r = _finite_round(_rsi(closes, 14)[-1], 2)
+        if r is not None:
+            market["rsi_14"] = r
+
+    atr14 = 0.0
+    if len(candles) >= 15:
+        try:
+            atr14 = float(_atr(candles, 14))
+        except Exception:
+            atr14 = 0.0
+        if atr14 > 0 and math.isfinite(atr14):
+            atr_pct = _finite_round(atr14 / price, 6)
+            if atr_pct is not None:
+                market["atr_pct"] = atr_pct
+
+    if len(candles) >= 21:
+        try:
+            last_vol = float(candles[-1].volume or 0.0)
+            prev = [float(c.volume or 0.0) for c in candles[-21:-1]]
+            avg_vol = sum(prev) / len(prev) if prev else 0.0
+        except Exception:
+            last_vol, avg_vol = 0.0, 0.0
+        if avg_vol > 0:
+            vr = _finite_round(last_vol / avg_vol, 3)
+            if vr is not None:
+                market["vol_ratio"] = vr
+
+    if len(closes) >= 25 and closes[-25] > 0:
+        chg = _finite_round((closes[-1] / closes[-25] - 1.0) * 100.0, 3)
+        if chg is not None:
+            market["change_24h_pct"] = chg
+
+    if atr14 > 0:
+        try:
+            entry = float(getattr(proposal, "entry", 0.0) or 0.0)
+            stop = float(getattr(proposal, "stop", 0.0) or 0.0)
+            target = float(getattr(proposal, "target", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            entry = stop = target = 0.0
+        if entry > 0 and stop > 0:
+            ds = _finite_round(abs(entry - stop) / atr14, 3)
+            if ds is not None:
+                market["dist_stop_atr"] = ds
+        if entry > 0 and target > 0:
+            dt = _finite_round(abs(target - entry) / atr14, 3)
+            if dt is not None:
+                market["dist_target_atr"] = dt
+    return market
+
+
+def _gemini_recent_features(store) -> dict:
+    """Recent closed-trade results for the on-duty model."""
+    try:
+        closed = list(store.state.closed)
+    except Exception:
+        return {}
+    recent: dict = {}
+    last10 = closed[-10:]
+    pnls = []
+    for trade in last10:
+        try:
+            pnls.append(float(getattr(trade, "pnl", 0.0) or 0.0))
+        except (TypeError, ValueError):
+            pnls.append(0.0)
+    recent["last10_wins"] = sum(1 for p in pnls if p > 0)
+    recent["last10_losses"] = sum(1 for p in pnls if p < 0)
+    if last10:
+        rs = []
+        for trade in last10:
+            val = _finite_round(getattr(trade, "r_multiple", 0.0), 3)
+            rs.append(val if val is not None else 0.0)
+        recent["last10_avg_r"] = round(sum(rs) / len(rs), 3)
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    today_pnl = 0.0
+    for trade in closed:
+        try:
+            if time.strftime("%Y-%m-%d",
+                             time.gmtime(float(trade.closed))) == today:
+                today_pnl += float(trade.pnl or 0.0)
+        except (TypeError, ValueError, OSError, OverflowError):
+            continue
+    recent["today_pnl"] = round(today_pnl, 2)
+    streak = 0
+    for trade in reversed(closed):
+        try:
+            pnl = float(getattr(trade, "pnl", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            break
+        if pnl < 0:
+            streak += 1
+        else:
+            break
+    recent["consecutive_losses"] = streak
+    return recent
 
 
 class CoreAlpha:
@@ -541,7 +702,8 @@ class CoreAlpha:
             return self._emit_proposal(
                 simple_prop, rules=self.rules, strategy=None,
                 mark=simple_prop.entry, equity=equity,
-                ancient_used=False, source="simple-trend")
+                ancient_used=False, source="simple-trend",
+                candles=candles)
         # Free-rein mode (paper only, opt-in via BLACKBIRD_FREE_REIN): the model
         # decides new entries on its own judgment; sub-rules are suspended,
         # hard safety checks stay outside the model (see blackbird/live/model_free.py).
@@ -573,7 +735,8 @@ class CoreAlpha:
                 return None
             return self._emit_proposal(
                 free_prop, rules=self.rules, strategy=None, mark=mark,
-                equity=equity, ancient_used=False, source="model-free")
+                equity=equity, ancient_used=False, source="model-free",
+                candles=candles)
         # انتخاب ابزار از بانک براساس رژیم بازار
         strategy = self.bank.select(data.trend)
         if strategy is not None:
@@ -664,10 +827,11 @@ class CoreAlpha:
             return None
         return self._emit_proposal(proposal, rules=rules, strategy=strategy,
                                    mark=mark, equity=equity,
-                                   ancient_used=_ancient_used, source="rules")
+                                   ancient_used=_ancient_used, source="rules",
+                                   candles=candles)
 
     def _emit_proposal(self, proposal, *, rules, strategy, mark, equity,
-                       ancient_used=False, source="rules"):
+                       ancient_used=False, source="rules", candles=None):
         """Common tail: optional Gemini veto, spool proposal, save self.last."""
         self._last_rejection = ""
         # Gemini on-duty entry veto (paper only, opt-in via env flag).
@@ -678,11 +842,14 @@ class CoreAlpha:
             if (source != "model-free" and _go.enabled()
                     and str(getattr(self.cfg, "mode", "paper")).strip().lower() == "paper"):
                 open_rows = self._compact_positions(self.store.open_positions())
+                market = _gemini_market_features(candles, proposal, mark)
+                recent = _gemini_recent_features(self.store)
                 veto_state = _go.build_gate_state(
                     symbol=self.cfg.symbol, mark=mark, equity=equity,
                     trades_today=self.store.state.trades_today,
                     halted=bool(self.store.state.halted),
-                    open_position=(open_rows[0] if open_rows else None))
+                    open_position=(open_rows[0] if open_rows else None),
+                    market=market, recent=recent)
                 veto_state["open_positions"] = open_rows
                 decision = _go.veto_check(
                     self.cfg, _go.proposal_dict(proposal), veto_state,
