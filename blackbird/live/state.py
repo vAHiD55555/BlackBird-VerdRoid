@@ -297,7 +297,13 @@ class Store:
     # ---------- ثبت ----------
     def mark(self, equity: float) -> None:
         self.state.equity = float(equity)
-        self.state.peak_equity = max(self.state.peak_equity, float(equity))
+        # یک مارک بد نباید سقف را برای همیشه بالا ببرد (kill switch را قفل می‌کند).
+        try:
+            from ..core.killswitch import peak_allows
+        except Exception:  # pragma: no cover - import guard only
+            peak_allows = lambda peak, eq: True  # noqa: E731
+        if peak_allows(self.state.peak_equity, self.state.equity):
+            self.state.peak_equity = max(self.state.peak_equity, float(equity))
 
     def note_trade_opened(self, ts: float) -> None:
         self.state.trades_today += 1

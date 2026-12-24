@@ -8,6 +8,21 @@ from __future__ import annotations
 from ..models import Account
 
 
+# A single mark can only lift the peak by this fraction. A bigger jump means a
+# bad or stale price, not a real gain (max symbol exposure is 25% and stops are
+# 1%, so equity cannot honestly jump 10% on one mark). Without this, one bad
+# mark sets an impossible peak and the 12% drawdown kill switch stays on for
+# good, because the peak never comes back down.
+MAX_PEAK_JUMP_PCT = 0.10
+
+
+def peak_allows(peak: float, equity: float) -> bool:
+    """آیا این سرمایه می‌تواند سقف را بالا ببرد؟ (محافظ مارک بد)"""
+    if peak <= 0:
+        return True
+    return float(equity) <= float(peak) * (1.0 + MAX_PEAK_JUMP_PCT)
+
+
 class KillSwitch:
     """در صورت عبور از حد ضرر روزانه یا دراوداون کل، فعالیت را متوقف می‌کند."""
 
@@ -21,8 +36,14 @@ class KillSwitch:
             a.peak_equity = a.equity
         if a.start_of_day_equity <= 0:
             a.start_of_day_equity = a.equity
-        a.peak_equity = max(a.peak_equity, a.equity)
+        if self.peak_mark_is_plausible():
+            a.peak_equity = max(a.peak_equity, a.equity)
         self._check()
+
+    def peak_mark_is_plausible(self) -> bool:
+        """آیا این مارک می‌تواند سقف سرمایه را بالا ببرد؟"""
+        a = self.account
+        return peak_allows(a.peak_equity, a.equity)
 
     def _check(self) -> None:
         a = self.account
