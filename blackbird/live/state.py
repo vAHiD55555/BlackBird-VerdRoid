@@ -193,6 +193,15 @@ class Store:
             self.state.closed = self.state.closed[-500:]
         with self.trades_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(asdict(trade), ensure_ascii=False) + "\n")
+        try:
+            from . import analyst_forward
+            analyst_forward.forward_event("trade_closed", {
+                "id": trade.id, "symbol": trade.symbol, "side": trade.side,
+                "pnl": trade.pnl, "entry": trade.entry, "exit": trade.exit,
+                "reason": trade.reason, "r_multiple": trade.r_multiple,
+            })
+        except Exception:  # noqa: BLE001 - forwarding is best effort
+            pass
 
     def halt(self, reason: str) -> None:
         self.state.halted = True
@@ -222,4 +231,15 @@ class Store:
         }
 
     def set_open(self, pos: Optional[dict]) -> None:
+        prev = self._open
         self._open = pos
+        try:
+            if pos and prev != pos and isinstance(pos, dict):
+                from . import analyst_forward
+                analyst_forward.forward_event("trade_opened", {
+                    "symbol": pos.get("symbol"), "side": pos.get("side"),
+                    "entry": pos.get("entry"), "stop": pos.get("stop"),
+                    "target": pos.get("target"),
+                })
+        except Exception:  # noqa: BLE001
+            pass
