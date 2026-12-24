@@ -177,6 +177,16 @@ def record_shadow(cfg: Any, symbol: str, candles: Sequence[Candle], *,
                         transport=transport, now=now)
     ea.append_call(rec, ea.live_log_path())
     try:
+        from . import analyst_forward
+        analyst_forward.forward_event("advisor_call", {
+            "model": rec.get("model"), "symbol": rec.get("symbol"),
+            "decision": rec.get("decision"), "reason_code": rec.get("reason_code"),
+            "source": rec.get("source"), "free_model": rec.get("free_model"),
+            "error": rec.get("error"),
+        }, ts=rec.get("ts_epoch"))
+    except Exception:  # noqa: BLE001 - forwarding is best effort
+        pass
+    try:
         target = shadow_log_path(cfg)
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("a", encoding="utf-8") as fh:
