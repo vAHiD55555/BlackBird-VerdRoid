@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
+from ..live.costs import CostModel
 from ..live.feeds import Candle
 from ..live.rulebook import atr, ema
 from ..models import Proposal, Side
@@ -66,8 +67,10 @@ class ConstitutionEngine:
 
     # ---------- هزینه (اصل A1) ----------
     def round_trip_cost(self, maker_entry: bool = False) -> float:
-        entry = self.params["maker_fee"] if maker_entry else self.params["taker_fee"]
-        return entry + self.params["taker_fee"] + 2 * self.params["slip_buffer"]
+        model = CostModel(maker_fee=float(self.params["maker_fee"]),
+                          taker_fee=float(self.params["taker_fee"]),
+                          slippage=float(self.params["slip_buffer"]))
+        return model.round_trip_cost(maker_entry)
 
     def cost_price(self, price: float, maker_entry: bool = False) -> float:
         return price * self.round_trip_cost(maker_entry)

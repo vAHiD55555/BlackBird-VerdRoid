@@ -13,12 +13,12 @@ from types import SimpleNamespace
 
 
 def _trade(tid, symbol="BTCUSDT", side="BUY", qty=1.0, entry=100.0, exit=110.0,
-           pnl=9.978, closed=1_000_000.0, fee=0.0):
+           pnl=9.978, closed=1_000_000.0, fee=0.0, reason="target"):
     return {
         "id": tid, "symbol": symbol, "side": side, "qty": qty,
         "entry": entry, "exit": exit, "stop": 95.0, "target": 110.0,
         "opened": closed - 100.0, "closed": closed, "r_multiple": 1.0,
-        "pnl": pnl, "fee": fee, "reason": "target",
+        "pnl": pnl, "fee": fee, "reason": reason,
     }
 
 
@@ -56,7 +56,8 @@ class TestAccountingUnit(unittest.TestCase):
             "start_of_day_equity": 1000.0, "day": "2026-12-18",
             "trades_today": 2, "closed": trades, "open": None,
         })
-        # close fees: t1 1*110*0.0002=0.022; t2 2*190*0.0002=0.076
+        # Target exits stay maker (no slippage): t1 1*110*0.0002=0.022;
+        # t2 2*190*0.0002=0.076. A stop/time exit would be taker+slippage.
         self.write_json("broker_paper.json", {
             "cash": 1008.478, "qty": 0.0, "entry": 0.0, "opened": 0.0,
             "fees": 0.082 + 0.24 + 0.076, "realized_pnl": 9.978 - 1.2,
@@ -116,6 +117,82 @@ class TestAccountingUnit(unittest.TestCase):
         cfg2 = SimpleNamespace(**vars(self.cfg))
         data3 = self.acc.build_accounting(cfg2, account=account, now=1_010_000.0)
         self.assertEqual(len(data3["persistent_ledger"]), 5)
+
+    def test_paper_broker_close_fee_model_stop_time_vs_target(self):
+        from blackbird.live.brokers.paper import PaperBroker
+        from blackbird.models import Order, Side
+
+        maker = 0.0002
+        taker = 0.0006
+        slip = 0.0005
+
+        # Target / take_profit exits are limit exits: maker fee, no slippage.
+        for reason in ("target", "take_profit"):
+            path = self.var / f"broker_{reason}.json"
+            broker = PaperBroker(10_000.0, maker, taker, path)
+            order = Order(symbol="BTCUSDT", side=Side.BUY,
+                          quantity=1.0, price=100.0)
+            broker.submit(order)
+            self.assertAlmostEqual(broker.fees, 100.0 * maker, places=9)
+            self.assertEqual(order.slippage, 0.0)
+            pnl = broker.close(1.0, 110.0, reason, symbol="BTCUSDT")
+            close_fee = 110.0 * maker
+            self.assertAlmostEqual(pnl, (110.0 - 100.0) - close_fee, places=9)
+            self.assertAlmostEqual(broker.fees, 100.0 * maker + close_fee, places=9)
+            self.assertAlmostEqual(
+                broker.cash,
+                10_000.0 - 100.0 * (1 + maker) + 110.0 - close_fee,
+                places=9,
+            )
+
+        # Stop / time exits are market exits: taker fee + adverse slippage on
+        # the exit price used for pnl and cash.
+        for reason in ("stop", "time"):
+            path = self.var / f"broker_{reason}.json"
+            broker = PaperBroker(10_000.0, maker, taker, path)
+            order = Order(symbol="BTCUSDT", side=Side.BUY,
+                          quantity=1.0, price=100.0)
+            broker.submit(order)
+            self.assertAlmostEqual(broker.fees, 100.0 * maker, places=9)
+            pnl = broker.close(1.0, 95.0, reason, symbol="BTCUSDT")
+            exit_px = 95.0 * (1.0 - slip)
+            close_fee = exit_px * taker
+            self.assertAlmostEqual(pnl, (exit_px - 100.0) - close_fee, places=9)
+            self.assertAlmostEqual(broker.fees, 100.0 * maker + close_fee, places=9)
+            self.assertAlmostEqual(
+                broker.cash,
+                10_000.0 - 100.0 * (1 + maker) + exit_px - close_fee,
+                places=9,
+            )
+
+        # Short market exit pays up with slippage (adverse exit price).
+        path = self.var / "broker_short_stop.json"
+        broker = PaperBroker(10_000.0, maker, taker, path)
+        order = Order(symbol="BTCUSDT", side=Side.SELL,
+                      quantity=1.0, price=100.0)
+        broker.submit(order)
+        pnl = broker.close(1.0, 95.0, "stop", symbol="BTCUSDT")
+        exit_px = 95.0 * (1.0 + slip)
+        close_fee = exit_px * taker
+        self.assertAlmostEqual(pnl, (100.0 - exit_px) - close_fee, places=9)
+        self.assertAlmostEqual(
+            broker.cash,
+            10_000.0 + 100.0 - 100.0 * maker - exit_px - close_fee,
+            places=9,
+        )
+
+    def test_accounting_close_fee_estimate_depends_on_exit_reason(self):
+        target = self.acc._trade_fee_info(
+            _trade("t1", reason="target"), self.cfg,
+        )
+        stop = self.acc._trade_fee_info(
+            _trade("t2", reason="stop"), self.cfg,
+        )
+        self.assertAlmostEqual(target["open_fee"], 100.0 * 0.0006, places=8)
+        self.assertAlmostEqual(target["close_fee"], 110.0 * 0.0002, places=8)
+        self.assertAlmostEqual(stop["open_fee"], 100.0 * 0.0006, places=8)
+        self.assertAlmostEqual(stop["close_fee"], 110.0 * 0.0006, places=8)
+        self.assertGreater(stop["fee"], target["fee"])
 
     def test_cash_movements_and_match(self):
         self.cfg.maker_fee = 0.0

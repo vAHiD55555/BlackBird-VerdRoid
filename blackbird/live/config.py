@@ -12,6 +12,9 @@ import os
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
+from .costs import (
+    DEFAULT_MAKER_FEE, DEFAULT_SLIPPAGE, DEFAULT_TAKER_FEE, CostModel,
+)
 from .instruments import infer_market, instrument_for, normalize_instruments, normalize_symbol
 
 
@@ -76,10 +79,10 @@ class LiveConfig:
     total_loss_limit: float = 0.12      # ۱۲٪
     cooldown_sec: float = 600.0
 
-    # هزینه‌ها
-    maker_fee: float = 0.0002
-    taker_fee: float = 0.0006
-    slip_buffer: float = 0.0005
+    # هزینه‌ها (تک‌منبع: blackbird/live/costs.py)
+    maker_fee: float = DEFAULT_MAKER_FEE
+    taker_fee: float = DEFAULT_TAKER_FEE
+    slip_buffer: float = DEFAULT_SLIPPAGE
 
     # منابع
     feed: str = "auto"                  # auto | bybit | binance | synthetic | frankfurter
@@ -178,9 +181,9 @@ class LiveConfig:
             daily_loss_limit=float(env_or_json("DAILY_LOSS_LIMIT", 0.04)),
             total_loss_limit=float(env_or_json("TOTAL_LOSS_LIMIT", 0.12)),
             cooldown_sec=float(env_or_json("COOLDOWN_SEC", 600.0)),
-            maker_fee=float(env_or_json("MAKER_FEE", 0.0002)),
-            taker_fee=float(env_or_json("TAKER_FEE", 0.0006)),
-            slip_buffer=float(env_or_json("SLIP_BUFFER", 0.0005)),
+            maker_fee=float(env_or_json("MAKER_FEE", DEFAULT_MAKER_FEE)),
+            taker_fee=float(env_or_json("TAKER_FEE", DEFAULT_TAKER_FEE)),
+            slip_buffer=float(env_or_json("SLIP_BUFFER", DEFAULT_SLIPPAGE)),
             feed=str(env_or_json("FEED", "auto")),
             broker=str(env_or_json("BROKER", "auto")),
             interval=str(env_or_json("INTERVAL", "5")),
@@ -316,8 +319,10 @@ class LiveConfig:
         خروج (حد ضرر/هدف/زمان) در عمل همیشه taker است؛ ورود فقط وقتی maker است
         که واقعاً سفارش limit باشد. اسلیپیج هر دو سمت اعمال می‌شود.
         """
-        entry = self.maker_fee if maker_entry else self.taker_fee
-        return entry + self.taker_fee + 2 * self.slip_buffer
+        model = CostModel(maker_fee=float(self.maker_fee),
+                          taker_fee=float(self.taker_fee),
+                          slippage=float(self.slip_buffer))
+        return model.round_trip_cost(maker_entry)
 
     @property
     def round_trip_cost(self) -> float:

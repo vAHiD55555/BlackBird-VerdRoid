@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Optional
 
 from ...models import Order, Side
+from ..costs import (
+    DEFAULT_MAKER_FEE, DEFAULT_SLIPPAGE, DEFAULT_TAKER_FEE, fill_price,
+)
 from ..http import LiveError
 
 
@@ -22,11 +25,12 @@ class PaperBroker:
     name = "paper"
     live = False
 
-    def __init__(self, balance: float, maker_fee: float = 0.0002,
-                 taker_fee: float = 0.0006, path: Path | None = None,
+    def __init__(self, balance: float, maker_fee: float = DEFAULT_MAKER_FEE,
+                 taker_fee: float = DEFAULT_TAKER_FEE, path: Path | None = None,
                  margin_frac: float = 0.2) -> None:
         self.maker_fee = maker_fee
         self.taker_fee = taker_fee
+        self.slippage_fee = DEFAULT_SLIPPAGE
         self.margin_frac = margin_frac
         self.path = path
         self.initial_balance = float(balance)
@@ -295,14 +299,25 @@ class PaperBroker:
             return 0.0
         q = min(abs(float(qty)), abs(pos_qty))
         entry = float(pos.get("entry", 0.0))
-        fee = q * mark * (self.maker_fee)
+        reason_key = str(reason or "").strip().lower()
+        is_target = reason_key in ("target", "take_profit")
+        if is_target:
+            # خروج لیمیت (هدف): maker، بدون لغزش.
+            exit_price = float(mark)
+            fee_rate = self.maker_fee
+        else:
+            # خروج بازار (حد ضرر/زمان/توقف): taker + لغزش adverse روی قیمت خروج.
+            side = "BUY" if pos_qty > 0 else "SELL"
+            exit_price = fill_price(mark, side, self.slippage_fee, exit=True)
+            fee_rate = self.taker_fee
+        fee = q * exit_price * fee_rate
         if pos_qty > 0:   # بلند → فروش برای بستن
-            pnl = (mark - entry) * q - fee
-            self.cash += q * mark - fee
+            pnl = (exit_price - entry) * q - fee
+            self.cash += q * exit_price - fee
             remaining = pos_qty - q
         else:              # کوتاه → خرید برای بستن
-            pnl = (entry - mark) * q - fee
-            self.cash -= q * mark + fee
+            pnl = (entry - exit_price) * q - fee
+            self.cash -= q * exit_price + fee
             remaining = pos_qty + q
         self.fees += fee
         if abs(remaining) <= 1e-12:

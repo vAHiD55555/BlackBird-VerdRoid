@@ -16,7 +16,7 @@ Ported into the current Python engine as a separate strategy/rule set. Paper onl
    Blend by majority vote; a symbol cannot be both long and short.
 
 3. **Maker entry and maker exit intent.** Fees use the core model:
-   Bybit VIP0 maker 2 bps, taker 5.5 bps, slippage 2 bps. Cost gate unchanged.
+   Bybit VIP0 maker 2 bps, taker 6 bps, slippage 5 bps. Cost gate unchanged.
 
 4. **Disaster stop = 6 x ATR(14) from entry.**
 

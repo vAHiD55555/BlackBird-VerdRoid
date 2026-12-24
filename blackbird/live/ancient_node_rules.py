@@ -3,8 +3,8 @@
 This module ports selected rules from the old Node.js v17 engine into the
 current Python engine. It is a pure rules/calculations module: it does not
 place orders and does not weaken the core risk/fee gates. Every entry must
-still pass the existing cost gate (Bybit VIP0 maker 2 bps, taker 5.5 bps,
-slippage 2 bps) and the constitution limits.
+still pass the existing cost gate (Bybit VIP0 maker 2 bps, taker 6 bps,
+slippage 5 bps) and the constitution limits.
 
 Rules implemented (see docs/ancient_node_rules.md):
   1. Weekly cross-sectional momentum rotation (Orbital), rebalanceHours=168,

@@ -8,6 +8,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .costs import (
+    BYBIT_VIP0_MAKER_BPS, BYBIT_VIP0_TAKER_BPS, DEFAULT_SLIPPAGE_BPS,
+)
+
 # اعداد پایهٔ استاندارد (از مستندات BlueChip/BlackBird)
 MAX_DAILY_LOSS_PCT = 0.04        # ۴٪ — توقف روزانه
 MAX_TRADES_PER_DAY = 30         # ۳۰ معامله در روز (قانون اساسی)
@@ -18,8 +22,9 @@ MAX_OPEN_POSITIONS = 8
 MAX_SYMBOL_EXPOSURE_PCT = 0.25    # ۲۵٪ از سرمایه
 MAX_NET_EXPOSURE_PCT = 0.70       # ۷۰٪ از سرمایه
 MIN_NOTIONAL_USD = 15.0          # ۱۵ دلار
-MAKER_FEE_BPS = 2.0              # ۲ بیس پایه
-TAKER_FEE_BPS = 5.0              # ۵ بیس پایه
+MAKER_FEE_BPS = BYBIT_VIP0_MAKER_BPS   # از costs.py (۲ بیس پایه)
+TAKER_FEE_BPS = BYBIT_VIP0_TAKER_BPS   # از costs.py (۶ بیس پایه)
+SLIPPAGE_BPS = DEFAULT_SLIPPAGE_BPS    # از costs.py (۵ بیس پایه)
 STALE_PRICE_MS = 20_000          # ۲۰ ثانیه — قیمت قدیمی = خطرناک
 INDEPENDENT_WITNESS_MAX_DIVERGENCE_BPS = 35.0  # ۳۵ بیس — عدم تطابق = وتو
 

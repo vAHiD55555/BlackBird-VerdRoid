@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from .costs import DEFAULT_MAKER_FEE, DEFAULT_TAKER_FEE
 from .performance_data import _load_trades, _engine_live, _num, _var_dir
 
 TOLERANCE = 0.01
@@ -90,18 +91,21 @@ def _trade_fee_info(trade: dict, cfg: Any) -> dict:
 
     Older ClosedTrade rows store ``fee=0.0`` because the paper broker already
     deducts the closing fee from ``pnl``.  For those rows we estimate the same
-    fee convention the paper broker uses: taker fee on entry, maker fee on exit.
+    fee convention the paper broker uses: taker fee on entry, maker fee on a
+    target/take_profit exit, taker fee on any other (market) exit.
     """
     maker = _num(getattr(cfg, "maker_fee", None))
     taker = _num(getattr(cfg, "taker_fee", None))
-    maker = 0.0002 if maker is None else float(maker)
-    taker = 0.0006 if taker is None else float(taker)
+    maker = DEFAULT_MAKER_FEE if maker is None else float(maker)
+    taker = DEFAULT_TAKER_FEE if taker is None else float(taker)
     qty = _num(trade.get("qty"))
     entry = _num(trade.get("entry"))
     exit_px = _num(trade.get("exit"))
     recorded = _num(trade.get("fee"))
+    reason = str(trade.get("reason") or "").strip().lower()
+    close_rate = maker if reason in ("target", "take_profit") else taker
     open_est = abs(qty) * abs(entry) * taker if qty is not None and entry is not None else None
-    close_est = abs(qty) * abs(exit_px) * maker if qty is not None and exit_px is not None else None
+    close_est = abs(qty) * abs(exit_px) * close_rate if qty is not None and exit_px is not None else None
     if recorded is not None and recorded > 0:
         fee = float(recorded)
         close_fee = close_est if close_est is not None else None

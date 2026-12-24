@@ -8,9 +8,9 @@ source of cost truth. The backtest, the paper broker and the signal gate all
 read the same numbers.
 
 Model (Bybit derivatives VIP0, per side):
-  * taker 5.5 bps
-  * maker 2.0 bps
-  * slippage 2.0 bps per side, explicit and configurable
+  * taker 6.0 bps (0.0006)
+  * maker 2.0 bps (0.0002)
+  * slippage 5.0 bps per side (0.0005), explicit and configurable
 
 Exit is taker in practice (stop / time / halt exit is a market order). A target
 exit can be maker. Slippage is charged on both sides.
@@ -22,17 +22,26 @@ from dataclasses import dataclass
 
 BPS = 1e-4
 
-# Bybit derivatives VIP0 fee schedule.
+# Bybit derivatives VIP0 fee schedule (single source of truth).
 BYBIT_VIP0_MAKER_BPS = 2.0
-BYBIT_VIP0_TAKER_BPS = 5.5
+BYBIT_VIP0_TAKER_BPS = 6.0
 
 # Explicit slippage per side. Configurable through BLACKBIRD_SLIP_BUFFER.
-DEFAULT_SLIPPAGE_BPS = 2.0
+DEFAULT_SLIPPAGE_BPS = 5.0
 
 
 def to_rate(bps: float) -> float:
-    """Convert basis points to a fraction (5.5 bps -> 0.00055)."""
+    """Convert basis points to a fraction (6.0 bps -> 0.0006)."""
     return float(bps) * BPS
+
+
+# Default fee/slippage fractions in decimal form, derived from the bps values.
+DEFAULT_MAKER_FEE = to_rate(BYBIT_VIP0_MAKER_BPS)
+DEFAULT_TAKER_FEE = to_rate(BYBIT_VIP0_TAKER_BPS)
+DEFAULT_SLIPPAGE = to_rate(DEFAULT_SLIPPAGE_BPS)
+MAKER_FEE = DEFAULT_MAKER_FEE
+TAKER_FEE = DEFAULT_TAKER_FEE
+SLIPPAGE = DEFAULT_SLIPPAGE
 
 
 @dataclass(frozen=True)

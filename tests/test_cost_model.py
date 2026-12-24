@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import unittest
 
+from blackbird.live import costs, risk_limits
 from blackbird.live.config import LiveConfig
 from blackbird.live.rulebook import RuleBook, RuleConfig
+from blackbird.rules.engine import ConstitutionEngine
 
 
 class CostModelTest(unittest.TestCase):
@@ -30,6 +32,23 @@ class CostModelTest(unittest.TestCase):
         self.assertAlmostEqual(book.cost_price(100.0), 100.0 * self.cfg.round_trip_cost,
                                places=9)
         self.assertGreater(book.cost_price(100.0), 100.0 * (2 * self.cfg.maker_fee))
+
+    def test_single_fee_source_matches_config_risk_limits_and_gate(self) -> None:
+        model = costs.CostModel()
+        self.assertAlmostEqual(model.maker_fee, 0.0002, places=12)
+        self.assertAlmostEqual(model.taker_fee, 0.0006, places=12)
+        self.assertAlmostEqual(model.slippage, 0.0005, places=12)
+        self.assertAlmostEqual(self.cfg.maker_fee, model.maker_fee, places=12)
+        self.assertAlmostEqual(self.cfg.taker_fee, model.taker_fee, places=12)
+        self.assertAlmostEqual(self.cfg.slip_buffer, model.slippage, places=12)
+        self.assertAlmostEqual(risk_limits.MAKER_FEE_BPS,
+                               model.maker_fee / costs.BPS, places=9)
+        self.assertAlmostEqual(risk_limits.TAKER_FEE_BPS,
+                               model.taker_fee / costs.BPS, places=9)
+        eng = ConstitutionEngine.from_constitution()
+        self.assertAlmostEqual(eng.round_trip_cost(), model.round_trip_cost(), places=12)
+        self.assertAlmostEqual(eng.round_trip_cost(True),
+                               model.round_trip_cost(True), places=12)
 
 
 if __name__ == "__main__":
