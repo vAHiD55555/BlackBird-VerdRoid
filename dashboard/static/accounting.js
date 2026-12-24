@@ -130,6 +130,68 @@
     setText("diagUnexplained", money(rep.unexplained_gap, true));
     setText("diagExplanation", d.explanation || "برای توضیح اختلاف داده کافی موجود نیست.");
   }
+  function setReconTag(check) {
+    var tag = $("recCheckTag");
+    if (!tag) return;
+    if (!check || check.status === "missing") {
+      tag.textContent = (check && check.tag) || MISSING;
+      tag.className = "tag missing";
+      return;
+    }
+    var ok = check.status === "match";
+    tag.textContent = ok ? "می‌خواند" : "اختلاف دارد";
+    tag.className = "tag " + (ok ? "match" : "mismatch");
+  }
+  function renderBrokerRecon(acc, rec) {
+    var root = rec || (acc && acc.reconciliation) || null;
+    var s = (acc && acc.summary) || (root && root.summary) || {};
+    var a = (acc && acc.source_a) || (root && root.source_a) || {};
+    var bc = (acc && acc.balance_check) || (rec && rec.balance_check) ||
+      (root && root.balance_check) || null;
+    var initial = num(s.initial_balance) !== null ? s.initial_balance : (num(acc && acc.initial_balance) !== null ? acc.initial_balance : a.initial_balance);
+    var cash = num(s.cash) !== null ? s.cash : a.cash;
+    var openValue = s.open_position_value;
+    var closed = num(s.closed_pnl) !== null ? s.closed_pnl : s.realized_pnl;
+    var fees = num(s.fees) !== null ? s.fees : a.fees;
+    var unrealized = s.unrealized_pnl;
+    setText("recInitial", money(initial));
+    setText("recCash", money(cash));
+    setText("recOpenValue", money(openValue));
+    setText("recClosedPnl", money(closed, true));
+    setText("recFees", money(fees));
+    setText("recUnrealized", money(unrealized, true));
+    if (!bc) {
+      var equity = num(a.equity) !== null ? a.equity : (num(acc && acc.account && acc.account.equity) !== null ? acc.account.equity : null);
+      if (num(equity) !== null && num(initial) !== null && num(closed) !== null && num(unrealized) !== null) {
+        var expected = Number(initial) + Number(closed) + Number(unrealized);
+        var diff = Number(equity) - expected;
+        bc = {
+          status: Math.abs(diff) <= 0.01 ? "match" : "mismatch",
+          tag: Math.abs(diff) <= 0.01 ? "می‌خواند" : "اختلاف دارد",
+          equity: equity, expected_equity: expected, difference: diff
+        };
+      } else {
+        bc = { status: "missing", tag: MISSING };
+      }
+    }
+    setReconTag(bc);
+    var line = $("recCheckLine");
+    if (!line) return;
+    line.classList.remove("match", "mismatch", "missing");
+    if (bc.status !== "match" && bc.status !== "mismatch") {
+      line.classList.add("missing");
+      line.textContent = "داده کافی برای تطبیق موجودی با سرمایه اولیه + سود بسته‌شده + سود شناور موجود نیست.";
+      return;
+    }
+    var ok = bc.status === "match";
+    line.classList.add(ok ? "match" : "mismatch");
+    line.textContent = (ok ? "می‌خواند" : "اختلاف دارد") +
+      ": موجودی حساب " + money(bc.equity) +
+      " با سرمایه اولیه + سود بسته‌شده + سود شناور " + money(bc.expected_equity) +
+      " مقایسه شد" +
+      (num(bc.difference) !== null ? " (اختلاف " + money(bc.difference, true) + ")" : "") + ".";
+  }
+
   function renderSummary(summary) {
     var s = summary || {};
     setText("sumInitial", money(s.initial_balance));
@@ -196,6 +258,7 @@
     setText("accLedgerPath", "دفتر: " + ((acc && acc.ledger_path) || MISSING));
     renderReconcile(root);
     renderSummary((acc && acc.summary) || (root && root.summary));
+    renderBrokerRecon(acc, rec);
     renderLedger(acc ? acc.ledger : null, acc ? acc.summary : null);
   }
   function load() {

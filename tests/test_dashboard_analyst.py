@@ -306,10 +306,12 @@ class ForwarderTests(Base):
             time.sleep(0.3)
             return False
 
+        stream = self.tmp / "stream.jsonl"
         with mock.patch.dict(os.environ, {
             "BLACKBIRD_ANALYST_URL": "http://127.0.0.1:1",
             "BLACKBIRD_ANALYST_SECRET": "s",
-            "BLACKBIRD_ANALYST_TIMEOUT": "0.2"}, clear=False), \
+            "BLACKBIRD_ANALYST_TIMEOUT": "0.2",
+            "BLACKBIRD_LOG_STREAM_PATH": str(stream)}, clear=False), \
                 mock.patch.object(analyst_forward, "_SENDER", slow_fail):
             started = time.time()
             results = [analyst_forward.forward_event("watch_note", {"i": i})

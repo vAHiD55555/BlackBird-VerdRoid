@@ -529,6 +529,13 @@ def build_on_duty(cfg: Any = None, *, now: Optional[float] = None,
     except Exception:  # noqa: BLE001 - keep the router card even if extras fail
         lanes = []
 
+    buffy_block = None
+    try:
+        from . import buffy_trader
+        buffy_block = buffy_trader.status_payload(cfg, now=now)
+    except Exception:  # noqa: BLE001 - Buffy card must never break the duty card
+        buffy_block = None
+
     missing = _missing_fields(state, model, decisions, tr, last_reply, quality)
     active_model = model if state == "active" else None
     last_model = model if state == "stopped" else None
@@ -575,5 +582,6 @@ def build_on_duty(cfg: Any = None, *, now: Optional[float] = None,
         "gemini_onduty": ai_gemini,
         "model_advisor": advisor_block,
         "model_free": free_block,
+        "buffy_trader": buffy_block,
         "notes_fa": "داده‌ها از روتر هوش مصنوعی، دیده‌بان جمنای، مشاور Workers AI و پرونده‌های معاملات Core خوانده می‌شوند؛ مقدار ناموجود نامشخص است.",
     }

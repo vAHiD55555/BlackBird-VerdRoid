@@ -187,6 +187,13 @@ def normalize_overview(data: dict, server_module) -> dict:
             data["onduty"] = model_on_duty_payload(cfg)
         except Exception:  # noqa: BLE001
             pass
+        try:
+            from . import buffy_trader
+            data["buffy_trader"] = buffy_trader.status_payload(cfg)
+            if isinstance(data.get("onduty"), dict):
+                data["onduty"]["buffy_trader"] = data["buffy_trader"]
+        except Exception:  # noqa: BLE001
+            pass
     except Exception:  # noqa: BLE001 - overview keeps working without extras
         pass
     return data
@@ -445,7 +452,8 @@ def install(server_module, handler_cls) -> None:
             return
         if path in ("/performance", "/performance/") or path in (
             "/api/performance", "/api/performance/trades", "/api/model/onduty",
-            "/api/model/advisor", "/api/analyst"
+            "/api/model/advisor", "/api/model/buffy", "/api/buffy",
+            "/api/buffy_trader", "/api/buffy-trader", "/api/analyst"
         ) or path in ("/accounting", "/accounting/") or path in (
             "/api/accounting", "/api/accounting/reconcile"
         ) or path in ("/api/overview", "/api/snapshot"):
@@ -507,6 +515,11 @@ def install(server_module, handler_cls) -> None:
             if path == "/api/model/advisor":
                 from . import event_advisor
                 self._json(event_advisor.advisor_payload(server_module.CFG))
+                return
+            if path in ("/api/model/buffy", "/api/buffy", "/api/buffy_trader",
+                        "/api/buffy-trader"):
+                from . import buffy_trader
+                self._json(buffy_trader.status_payload(server_module.CFG))
                 return
             if path == "/api/analyst":
                 from . import analyst_client

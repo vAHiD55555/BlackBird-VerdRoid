@@ -99,3 +99,11 @@ section { margin-top: 22px; }
   .diag-grid { grid-template-columns: 1fr; }
   .value-row { font-size: 12px; }
 }
+.recon-line {
+  margin: 11px 0 0; padding: 11px 13px; border-radius: 13px;
+  border: 1px solid var(--line); background: var(--panel);
+  font-size: 12.5px; line-height: 1.9; color: var(--muted);
+}
+.recon-line.match { color: #a7f3d0; border-color: rgba(52, 211, 153, .5); background: rgba(52, 211, 153, .10); }
+.recon-line.mismatch { color: #fecdd3; border-color: rgba(251, 113, 133, .55); background: rgba(251, 113, 133, .12); }
+.recon-line.missing { color: var(--muted); }

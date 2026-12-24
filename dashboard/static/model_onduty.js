@@ -196,6 +196,90 @@
     }
   }
 
+  function buffyState(label) {
+    var map = {
+      active: { cls: "active", sym: "◆", label: "نیت فعال" },
+      accepted: { cls: "accepted", sym: "✓", label: "پذیرفته" },
+      rejected: { cls: "rejected", sym: "✕", label: "رد شده" },
+      empty: { cls: "empty", sym: "…", label: "بدون ثبت" }
+    };
+    return map[label] || map.empty;
+  }
+  function buffyBadge(state, text) {
+    var def = buffyState(state);
+    var b = el("span", "buffy-state buffy-state-" + def.cls);
+    var sym = el("span", "buffy-sym", def.sym);
+    sym.setAttribute("aria-hidden", "true");
+    b.appendChild(sym);
+    b.appendChild(el("span", "", text || def.label));
+    return b;
+  }
+  function numText(v) {
+    return isNum(v) ? enNum.format(v) : MISSING;
+  }
+  function renderBuffy(root, b) {
+    if (!b) return;
+    var box = el("div", "onduty-lane buffy-lane");
+    var head = el("div", "onduty-head");
+    head.appendChild(el("h3", "onduty-title", "بافی تریدر (Buffy Trader)"));
+    head.appendChild(buffyBadge(b.state, b.state_fa));
+    box.appendChild(head);
+    box.appendChild(el("p", "onduty-note", b.message_fa || MISSING));
+
+    var counts = b.counts || {};
+    addRows(box, [
+      ["نیت‌های فعال", faInt.format(isNum(counts.active_intents) ? counts.active_intents : 0), "", false],
+      ["تصمیم‌های پذیرفته / رد", faInt.format(isNum(counts.accept) ? counts.accept : 0) + " / " + faInt.format(isNum(counts.skip) ? counts.skip : 0), "", false],
+      ["مجموع تصمیم‌ها", faInt.format(isNum(counts.total_decisions) ? counts.total_decisions : 0), "", false]
+    ]);
+
+    var active = Array.isArray(b.active_intents) ? b.active_intents : [];
+    if (active.length) {
+      box.appendChild(el("p", "buffy-sub", "نیت‌های فعال"));
+      active.slice(0, 5).forEach(function (it) {
+        var card = el("div", "buffy-intent");
+        var row = el("div", "buffy-intent-head");
+        row.appendChild(buffyBadge("active", "نیت فعال"));
+        row.appendChild(el("b", "buffy-symbol ltr", (it.symbol || MISSING) + " · " + (it.side || MISSING)));
+        card.appendChild(row);
+        var parts = [];
+        if (isNum(it.entry)) parts.push("ورود " + numText(it.entry));
+        if (isNum(it.stop)) parts.push("حد ضرر " + numText(it.stop));
+        if (isNum(it.target)) parts.push("هدف " + numText(it.target));
+        card.appendChild(el("div", "buffy-meta ltr", parts.length ? parts.join(" · ") : MISSING));
+        if (it.expire_ts) card.appendChild(el("div", "buffy-meta", "انقضا: " + timeFa(it.expire_ts)));
+        if (it.note) card.appendChild(el("div", "buffy-note", String(it.note)));
+        box.appendChild(card);
+      });
+    } else {
+      box.appendChild(el("p", "onduty-note", "نیت فعالی وجود ندارد."));
+    }
+
+    var decisions = Array.isArray(b.decisions) ? b.decisions : [];
+    if (decisions.length) {
+      box.appendChild(el("p", "buffy-sub", "آخرین تصمیم‌ها"));
+      decisions.slice(0, 10).forEach(function (d) {
+        var card = el("div", "buffy-decision");
+        var row = el("div", "buffy-intent-head");
+        row.appendChild(buffyBadge(d.status, d.state_fa));
+        row.appendChild(el("b", "buffy-symbol ltr", (d.symbol || MISSING) + " · " + (d.side || MISSING)));
+        if (isNum(d.ts)) row.appendChild(el("span", "buffy-time", timeFa(d.ts)));
+        card.appendChild(row);
+        var parts = [];
+        if (isNum(d.price)) parts.push("قیمت " + numText(d.price));
+        if (isNum(d.entry)) parts.push("ورود " + numText(d.entry));
+        if (isNum(d.stop)) parts.push("حد ضرر " + numText(d.stop));
+        if (isNum(d.target)) parts.push("هدف " + numText(d.target));
+        if (parts.length) card.appendChild(el("div", "buffy-meta ltr", parts.join(" · ")));
+        card.appendChild(el("div", "buffy-note", "دلیل: " + (d.reason_fa || d.reason || MISSING)));
+        box.appendChild(card);
+      });
+    } else {
+      box.appendChild(el("p", "onduty-note", "هنوز تصمیمی در ژورنال بافی‌تریدر ثبت نشده است."));
+    }
+    root.appendChild(box);
+  }
+
   function render(data) {
     var root = document.getElementById("ondutySection");
     if (!root) return;
@@ -275,6 +359,7 @@
     }
     if (data) {
       renderLanes(body, data);
+      renderBuffy(body, data.buffy_trader);
       addQuality(body, data);
       addStats(body, data);
     }
