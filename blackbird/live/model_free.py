@@ -250,18 +250,23 @@ def _record_stats(history: list) -> dict:
     by_symbol: dict = {}
     for h in hist:
         pnl = float(h.get("pnl") or 0.0)
-        side = str(h.get("side") or "").upper()
-        sym = str(h.get("symbol") or "").upper()
-        if side:
-            s = by_side.setdefault(side, {"n": 0, "pnl": 0.0})
-            s["n"] += 1
-            s["pnl"] += pnl
-        if sym:
-            s = by_symbol.setdefault(sym, {"n": 0, "pnl": 0.0})
-            s["n"] += 1
-            s["pnl"] += pnl
+        # A closed trade without a side is kept under UNKNOWN so by_side sums
+        # to n instead of silently dropping one trade.
+        side = str(h.get("side") or "").strip().upper() or "UNKNOWN"
+        sym = str(h.get("symbol") or "").strip().upper() or "UNKNOWN"
+        s = by_side.setdefault(side, {"n": 0, "pnl": 0.0})
+        s["n"] += 1
+        s["pnl"] += pnl
+        s = by_symbol.setdefault(sym, {"n": 0, "pnl": 0.0})
+        s["n"] += 1
+        s["pnl"] += pnl
+    for group in (by_side, by_symbol):
+        for s in group.values():
+            s["pnl"] = round(s["pnl"], 4)
     return {"n": len(hist), "last10_wins": wins, "last10_losses": losses,
-            "net": round(net, 4), "by_side": by_side, "by_symbol": by_symbol}
+            "net": round(net, 4), "by_side": by_side, "by_symbol": by_symbol,
+            "by_side_sum": sum(int(v["n"]) for v in by_side.values()),
+            "by_symbol_sum": sum(int(v["n"]) for v in by_symbol.values())}
 
 
 def _advisor_lessons(cfg: Any, history: list, old_lessons: list,
@@ -623,6 +628,11 @@ def record_outcome(cfg: Any, pnl: float, trade: Optional[dict] = None) -> dict:
     _journal({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
               "kind": "outcome", "pnl": round(pnl, 4), "trade": entry,
               "loss_streak": state["loss_streak"], "market": market}, cfg)
+    try:
+        from . import analyst_forward
+        analyst_forward.forward_event("model_free_outcome", dict(entry))
+    except Exception:  # noqa: BLE001
+        pass
     if training_enabled():
         due = (state["closed_trades"] % LESSON_EVERY == 0
                or state["loss_streak"] >= 2
@@ -668,6 +678,7 @@ def status_payload(cfg: Any = None) -> dict:
         "loss_streak": int(state.get("loss_streak", 0)),
         "lessons": list(state.get("lessons") or []),
         "lessons_source": state.get("lessons_source") or "",
+        "history_count": len(state.get("history") or []),
         "record": _record_stats(state.get("history") or []),
     }
 
