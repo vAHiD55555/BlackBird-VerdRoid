@@ -198,6 +198,7 @@ def gemini_dashboard_status(cfg: Any = None, *, now: Optional[float] = None) -> 
         "journal_path": journal_path,
         "journal_rows": jstats.get("rows", 0),
         "market": eb.get("market") or ("crypto" if not cfg or str(getattr(cfg, "broker", "") or "").lower() != "forex_paper" else "forex"),
+        "meaning": ("onduty" if state_label == "active" else ("quiet" if state_label in ("idle", "off") else "unknown")),
     }
 
 
@@ -227,6 +228,7 @@ def advisor_dashboard_status(cfg: Any = None, *, now: Optional[float] = None) ->
             "free_models": [],
             "recent_calls": [],
             "reason_fa": "دادهٔ مشاور در دسترس نیست.",
+            "meaning": "unknown",
         }
     last = payload.get("last_call") if isinstance(payload.get("last_call"), dict) else None
     last_ts = _parse_ts(last.get("ts_epoch")) if last else None
@@ -262,6 +264,7 @@ def advisor_dashboard_status(cfg: Any = None, *, now: Optional[float] = None) ->
         "counters_source": "live_calls_log",
         "window_labels_fa": WINDOW_LABELS_FA,
         "reason_fa": payload.get("reason_fa") or (err and "خطا در خواندن مشاور") or None,
+        "meaning": ("onduty" if state_label == "active" else "quiet"),
     }
 
 
@@ -312,6 +315,7 @@ def model_free_dashboard_status(cfg: Any = None, *, now: Optional[float] = None)
         "generated_at": now,
         "window_labels_fa": WINDOW_LABELS_FA,
         "note_fa": "این مدل خاموش است؛ تاریخچهٔ آن برای شفافیت نمایش داده می‌شود." if enabled is False else None,
+        "meaning": ("onduty" if enabled is True else ("quiet" if enabled is False else "unknown")),
     }
 
 
@@ -331,6 +335,7 @@ def lanes(cfg: Any = None, *, gemini: Optional[dict] = None,
             "model": item.get("model") or item.get("active_model"),
             "last_ts": item.get("last_activity_ts") if item.get("id") == "gemini_onduty" else item.get("last_call_ts"),
             "last_time": (_iso(item.get("last_activity_ts")) if item.get("id") == "gemini_onduty" else item.get("last_call_iso")),
+            "meaning": item.get("meaning") or "unknown",
         })
     out.append({
         "id": "model_free",
@@ -341,6 +346,7 @@ def lanes(cfg: Any = None, *, gemini: Optional[dict] = None,
         "model": None,
         "last_ts": None,
         "last_time": None,
+        "meaning": free.get("meaning") or "unknown",
     })
     return out
 
@@ -352,6 +358,8 @@ def ai_activity_payload(cfg: Any = None, *, now: Optional[float] = None) -> dict
     free = model_free_dashboard_status(cfg, now=now)
     return {
         "generated_at": now,
+        "meaning": ("onduty" if (gemini.get("open") or advisor.get("open")) else (
+            "quiet" if (gemini.get("state") in ("idle", "off") or advisor.get("state") in ("idle", "off")) else "unknown")),
         "gemini_onduty": gemini,
         "model_advisor": advisor,
         "model_free": free,

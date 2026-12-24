@@ -23,6 +23,7 @@ MAX_INTERPRETATIONS = 5
 MAX_SUMMARY_CHARS = 500
 MAX_HIGHLIGHTS = 4
 MAX_HIGHLIGHT_CHARS = 240
+MEANING_KEYS = ("profit", "loss", "risk", "onduty", "veto", "error", "quiet", "unknown")
 ALLOWED_LAYOUT_KEYS = {"panels", "reason_fa", "generated_at", "source"}
 ALLOWED_ITEM_KEYS = {"id", "order", "visible", "size"}
 
@@ -105,6 +106,7 @@ def _clean_interpretations(items: Any) -> list[dict]:
             "source": str(raw.get("source") or "")[:20] or None,
             "model": str(raw.get("model") or "")[:120] or None,
             "events_count": raw.get("events_count") if isinstance(raw.get("events_count"), int) else None,
+            "meaning": raw.get("meaning") if raw.get("meaning") in MEANING_KEYS else "unknown",
         })
     return out
 
@@ -123,6 +125,8 @@ def unavailable_payload() -> dict:
 def fetch_dashboard(*, timeout: Optional[float] = None) -> dict:
     """GET the sidecar dashboard payload. Never raises; unavailable on failure."""
     base = (os.environ.get("BLACKBIRD_ANALYST_URL") or "").strip().rstrip("/")
+    if not base:
+        base = (os.environ.get("BLACKBIRD_DASHBOARD_URL") or "").strip().rstrip("/")
     if not base:
         return unavailable_payload()
     secret = os.environ.get("BLACKBIRD_ANALYST_SECRET") or ""
