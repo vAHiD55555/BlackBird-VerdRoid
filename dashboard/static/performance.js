@@ -146,6 +146,73 @@
       }
       src.textContent = text;
     }
+    renderAIActivity(ai);
+  }
+
+  function activityRow(label, value, cls) {
+    var r = document.createElement("div");
+    r.className = "row";
+    var k = document.createElement("span");
+    k.textContent = label;
+    var v = document.createElement("b");
+    if (cls) v.className = cls;
+    v.textContent = value;
+    r.appendChild(k);
+    r.appendChild(v);
+    return r;
+  }
+  function renderAIActivity(ai) {
+    var body = $("aiActivityBody");
+    if (!body) return;
+    body.replaceChildren();
+    var act = ai.ai_activity || {};
+    var g = act.gemini_onduty || {};
+    var ad = act.model_advisor || {};
+    var mf = act.model_free || {};
+    var boxG = document.createElement("div");
+    boxG.className = "side-card ai";
+    var hG = document.createElement("h3");
+    hG.textContent = "دیده‌بان جمنای (Gemini Watchman)";
+    boxG.appendChild(hG);
+    boxG.appendChild(activityRow("وضعیت", g.state_fa || MISSING));
+    boxG.appendChild(activityRow("مدل", g.model ? String(g.model) : MISSING, "ltr"));
+    boxG.appendChild(activityRow("تصمیم ALLOW / VETO", numOrMissing(g.veto_allow) + " / " + numOrMissing(g.veto_veto), "ltr"));
+    boxG.appendChild(activityRow("بازرسی NOTE / QUIET / خطا", numOrMissing(g.watch_note) + " / " + numOrMissing(g.watch_quiet) + " / " + numOrMissing(g.watch_errors), "ltr"));
+    boxG.appendChild(activityRow("تماس امروز / سقف (از ۰۳:۳۰ تهران)", numOrMissing(g.calls_today) + " / " + numOrMissing(g.daily_cap), "ltr"));
+    boxG.appendChild(activityRow("آخرین فعالیت", isNum(g.last_activity_ts) ? timeFa(g.last_activity_ts) : MISSING));
+    body.appendChild(boxG);
+
+    var boxA = document.createElement("div");
+    boxA.className = "side-card ai";
+    var hA = document.createElement("h3");
+    hA.textContent = "مشاور Workers AI";
+    boxA.appendChild(hA);
+    boxA.appendChild(activityRow("مدل فعال", ad.active_model ? String(ad.active_model) : MISSING, "ltr"));
+    boxA.appendChild(activityRow("فراخوانی‌ها (کل دوره)", numOrMissing(ad.calls), "ltr"));
+    boxA.appendChild(activityRow("آخرین فراخوانی", isNum(ad.last_call_ts) ? timeFa(ad.last_call_ts) : MISSING));
+    body.appendChild(boxA);
+
+    var boxM = document.createElement("div");
+    boxM.className = "side-card sys";
+    var hM = document.createElement("h3");
+    hM.textContent = "معامله‌گر آزاد جمنای (خاموش)";
+    boxM.appendChild(hM);
+    boxM.appendChild(activityRow("وضعیت", mf.state_fa || MISSING));
+    boxM.appendChild(activityRow("معاملات بسته‌شده", numOrMissing(mf.closed_trades), "ltr"));
+    var rec = mf.record || {};
+    boxM.appendChild(activityRow("برد / باخت (۱۰ تای آخر)", numOrMissing(rec.last10_wins) + " / " + numOrMissing(rec.last10_losses), "ltr"));
+    boxM.appendChild(activityRow("سود خالص (کل دوره)", money(rec.net), tone(rec.net) + " ltr"));
+    boxM.appendChild(activityRow("درس‌ها", numOrMissing(mf.lessons_count), "ltr"));
+    if (rec && isNum(rec.n) && isNum(rec.by_side_sum) && rec.by_side_sum !== rec.n) {
+      boxM.appendChild(activityRow("جمع جهات در سابقه", numOrMissing(rec.by_side_sum) + " از " + numOrMissing(rec.n), "ltr"));
+    }
+    body.appendChild(boxM);
+
+    var attr = $("aiAttributionNote");
+    if (attr) {
+      var a = ai.attribution || {};
+      attr.textContent = a.rule_fa || "قاعدهٔ انتساب: معامله فقط با هم‌پوشانی بازهٔ کشیک روتر یا علامت مدل‌محور، «با هوش مصنوعی» شمرده می‌شود.";
+    }
   }
 
   function renderSymbols(perf) {
