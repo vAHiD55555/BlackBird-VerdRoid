@@ -121,6 +121,165 @@
     if (parts.length) root.appendChild(el("p", "onduty-stats", parts.join(" · ")));
   }
 
+  function stdTime(v) {
+    if (isNum(v)) return timeFa(v);
+    if (typeof v === "string" && v) {
+      var d = new Date(v);
+      if (!isNaN(d.getTime())) return timeFa(d.getTime() / 1000);
+    }
+    return MISSING;
+  }
+  function laneTitle(root, title, badgeText, meaning) {
+    var head = el("div", "onduty-head");
+    head.appendChild(el("h3", "onduty-title", title));
+    if (meaning && window.BBSemantic && window.BBSemantic.badge) {
+      var sb = window.BBSemantic.badge(meaning);
+      if (sb) head.appendChild(sb);
+    }
+    if (badgeText) head.appendChild(el("span", "onduty-badge", badgeText));
+    root.appendChild(head);
+  }
+  function renderLanes(root, data) {
+    if (!data) return;
+    var g = data.gemini_onduty;
+    if (g) {
+      var box = el("div", "onduty-lane");
+      laneTitle(box, "دیده‌بان جمنای (Gemini)", g.state_fa || MISSING, g.meaning);
+      var models = Array.isArray(g.models) && g.models.length ? g.models.join("، ") : MISSING;
+      var rows = [
+        ["مدل(ها)", models, "", true],
+        ["تصمیم وتو: ALLOW / VETO (کل دوره)", faInt.format(isNum(g.veto_allow) ? g.veto_allow : 0) + " / " + faInt.format(isNum(g.veto_veto) ? g.veto_veto : 0), "", false],
+        ["بازرسی: NOTE / QUIET / خطا (کل دوره)", faInt.format(isNum(g.watch_note) ? g.watch_note : 0) + " / " + faInt.format(isNum(g.watch_quiet) ? g.watch_quiet : 0) + " / " + faInt.format(isNum(g.watch_errors) ? g.watch_errors : 0), "", false],
+        ["تماس امروز / سقف (ریست ۰۳:۳۰ تهران)", isNum(g.calls_today) ? faInt.format(g.calls_today) + (isNum(g.daily_cap) ? " / " + faInt.format(g.daily_cap) : "") : MISSING, "", false],
+        ["آخرین فعالیت", stdTime(g.last_activity_ts || (g.last_watch && g.last_watch.time) || (g.last_veto && g.last_veto.time)), "", false]
+      ];
+      if (g.watch_last_error) rows.push(["آخرین خطا", String(g.watch_last_error), "", false]);
+      addRows(box, rows);
+      root.appendChild(box);
+    }
+    var ad = data.model_advisor;
+    if (ad) {
+      var boxA = el("div", "onduty-lane");
+      laneTitle(boxA, "مشاور Workers AI", ad.state_fa || MISSING, ad.meaning);
+      var free = Array.isArray(ad.free_models) && ad.free_models.length ? ad.free_models.join("، ") : MISSING;
+      addRows(boxA, [
+        ["مدل فعال", ad.active_model || MISSING, "", true],
+        ["فراخوانی‌ها (کل دوره)", isNum(ad.calls) ? faInt.format(ad.calls) : MISSING, "", false],
+        ["آخرین فراخوانی", isNum(ad.last_call_ts) ? timeFa(ad.last_call_ts) : stdTime(ad.last_call_iso), "", false],
+        ["مدل‌های رایگان / آخرین تماس‌ها", free + " · " + (Array.isArray(ad.recent_calls) ? faInt.format(ad.recent_calls.length) : MISSING), "", false]
+      ]);
+      root.appendChild(boxA);
+    }
+    var mf = data.model_free;
+    if (mf) {
+      var boxM = el("div", "onduty-lane");
+      laneTitle(boxM, "معامله‌گر آزاد جمنای", mf.state_fa || MISSING, mf.meaning);
+      var rec = mf.record || {};
+      var sideParts = [];
+      if (rec && rec.by_side && typeof rec.by_side === "object") {
+        Object.keys(rec.by_side).forEach(function (k) {
+          var s = rec.by_side[k] || {};
+          sideParts.push(k + ": " + faInt.format(isNum(s.n) ? s.n : 0));
+        });
+      }
+      addRows(boxM, [
+        ["وضعیت", mf.state_fa || MISSING, "", false],
+        ["معاملات بسته‌شده", isNum(mf.closed_trades) ? faInt.format(mf.closed_trades) : MISSING, "", false],
+        ["باخت پیاپی", isNum(mf.loss_streak) ? faInt.format(mf.loss_streak) : MISSING, "", false],
+        ["برد / باخت (۱۰ تای آخر)", faInt.format(isNum(rec.last10_wins) ? rec.last10_wins : 0) + " / " + faInt.format(isNum(rec.last10_losses) ? rec.last10_losses : 0), "", false],
+        ["سود خالص (کل دوره)", money(rec.net), tone(rec.net), true],
+        ["به تفکیک جهت", sideParts.length ? sideParts.join(" · ") : MISSING, "", false],
+        ["درس‌ها", isNum(mf.lessons_count) ? faInt.format(mf.lessons_count) : MISSING, "", false]
+      ]);
+      if (mf.note_fa) boxM.appendChild(el("p", "onduty-note", mf.note_fa));
+      root.appendChild(boxM);
+    }
+  }
+
+  function buffyState(label) {
+    var map = {
+      active: { cls: "active", sym: "◆", label: "نیت فعال" },
+      accepted: { cls: "accepted", sym: "✓", label: "پذیرفته" },
+      rejected: { cls: "rejected", sym: "✕", label: "رد شده" },
+      empty: { cls: "empty", sym: "…", label: "بدون ثبت" }
+    };
+    return map[label] || map.empty;
+  }
+  function buffyBadge(state, text) {
+    var def = buffyState(state);
+    var b = el("span", "buffy-state buffy-state-" + def.cls);
+    var sym = el("span", "buffy-sym", def.sym);
+    sym.setAttribute("aria-hidden", "true");
+    b.appendChild(sym);
+    b.appendChild(el("span", "", text || def.label));
+    return b;
+  }
+  function numText(v) {
+    return isNum(v) ? enNum.format(v) : MISSING;
+  }
+  function renderBuffy(root, b) {
+    if (!b) return;
+    var box = el("div", "onduty-lane buffy-lane");
+    var head = el("div", "onduty-head");
+    head.appendChild(el("h3", "onduty-title", "بافی تریدر (Buffy Trader)"));
+    head.appendChild(buffyBadge(b.state, b.state_fa));
+    box.appendChild(head);
+    box.appendChild(el("p", "onduty-note", b.message_fa || MISSING));
+
+    var counts = b.counts || {};
+    addRows(box, [
+      ["نیت‌های فعال", faInt.format(isNum(counts.active_intents) ? counts.active_intents : 0), "", false],
+      ["تصمیم‌های پذیرفته / رد", faInt.format(isNum(counts.accept) ? counts.accept : 0) + " / " + faInt.format(isNum(counts.skip) ? counts.skip : 0), "", false],
+      ["مجموع تصمیم‌ها", faInt.format(isNum(counts.total_decisions) ? counts.total_decisions : 0), "", false]
+    ]);
+
+    var active = Array.isArray(b.active_intents) ? b.active_intents : [];
+    if (active.length) {
+      box.appendChild(el("p", "buffy-sub", "نیت‌های فعال"));
+      active.slice(0, 5).forEach(function (it) {
+        var card = el("div", "buffy-intent");
+        var row = el("div", "buffy-intent-head");
+        row.appendChild(buffyBadge("active", "نیت فعال"));
+        row.appendChild(el("b", "buffy-symbol ltr", (it.symbol || MISSING) + " · " + (it.side || MISSING)));
+        card.appendChild(row);
+        var parts = [];
+        if (isNum(it.entry)) parts.push("ورود " + numText(it.entry));
+        if (isNum(it.stop)) parts.push("حد ضرر " + numText(it.stop));
+        if (isNum(it.target)) parts.push("هدف " + numText(it.target));
+        card.appendChild(el("div", "buffy-meta ltr", parts.length ? parts.join(" · ") : MISSING));
+        if (it.expire_ts) card.appendChild(el("div", "buffy-meta", "انقضا: " + timeFa(it.expire_ts)));
+        if (it.note) card.appendChild(el("div", "buffy-note", String(it.note)));
+        box.appendChild(card);
+      });
+    } else {
+      box.appendChild(el("p", "onduty-note", "نیت فعالی وجود ندارد."));
+    }
+
+    var decisions = Array.isArray(b.decisions) ? b.decisions : [];
+    if (decisions.length) {
+      box.appendChild(el("p", "buffy-sub", "آخرین تصمیم‌ها"));
+      decisions.slice(0, 10).forEach(function (d) {
+        var card = el("div", "buffy-decision");
+        var row = el("div", "buffy-intent-head");
+        row.appendChild(buffyBadge(d.status, d.state_fa));
+        row.appendChild(el("b", "buffy-symbol ltr", (d.symbol || MISSING) + " · " + (d.side || MISSING)));
+        if (isNum(d.ts)) row.appendChild(el("span", "buffy-time", timeFa(d.ts)));
+        card.appendChild(row);
+        var parts = [];
+        if (isNum(d.price)) parts.push("قیمت " + numText(d.price));
+        if (isNum(d.entry)) parts.push("ورود " + numText(d.entry));
+        if (isNum(d.stop)) parts.push("حد ضرر " + numText(d.stop));
+        if (isNum(d.target)) parts.push("هدف " + numText(d.target));
+        if (parts.length) card.appendChild(el("div", "buffy-meta ltr", parts.join(" · ")));
+        card.appendChild(el("div", "buffy-note", "دلیل: " + (d.reason_fa || d.reason || MISSING)));
+        box.appendChild(card);
+      });
+    } else {
+      box.appendChild(el("p", "onduty-note", "هنوز تصمیمی در ژورنال بافی‌تریدر ثبت نشده است."));
+    }
+    root.appendChild(box);
+  }
+
   function render(data) {
     var root = document.getElementById("ondutySection");
     if (!root) return;
@@ -133,6 +292,15 @@
       badge.textContent = state === "active" ? "کشیک فعال"
         : state === "stopped" ? "آخرین مدل"
         : state === "never" ? "بدون کشیک" : MISSING;
+    }
+    var head = document.querySelector("#ondutySection .onduty-head");
+    if (head && window.BBSemantic && window.BBSemantic.badge) {
+      var old = head.querySelector(".bb-sem-badge");
+      if (old) old.remove();
+      var mk = data && data.meaning;
+      if (!mk) mk = state === "active" ? "onduty" : (state === "stopped" || state === "never" ? "quiet" : "unknown");
+      var ob = window.BBSemantic.badge(mk);
+      if (ob) head.insertBefore(ob, head.firstChild ? head.firstChild.nextSibling : null);
     }
     body.replaceChildren();
     var win = (data && data.window) || {};
@@ -190,6 +358,8 @@
       ]);
     }
     if (data) {
+      renderLanes(body, data);
+      renderBuffy(body, data.buffy_trader);
       addQuality(body, data);
       addStats(body, data);
     }

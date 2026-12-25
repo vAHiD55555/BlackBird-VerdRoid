@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<title>داشبورد بلک‌برد — سرور دوم</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/semantic.css">
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+<div class="shell">
+  <header class="head">
+    <div>
+      <h1>داشبورد بلک‌برد</h1>
+      <p class="sub">سرور دوم · فقط از جریان لاگ کامل و ذخیره‌گاه همین سرور می‌خواند · Paper</p>
+    </div>
+    <div class="head-actions">
+      <span id="connState" class="pill">در حال اتصال…</span>
+      <button id="refreshBtn" type="button" class="btn">تازه‌سازی</button>
+    </div>
+  </header>
+
+  <section id="overallPanel" class="bb-sem-panel" aria-live="polite">
+    <span id="overallBadge"></span>
+    <span id="overallNote" class="note">وضعیت کلی از جریان لاگ محاسبه می‌شود.</span>
+  </section>
+
+  <div id="authMsg" class="msg hidden" role="alert">
+    دسترسی به API داشبورد بسته است. برای پنل شبکهٔ خصوصی <b class="ltr">ANALYST_DASHBOARD_PUBLIC=1</b> را روی سرور دوم فعال کنید،
+    یا داده را با هدر secret از <b class="ltr">/api/dashboard</b> بخوانید.
+  </div>
+  <div id="errorBox" class="msg hidden" role="alert"></div>
+
+  <main>
+    <section aria-labelledby="sumTitle">
+      <h2 id="sumTitle" class="sec">خلاصهٔ جریان</h2>
+      <div class="cards">
+        <div class="card"><span class="k">سود/زیان تحقق‌یافته</span><b id="sPnl" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">معاملات بسته‌شده</span><b id="sClosed" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">برد / باخت</span><b id="sWinLoss" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">پوزیشن باز</span><b id="sOpen" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">خطا</span><b id="sErrors" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">وتو / اجازه</span><b id="sVeto" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">ریسک (افت / سقف)</span><b id="sRisk" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">خطوط ذخیره‌شده</span><b id="sLines" class="v ltr">نامشخص</b></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="aiTitle">
+      <h2 id="aiTitle" class="sec">وضعیت مدل‌ها و کشیک</h2>
+      <div class="panel">
+        <div id="riskPanel" class="risk-panel">
+          <div id="riskGauge" class="gauge" aria-hidden="true"></div>
+          <div class="risk-text">
+            <b>عقربهٔ ریسک</b>
+            <span id="riskText" class="note">نامشخص</span>
+          </div>
+        </div>
+        <div id="lanes" class="lanes"></div>
+        <p id="ondutyChange" class="note"></p>
+      </div>
+    </section>
+
+    <section aria-labelledby="analystTitle">
+      <h2 id="analystTitle" class="sec">تحلیل‌گر</h2>
+      <div class="panel">
+        <div id="analystBody"><p class="note">هنوز تحلیلی ثبت نشده است.</p></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="tradesTitle">
+      <h2 id="tradesTitle" class="sec">معاملات از جریان لاگ</h2>
+      <div class="panel">
+        <div id="tradesBody"><p class="note">معامله‌ای در جریان نیست.</p></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="logTitle">
+      <h2 id="logTitle" class="sec">جریان لاگ کامل</h2>
+      <div class="panel">
+        <p id="logMeta" class="note"></p>
+        <div id="logList" class="log-list"><p class="note">در حال خواندن جریان…</p></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>همهٔ مقادیر از جریان یک‌خطی سرور اول و ذخیره‌گاه سرور دوم می‌آیند. مقدار ناموجود «نامشخص» می‌ماند.</p>
+  </footer>
+</div>
+<script src="/static/semantic.js" defer></script>
+<script src="/static/dashboard.js" defer></script>
+</body>
+</html>

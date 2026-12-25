@@ -66,6 +66,13 @@ def _seed_main_files(tmp: Path) -> None:
 
 def _seed_forex_files(tmp: Path, now: float) -> None:
     today = time.strftime("%Y-%m-%d", time.gmtime(now))
+    # Keep "today" trades inside the current UTC day even when the test runs
+    # just after 00:00 UTC (a relative now-1800 would fall on yesterday).
+    day_start = (int(now) // 86400) * 86400.0
+    span = max(0.0, now - day_start)
+    t1_opened, t1_closed = day_start + span * 0.10, day_start + span * 0.40
+    t2_opened, t2_closed = day_start + span * 0.20, day_start + span * 0.70
+    old_closed = day_start - 3600.0
     _write_json(tmp / "live_state_forex.json", {
         "equity": 92.5, "day": today, "start_of_day_equity": 100.0,
         "peak_equity": 100.0, "trades_today": 2, "halted": False,
@@ -73,15 +80,15 @@ def _seed_forex_files(tmp: Path, now: float) -> None:
         "closed": [
             {"id": "fx-1", "symbol": "EURUSD", "side": "BUY", "qty": 10000.0,
              "entry": 1.0850, "exit": 1.0860, "stop": 1.0840, "target": 1.0860,
-             "opened": now - 3600, "closed": now - 1800, "r_multiple": 1.0,
+             "opened": t1_opened, "closed": t1_closed, "r_multiple": 1.0,
              "pnl": 5.0, "fee": 0.5, "reason": "target"},
             {"id": "fx-2", "symbol": "EURUSD", "side": "SELL", "qty": 10000.0,
              "entry": 1.0870, "exit": 1.0871, "stop": 1.0900, "target": 1.0800,
-             "opened": now - 900, "closed": now - 600, "r_multiple": -0.2,
+             "opened": t2_opened, "closed": t2_closed, "r_multiple": -0.2,
              "pnl": -1.0, "fee": 0.2, "reason": "time"},
             {"id": "fx-old", "symbol": "GBPUSD", "side": "BUY", "qty": 10000.0,
              "entry": 1.2600, "exit": 1.2580, "stop": 1.2580, "target": 1.2650,
-             "opened": now - 90000, "closed": now - 86400, "r_multiple": -1.0,
+             "opened": old_closed - 3600.0, "closed": old_closed, "r_multiple": -1.0,
              "pnl": -20.0, "fee": 1.0, "reason": "stop"},
         ],
     })

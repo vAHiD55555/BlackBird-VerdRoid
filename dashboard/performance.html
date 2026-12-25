@@ -6,8 +6,10 @@
 <meta name="theme-color" content="#05070d">
 <title>کارنامه و عملکرد — بلک‌برد</title>
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/semantic.css?v=__ASSET_VERSION__">
 <link rel="stylesheet" href="/static/performance.css?v=__ASSET_VERSION__">
 <link rel="stylesheet" href="/static/onduty.css?v=__ASSET_VERSION__">
+<link rel="stylesheet" href="/static/analyst.css?v=__ASSET_VERSION__">
 </head>
 <body>
 <div class="perf-shell">
@@ -68,6 +70,14 @@
       <div class="onduty-body" id="ondutyBody"><p class="onduty-note">در حال خواندن وضعیت کشیک مدل…</p></div>
     </section>
 
+    <section class="analyst-card" id="analystSection" aria-labelledby="analystTitle" hidden>
+      <div class="analyst-head">
+        <h2 id="analystTitle" class="analyst-title">تحلیل</h2>
+        <span class="analyst-badge" id="analystBadge">نامشخص</span>
+      </div>
+      <div class="analyst-body" id="analystBody"></div>
+    </section>
+
     <section class="advisor-card" id="advisorSection" aria-labelledby="advisorTitle">
       <div class="advisor-head">
         <h2 id="advisorTitle" class="advisor-title">مشاور مدل روی رویداد</h2>
@@ -103,6 +113,11 @@
         <p id="verdictLine" class="verdict">نامشخص</p>
         <p id="sampleNote" class="note hidden"></p>
         <p id="aiSourceNote" class="note">منبع: معاملات و پوزیشن‌های موتور + رکوردهای حضور مدل در روتر.</p>
+        <div id="aiActivityWrap" class="ai-activity">
+          <h3 class="ai-activity-title">فعالیت مدل‌ها (جدا از انتساب معاملات)</h3>
+          <div id="aiActivityBody"></div>
+          <p id="aiAttributionNote" class="note"></p>
+        </div>
       </div>
     </section>
 
@@ -145,8 +160,10 @@
     <p><a href="/dashboard">داشبورد کامل</a> · <a href="/mobile">داشبورد موبایل</a></p>
   </footer>
 </div>
+<script src="/static/semantic.js?v=__ASSET_VERSION__" defer></script>
 <script src="/static/model_onduty.js?v=__ASSET_VERSION__" defer></script>
 <script src="/static/model_advisor.js?v=__ASSET_VERSION__" defer></script>
+<script src="/static/analyst.js?v=__ASSET_VERSION__" defer></script>
 <script src="/static/performance.js?v=__ASSET_VERSION__" defer></script>
 </body>
 </html>

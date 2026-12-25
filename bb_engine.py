@@ -47,6 +47,7 @@ INGEST_URL = cfg("INGEST_URL", "http://127.0.0.1:20089/ingest")
 INGEST_SECRET = cfg("INGEST_SECRET", "")
 CYCLE_SECONDS = max(15, int(cfg("ENGINE_CYCLE_SECONDS", "60")))
 STATUS_PATH = Path(cfg("ENGINE_STATUS_PATH", str(HERE / "var" / "engine_status.json")))
+_LAST_ONDUTY_LANES: dict = {}
 
 
 def _log(msg: str) -> None:
@@ -274,6 +275,41 @@ def cycle(cfg_obj: LiveConfig, feed) -> dict:
               "rejection_stage": (result or {}).get("rejection_stage", ""),
               "gemini_onduty": gemini_status, "model_free": free_status}
     _write_status(record)
+    # Forward errors, risk and every on-duty state change to the log stream
+    # (non-blocking, best effort; local line is still written when no server 2).
+    try:
+        from blackbird.live import analyst_forward as _af
+        if error.strip():
+            _af.forward_event("engine_error", {"error": error.strip()[-500:]})
+        snap_d = snap if isinstance(snap, dict) else {}
+        def _pct(val):
+            try:
+                num = float(val)
+            except (TypeError, ValueError):
+                return None
+            if num != num:
+                return None
+            return round(num * 100.0, 4) if abs(num) <= 1.0 else round(num, 4)
+        _af.forward_event("risk", {
+            "equity": snap_d.get("equity"),
+            "drawdown_pct": _pct(snap_d.get("drawdown")),
+            "daily_loss_pct": _pct(snap_d.get("daily_loss")),
+            "halted": snap_d.get("halted"),
+            "open_positions": 1 if snap_d.get("open") else 0,
+        })
+        current = {
+            "gemini_onduty": bool(gemini_status.get("enabled")),
+            "model_free": bool(free_status.get("enabled")),
+        }
+        for lane, val in current.items():
+            prev = _LAST_ONDUTY_LANES.get(lane)
+            if prev is not None and prev != val:
+                _af.forward_event("onduty_state", {
+                    "lane": lane, "from": prev, "to": val,
+                })
+            _LAST_ONDUTY_LANES[lane] = val
+    except Exception:  # noqa: BLE001
+        pass
     _log(f"cycle {record['seconds']}s symbol={cfg_obj.symbol} executed={record['executed']} "
          f"worst={record['worst']} reject={record['rejection_stage'] or '-'} "
          f"err={(error.strip().splitlines()[-1] if error.strip() else '-')[:140]}")

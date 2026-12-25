@@ -358,6 +358,24 @@ def _build_reconciliation(entries: list[dict], account: Optional[dict], live: di
     else:
         unrealized = 0.0
 
+    # Open position value (qty * fresh mark, else qty * entry) from real files.
+    open_meta = live.get("open_meta") if isinstance(live.get("open_meta"), dict) else {}
+    pos_qty = _num(live.get("qty"))
+    if pos_qty is None:
+        pos_qty = _num(open_meta.get("qty"))
+    pos_entry = _num(live.get("entry"))
+    if pos_entry is None:
+        pos_entry = _num(open_meta.get("entry"))
+    pos_mark = _num(live.get("mark")) if live.get("mark_fresh") else None
+    pos_price = pos_mark if pos_mark is not None else pos_entry
+    if not has_position:
+        open_position_value = 0.0
+    elif pos_qty is not None and pos_price is not None:
+        open_position_value = abs(pos_qty) * pos_price
+    else:
+        open_position_value = None
+        missing.append("open_position_value")
+
     # ----- Source B: independent ledger recomputation -----
     source_b_equity = None
     source_b_pnl = None
@@ -384,6 +402,11 @@ def _build_reconciliation(entries: list[dict], account: Optional[dict], live: di
     a_realized = _value_or_none(account, "realized_pnl")
     a_fees = _value_or_none(account, "fees")
     a_cash = _value_or_none(account, "cash")
+    if a_cash is None:
+        broker_live = live.get("broker") if isinstance(live.get("broker"), dict) else {}
+        a_cash = _num(broker_live.get("cash"))
+    if a_cash is None:
+        missing.append("account.cash")
 
     source_a = {
         "equity": _round(a_equity),
@@ -510,15 +533,56 @@ def _build_reconciliation(entries: list[dict], account: Optional[dict], live: di
         "tolerance": TOLERANCE,
     }
 
+    # Simple balance line requested by the accounting UI:
+    # equity == initial_balance + closed_pnl + unrealized_pnl
+    check_initial = a_initial if a_initial is not None else initial
+    expected_equity = None
+    if (a_equity is not None and check_initial is not None
+            and realized is not None and unrealized is not None):
+        expected_equity = check_initial + realized + unrealized
+    if a_equity is None or expected_equity is None:
+        balance_check = {
+            "equity": _round(a_equity),
+            "initial_balance": _round(check_initial),
+            "closed_pnl": _round(realized),
+            "unrealized_pnl": _round(unrealized),
+            "expected_equity": None,
+            "difference": None,
+            "status": "missing",
+            "tag": "نامشخص",
+            "formula": "equity = initial_balance + closed_pnl + unrealized_pnl",
+            "explanation": "داده کافی برای تطبیق موجودی موجود نیست.",
+        }
+    else:
+        diff = a_equity - expected_equity
+        ok = abs(diff) <= TOLERANCE
+        balance_check = {
+            "equity": _round(a_equity),
+            "initial_balance": _round(check_initial),
+            "closed_pnl": _round(realized),
+            "unrealized_pnl": _round(unrealized),
+            "expected_equity": _round(expected_equity),
+            "difference": _round(diff),
+            "status": "match" if ok else "mismatch",
+            "tag": "می‌خواند" if ok else "اختلاف دارد",
+            "formula": "equity = initial_balance + closed_pnl + unrealized_pnl",
+            "explanation": ("موجودی حساب با سرمایه اولیه + سود بسته‌شده + سود شناور می‌خواند."
+                            if ok else "اختلاف واقعی بین موجودی حساب و سرمایه اولیه + سود بسته‌شده + سود شناور وجود دارد."),
+        }
+
     ledger_summary = {
         "initial_balance": _round(initial),
         "realized_pnl": _round(realized),
+        "closed_pnl": _round(realized),
         "fees": _round(fees),
         "funding": _round(funding),
         "deposits": _round(deposits),
         "withdrawals": _round(withdrawals),
         "net_external_flows": _round(net_external),
         "unrealized_pnl": _round(unrealized),
+        "cash": _round(a_cash),
+        "open_position_value": _round(open_position_value),
+        "equity": _round(a_equity),
         "total_pnl": _round(source_b_pnl),
         "entry_count": len(entries),
         "trade_count": len({e.get("trade_id") for e in seed_entries
@@ -539,6 +603,7 @@ def _build_reconciliation(entries: list[dict], account: Optional[dict], live: di
         "diagnostics": diagnostics,
         "missing": sorted(set(missing)),
         "summary": ledger_summary,
+        "balance_check": balance_check,
         "initial_balance": _round(initial),
     }
 
@@ -601,6 +666,7 @@ def build_accounting(cfg: Any, *, account: Optional[dict] = None,
         "difference": rec["difference"],
         "diagnostics": rec["diagnostics"],
         "missing": rec["missing"],
+        "balance_check": rec["balance_check"],
         "reconciliation": rec,
     }
 
@@ -625,5 +691,6 @@ def build_reconcile(cfg: Any, *, account: Optional[dict] = None,
         "diagnostics": data["diagnostics"],
         "missing": data["missing"],
         "summary": data["summary"],
+        "balance_check": data["balance_check"],
         "reconciliation": data["reconciliation"],
     }

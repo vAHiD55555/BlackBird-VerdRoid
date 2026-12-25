@@ -265,7 +265,7 @@ class GeminiOndutyTests(unittest.TestCase):
         self.assertTrue(lines[0]["fail_open"])
 
     # ---- watch layer ----
-    def test_watch_only_note_is_journaled_quiet_only_counted(self):
+    def test_watch_note_and_quiet_are_both_journaled_and_counted(self):
         answers = iter([
             {"watch": "NOTE", "note": "spread wide", "confidence": 0.9},
             {"watch": "QUIET", "note": "calm", "confidence": 0.8},
@@ -281,14 +281,18 @@ class GeminiOndutyTests(unittest.TestCase):
         self.assertEqual(note["watch"], "NOTE")
         self.assertIsNone(quiet)
         lines = [json.loads(l) for l in self.journal.read_text().splitlines()]
-        self.assertEqual(len(lines), 1)
+        self.assertEqual(len(lines), 2)
         self.assertEqual(lines[0]["kind"], "watch")
         self.assertEqual(lines[0]["watch"], "NOTE")
         self.assertEqual(lines[0]["reason"], "spread wide")
+        self.assertEqual(lines[1]["kind"], "watch")
+        self.assertEqual(lines[1]["watch"], "QUIET")
         status = go.status_payload(self.cfg)
         self.assertEqual(status["watch_note"], 1)
         self.assertEqual(status["watch_quiet"], 1)
-        self.assertEqual(status["last_note"]["watch"], "NOTE")
+        self.assertEqual(status["counters_source"], "journal")
+        self.assertEqual(status["lifetime"]["watch_quiet"], 1)
+        self.assertEqual(status["today"]["window"], "today")
         self.assertIsNone(status["watch_last_error"])
         self.assertEqual(status["last_watch"]["watch"], "QUIET")
         self.assertIn("model", status["last_watch"])

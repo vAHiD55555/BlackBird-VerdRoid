@@ -300,6 +300,8 @@ def _normalize_trade(rec: dict) -> Optional[dict]:
         "pnl_pct": float(pnl_pct) if pnl_pct is not None else None,
         "fee": float(fee) if fee is not None else 0.0,
         "reason": str(rec.get("reason") or "").strip() or "close",
+        "scout": str(rec.get("scout") or "").strip() or None,
+        "rationale": str(rec.get("rationale") or "").strip() or None,
     }
 
 

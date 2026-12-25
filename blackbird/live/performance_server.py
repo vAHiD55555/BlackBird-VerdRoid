@@ -170,6 +170,32 @@ def normalize_overview(data: dict, server_module) -> dict:
     risk["limits"] = limits
     risk["usage"] = usage
     data["risk"] = risk
+    # Expose AI workers in /api/overview too (Gemini watchman, advisor, free-rein).
+    try:
+        from . import ai_activity
+        cfg = getattr(server_module, "CFG", None)
+        activity = ai_activity.ai_activity_payload(cfg)
+        data["gemini_onduty"] = activity["gemini_onduty"]
+        data["model_advisor"] = activity["model_advisor"]
+        data["model_free"] = activity["model_free"]
+        data["lanes"] = ai_activity.lanes(
+            cfg, gemini=activity["gemini_onduty"],
+            advisor=activity["model_advisor"], free=activity["model_free"],
+        )
+        try:
+            from .performance import model_on_duty_payload
+            data["onduty"] = model_on_duty_payload(cfg)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            from . import buffy_trader
+            data["buffy_trader"] = buffy_trader.status_payload(cfg)
+            if isinstance(data.get("onduty"), dict):
+                data["onduty"]["buffy_trader"] = data["buffy_trader"]
+        except Exception:  # noqa: BLE001
+            pass
+    except Exception:  # noqa: BLE001 - overview keeps working without extras
+        pass
     return data
 
 
@@ -225,6 +251,18 @@ def _inject_links(raw: bytes, path_name: str, version: str = "") -> bytes:
                 f'<script src="/static/model_advisor.js{suffix}" defer></script>\n</body>',
                 1,
             )
+        if "/static/analyst.css" not in text and "</head>" in text:
+            text = text.replace(
+                "</head>",
+                f'<link rel="stylesheet" href="/static/analyst.css{suffix}">\n</head>',
+                1,
+            )
+        if "/static/analyst.js" not in text and "</body>" in text:
+            text = text.replace(
+                "</body>",
+                f'<script src="/static/analyst.js{suffix}" defer></script>\n</body>',
+                1,
+            )
     elif path_name == "index.html":
         marker = '<a class="rail-link" href="#risk"'
         link = (
@@ -240,6 +278,30 @@ def _inject_links(raw: bytes, path_name: str, version: str = "") -> bytes:
                 f'<script src="/static/dashboard_live.js{suffix}" defer></script>\n</body>',
                 1,
             )
+        if "/static/analyst.css" not in text and "</head>" in text:
+            text = text.replace(
+                "</head>",
+                f'<link rel="stylesheet" href="/static/analyst.css{suffix}">\n</head>',
+                1,
+            )
+        if "/static/analyst.js" not in text and "</body>" in text:
+            text = text.replace(
+                "</body>",
+                f'<script src="/static/analyst.js{suffix}" defer></script>\n</body>',
+                1,
+            )
+        if "analystSection" not in text:
+            marker = '<section class="section" id="overview"'
+            panel = (
+                '<section class="glass analyst-card" id="analystSection" hidden '
+                'aria-labelledby="analystTitle">\n'
+                '<div class="analyst-head"><h2 class="analyst-title" id="analystTitle">تحلیل</h2>'
+                '<span class="analyst-badge" id="analystBadge">نامشخص</span></div>\n'
+                '<div class="analyst-body" id="analystBody"></div>\n'
+                '</section>\n'
+            )
+            if marker in text:
+                text = text.replace(marker, panel + marker, 1)
     # Shared cross-panel shortcuts on every non-mobile page (mobile has its own
     # in-page copy of the same nav).  Only links + a stylesheet are injected so
     # the pages keep their strict CSP.
@@ -254,7 +316,70 @@ def _inject_links(raw: bytes, path_name: str, version: str = "") -> bytes:
                 f'<link rel="stylesheet" href="/static/crossnav.css{suffix}">\n</head>',
                 1,
             )
+    # Shared fixed semantic colour/glyph assets on every HTML page (CSP-safe:
+    # external files only, no inline style/script).
+    if path_name.endswith(".html"):
+        if "/static/semantic.css" not in text and "</head>" in text:
+            text = text.replace(
+                "</head>",
+                f'<link rel="stylesheet" href="/static/semantic.css{suffix}">\n</head>',
+                1,
+            )
+        if "/static/semantic.js" not in text and "</body>" in text:
+            text = text.replace(
+                "</body>",
+                f'<script src="/static/semantic.js{suffix}" defer></script>\n</body>',
+                1,
+            )
     return text.encode("utf-8")
+
+
+def _tree_for_lines(lines) -> dict:
+    tree = {"total": 0, "sources": {}, "kinds": {}}
+    for rec in lines:
+        if not isinstance(rec, dict):
+            continue
+        tree["total"] += 1
+        src = str(rec.get("source") or "core")
+        kind = str(rec.get("kind") or "event")
+        tree["sources"].setdefault(src, {})
+        tree["sources"][src][kind] = tree["sources"][src].get(kind, 0) + 1
+        tree["kinds"][kind] = tree["kinds"].get(kind, 0) + 1
+    return tree
+
+
+def _overall_for_lines(lines) -> dict:
+    """Overall semantic entry (fixed map only) from the local stream lines."""
+    from . import semantic
+    errors = 0
+    closed = 0
+    pnl = 0.0
+    has_pnl = False
+    vetoes = 0
+    halted = False
+    for rec in lines:
+        if not isinstance(rec, dict):
+            continue
+        kind = rec.get("kind")
+        data = rec.get("data") if isinstance(rec.get("data"), dict) else {}
+        if kind in semantic.ERROR_KINDS or rec.get("level") == "error":
+            errors += 1
+        elif kind == "trade_closed":
+            closed += 1
+            try:
+                pnl += float(data.get("pnl") or 0.0)
+                has_pnl = True
+            except (TypeError, ValueError):
+                pass
+        elif kind in semantic.VETO_KINDS:
+            vetoes += 1
+        elif kind == "risk" and data.get("halted") is True:
+            halted = True
+    key = semantic.overall_meaning(errors=errors, halted=halted,
+                                   realized_pnl=pnl if has_pnl else None,
+                                   closed_trades=closed, vetoes=vetoes,
+                                   lines=len(lines))
+    return semantic.require(key)
 
 
 def install(server_module, handler_cls) -> None:
@@ -267,6 +392,7 @@ def install(server_module, handler_cls) -> None:
     try:
         server_module.PAGES.setdefault("performance", server_module.DASH / "performance.html")
         server_module.PAGES.setdefault("accounting", server_module.DASH / "accounting.html")
+        server_module.PAGES.setdefault("logs", server_module.DASH / "logs.html")
     except Exception:
         pass
 
@@ -275,9 +401,59 @@ def install(server_module, handler_cls) -> None:
     def _get(self) -> None:
         parsed = urlparse(getattr(self, "path", "") or "")
         path = parsed.path
+        from . import log_stream
+        mode = log_stream.dashboard_mode()
+        # When the dashboard moved to server 2 (or log-only is forced), the old
+        # dashboard routes on BotKeep become the light "log only" page.
+        if mode == "log_only" and path in (
+            "/dashboard", "/dashboard/", "/mobile", "/mobile/",
+            "/performance", "/performance/", "/accounting", "/accounting/",
+        ):
+            self._redirect("/logs")
+            return
+        if path in ("/logs", "/logs/", "/api/log/recent", "/api/log/tree"):
+            token = self._access_login(self._cookie_token())
+            decision = server_module.ACCESS.decide(
+                self._remote_addr(), self.headers, path, token=token
+            )
+            if not decision.allowed:
+                if path.startswith("/api/"):
+                    self._json({"ok": False, "error": decision.reason}, decision.status_code)
+                else:
+                    self._redirect("/")
+                return
+            session = server_module.ACCESS.get_session(token)
+            if path in ("/logs", "/logs/"):
+                if not session:
+                    self._redirect("/")
+                    return
+                self._html(server_module.PAGES["logs"])
+                return
+            if not session:
+                self._json({"ok": False, "error": "احراز هویت سازمانی لازم است"}, 401)
+                return
+            qlog = parse_qs(parsed.query)
+            try:
+                log_limit = int(qlog.get("limit", ["200"])[0])
+            except (TypeError, ValueError):
+                log_limit = 200
+            lines = log_stream.read_recent(limit=log_limit)
+            if path == "/api/log/tree":
+                self._json({"ok": True, "tree": _tree_for_lines(lines)})
+                return
+            self._json({
+                "ok": True,
+                "mode": mode,
+                "second_server_configured": bool(log_stream.remote_url()),
+                "lines": lines,
+                "overall": _overall_for_lines(lines),
+                "tree": _tree_for_lines(lines),
+            })
+            return
         if path in ("/performance", "/performance/") or path in (
             "/api/performance", "/api/performance/trades", "/api/model/onduty",
-            "/api/model/advisor"
+            "/api/model/advisor", "/api/model/buffy", "/api/buffy",
+            "/api/buffy_trader", "/api/buffy-trader", "/api/analyst"
         ) or path in ("/accounting", "/accounting/") or path in (
             "/api/accounting", "/api/accounting/reconcile"
         ) or path in ("/api/overview", "/api/snapshot"):
@@ -339,6 +515,15 @@ def install(server_module, handler_cls) -> None:
             if path == "/api/model/advisor":
                 from . import event_advisor
                 self._json(event_advisor.advisor_payload(server_module.CFG))
+                return
+            if path in ("/api/model/buffy", "/api/buffy", "/api/buffy_trader",
+                        "/api/buffy-trader"):
+                from . import buffy_trader
+                self._json(buffy_trader.status_payload(server_module.CFG))
+                return
+            if path == "/api/analyst":
+                from . import analyst_client
+                self._json(analyst_client.fetch_dashboard())
                 return
             q = parse_qs(parsed.query)
             try:

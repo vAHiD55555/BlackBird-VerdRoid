@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var MISSING = "نامشخص";
-  var S = { loading: false };
+  var S = { loading: false, timer: null };
 
   function isNum(v) { return typeof v === "number" && isFinite(v); }
   function fa(v, d) {
@@ -40,6 +40,25 @@
     r.appendChild(el("b", "onduty-v" + (cls ? " " + cls : ""), value));
     return r;
   }
+  function timeFa(v) {
+    if (!isNum(v)) return MISSING;
+    var d = new Date(v * 1000);
+    if (isNaN(d.getTime())) return MISSING;
+    try {
+      return d.toLocaleString("fa-IR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    } catch (e) {
+      return d.toISOString().slice(0, 16).replace("T", " ");
+    }
+  }
+  function callTime(c) {
+    if (!c || typeof c !== "object") return MISSING;
+    if (isNum(c.ts_epoch)) return timeFa(c.ts_epoch);
+    if (typeof c.ts === "string" && c.ts) {
+      var d = new Date(c.ts);
+      if (!isNaN(d.getTime())) return timeFa(d.getTime() / 1000);
+    }
+    return timeFa(c.ts);
+  }
 
   function render(data) {
     var body = document.getElementById("advisorBody");
@@ -61,10 +80,29 @@
       body.appendChild(el("p", "onduty-note", data.reason_fa));
     }
     var rows = el("div", "onduty-rows");
-    rows.appendChild(row("فراخوانی‌های ثبت‌شده", isNum(data.calls) ? fa(data.calls, 0) : MISSING));
+    rows.appendChild(row("فراخوانی‌های ثبت‌شده (کل دوره)", isNum(data.calls) ? fa(data.calls, 0) : MISSING));
+    rows.appendChild(row("آخرین فراخوانی", isNum(data.last_call_ts) ? timeFa(data.last_call_ts) : callTime(data.last_call)));
     rows.appendChild(row("کل توکن مصرفی", isNum(data.tokens_total) ? fa(data.tokens_total, 0) : MISSING));
     rows.appendChild(row("میانگین تأخیر", isNum(data.latency_ms_avg) ? fa(data.latency_ms_avg, 0) + " میلی‌ثانیه" : MISSING));
     body.appendChild(rows);
+    if (Array.isArray(data.free_models) && data.free_models.length) {
+      body.appendChild(el("p", "onduty-note", "مدل‌های رایگان Workers AI: " + data.free_models.join("، ")));
+    }
+    if (Array.isArray(data.recent_calls) && data.recent_calls.length) {
+      var recent = el("div", "onduty-rows");
+      data.recent_calls.slice(-5).reverse().forEach(function (c) {
+        if (!c || typeof c !== "object") return;
+        var ev = (c.event && typeof c.event === "object") ? c.event : {};
+        var p = (c.proposal && typeof c.proposal === "object") ? c.proposal : {};
+        recent.appendChild(row(
+          "تماس " + timeFa(c.ts_epoch) + " · " + (c.symbol || MISSING),
+          kindFa(ev.kind) + " → " + sideFa(c.decision || p.side) + (c.reason_code ? " (" + c.reason_code + ")" : ""),
+          "ltr"
+        ));
+      });
+      body.appendChild(el("p", "onduty-note", "آخرین فراخوانی‌ها (تازه از سرور، بدون کش):"));
+      body.appendChild(recent);
+    }
 
     var last = data.last_call;
     if (last && typeof last === "object") {
@@ -119,9 +157,16 @@
       .finally(function () { S.loading = false; });
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", load);
-  } else {
+  function start() {
+    if (!document.getElementById("advisorBody")) return;
     load();
+    if (S.timer) clearInterval(S.timer);
+    S.timer = setInterval(load, 15000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) load(); });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start);
+  } else {
+    start();
   }
 })();

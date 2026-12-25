@@ -29,6 +29,33 @@ from .performance_ai import (
     _merge_intervals,
 )
 from .model_onduty import build_on_duty
+from .ai_activity import ai_activity_payload
+
+_ATTRIBUTION_RULE = (
+    "A closed trade counts as AI-assisted only if a model really took part: "
+    "(1) its open..close interval overlaps an AI router on-duty record, or "
+    "(2) the trade is marked model-originated (scout/origin 'model-free' or rationale mentions model-free). "
+    "Gemini watch notes, veto decisions and shadow advisor calls are counted in ai_activity and do not label trades by themselves."
+)
+_ATTRIBUTION_RULE_FA = (
+    "قاعدهٔ انتساب: معامله فقط وقتی «با هوش مصنوعی» شمرده می‌شود که مدل واقعاً در آن نقش داشته باشد: "
+    "(۱) بازهٔ باز تا بستهٔ معامله با بازهٔ کشیک ثبت‌شدهٔ روتر هم‌پوشانی داشته باشد، یا "
+    "(۲) خود معامله مدل‌محور علامت خورده باشد. "
+    "یادداشت‌ها و وتوی دیده‌بان جمنای و فراخوانی‌های مشاور جداگانه در فعالیت مدل‌ها گزارش می‌شوند."
+)
+
+
+def _ai_trade_rule(trade: dict, duty_intervals: list[tuple[float, float]]) -> Optional[str]:
+    """Return the attribution rule that applies to one trade, or None."""
+    a, b = trade.get("opened"), trade.get("closed")
+    if a is not None and b is not None and b > a and duty_intervals:
+        if _overlap_seconds((float(a), float(b)), duty_intervals) > 1e-6:
+            return "router_duty_overlap"
+    origin = str(trade.get("scout") or trade.get("origin") or "").strip().lower()
+    rationale = str(trade.get("rationale") or "").strip().lower()
+    if origin in ("model-free", "model_free") or "model-free" in rationale or "model_free" in rationale:
+        return "model_originated"
+    return None
 
 
 # ---------- intervals ----------
@@ -167,6 +194,19 @@ def _ai_vs_system(trades: list[dict], live: dict, cfg: Any, snaps: list[dict],
     duty_known = analysis["duty_known"]
     model_hours = _hours(analysis["model_seconds"]) if analysis.get("hours_known") else None
     total_running = _hours(_running_seconds(snaps))
+    try:
+        activity = ai_activity_payload(cfg, now=now)
+    except Exception:  # noqa: BLE001 - keep the comparison even if extras fail
+        activity = None
+    attribution = {
+        "rule": _ATTRIBUTION_RULE,
+        "rule_fa": _ATTRIBUTION_RULE_FA,
+        "rules": {
+            "router_duty_overlap": "بازهٔ معامله با رکورد کشیک روتر هم‌پوشانی دارد",
+            "model_originated": "معامله مدل‌محور است (model-free)",
+        },
+        "ai_activity_separate": True,
+    }
 
     active: list[tuple[float, float]] = []
     for t in trades:
@@ -189,17 +229,17 @@ def _ai_vs_system(trades: list[dict], live: dict, cfg: Any, snaps: list[dict],
         sys_trades = 0
         ai_pnl = 0.0
         sys_pnl = 0.0
+        rule_counts = {"router_duty_overlap": 0, "model_originated": 0}
         for t in trades:
-            a, b = t.get("opened"), t.get("closed")
-            overlap = 0.0
-            if a is not None and b is not None and b > a and duty_intervals:
-                overlap = _overlap_seconds((float(a), float(b)), duty_intervals)
-            if overlap > 1e-6:
+            rule = _ai_trade_rule(t, duty_intervals)
+            if rule:
                 ai_trades += 1
                 ai_pnl += float(t.get("pnl") or 0.0)
+                rule_counts[rule] = rule_counts.get(rule, 0) + 1
             else:
                 sys_trades += 1
                 sys_pnl += float(t.get("pnl") or 0.0)
+        attribution["trades_by_rule"] = rule_counts
         ai_h = _hours(ai_seconds)
         sys_h = _hours(sys_seconds)
         ai = {
@@ -226,6 +266,8 @@ def _ai_vs_system(trades: list[dict], live: dict, cfg: Any, snaps: list[dict],
             "verdict": verdict,
             "router": {"ok": analysis["router_ok"], "errors": analysis["errors"],
                        "duty_records": len(duty_intervals)},
+            "ai_activity": activity,
+            "attribution": attribution,
         }
 
     missing = {
@@ -247,6 +289,8 @@ def _ai_vs_system(trades: list[dict], live: dict, cfg: Any, snaps: list[dict],
         "verdict": verdict,
         "router": {"ok": analysis["router_ok"], "errors": analysis["errors"],
                    "duty_records": 0},
+        "ai_activity": activity,
+        "attribution": attribution,
     }
 
 
@@ -404,13 +448,14 @@ def trades_payload(cfg: Any = None, *, limit: int = 200, symbol: Optional[str] =
         if wanted_side and t["side"] != wanted_side:
             continue
         row = dict(t)
+        rule = _ai_trade_rule(t, duty_intervals) if duty_known else (
+            "model_originated" if _ai_trade_rule(t, []) == "model_originated" else None
+        )
         if duty_known:
-            overlap = 0.0
-            if t.get("opened") is not None and t.get("closed") is not None and t["closed"] > t["opened"]:
-                overlap = _overlap_seconds((float(t["opened"]), float(t["closed"])), duty_intervals)
-            row["ai_assisted"] = bool(overlap > 1e-6)
+            row["ai_assisted"] = bool(rule)
         else:
-            row["ai_assisted"] = None
+            row["ai_assisted"] = True if rule == "model_originated" else None
+        row["ai_assisted_rule"] = rule
         rows.append(row)
     total = len(rows)
     lim = max(1, min(1000, int(limit or 200)))
@@ -422,4 +467,5 @@ def trades_payload(cfg: Any = None, *, limit: int = 200, symbol: Optional[str] =
         "limit": lim,
         "trades": rows[:lim],
         "ai_duty_available": duty_known,
+        "attribution_rule": {"rule": _ATTRIBUTION_RULE, "rule_fa": _ATTRIBUTION_RULE_FA},
     }

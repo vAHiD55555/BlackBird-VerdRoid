@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/static/crossnav.css?v=__ASSET_VERSION__">
 <link rel="stylesheet" href="/static/mobile_live.css?v=__ASSET_VERSION__">
 <link rel="stylesheet" href="/static/onduty.css?v=__ASSET_VERSION__">
+<link rel="stylesheet" href="/static/analyst.css?v=__ASSET_VERSION__">
 </head>
 <body>
 <div class="phone">
@@ -60,7 +61,7 @@
 
   <main id="appMain" hidden>
     <section id="viewHome" class="view active" aria-label="خانه">
-      <article class="glass hero">
+      <article class="glass hero" data-panel="hero">
         <div class="eyebrow">موجودی کل حساب</div>
         <div class="equity" id="mEquity">نامشخص</div>
         <div class="hero-row">
@@ -69,7 +70,7 @@
         </div>
       </article>
 
-      <div class="metric-grid">
+      <div class="metric-grid" data-panel="metrics">
         <article class="glass metric"><span class="label">افت از سقف</span><b id="mDrawdown">نامشخص</b></article>
         <article class="glass metric"><span class="label">وضعیت موتور</span><b id="mEngineStatus">نامشخص</b></article>
         <article class="glass metric"><span class="label">آخرین چرخه</span><b id="mLastCycle">نامشخص</b></article>
@@ -78,10 +79,15 @@
         <article class="glass metric"><span class="label">پوزیشن باز</span><b id="mOpenCount">نامشخص</b></article>
       </div>
 
-      <div class="section-title"><span>پوزیشن باز</span><button type="button" data-go="positions">همه ←</button></div>
-      <div id="mOpenPos" class="glass position-card"><p class="muted">در حال خواندن پوزیشن‌ها…</p></div>
+      <section class="glass analyst-card" id="analystSection" aria-labelledby="analystTitle" data-panel="analyst" hidden>
+        <div class="analyst-head">
+          <h2 id="analystTitle" class="analyst-title">تحلیل</h2>
+          <span class="analyst-badge" id="analystBadge">نامشخص</span>
+        </div>
+        <div class="analyst-body" id="analystBody"></div>
+      </section>
 
-      <section class="glass onduty-card" id="ondutySection" aria-labelledby="ondutyTitle">
+      <section class="glass onduty-card" id="ondutySection" aria-labelledby="ondutyTitle" data-panel="onduty">
         <div class="onduty-head">
           <h2 id="ondutyTitle" class="onduty-title">مدل کشیک</h2>
           <span class="onduty-badge" id="ondutyBadge">نامشخص</span>
@@ -89,13 +95,18 @@
         <div class="onduty-body" id="ondutyBody"><p class="onduty-note">در حال خواندن وضعیت کشیک مدل…</p></div>
       </section>
 
-      <section class="glass advisor-card" id="advisorSection" aria-labelledby="advisorTitle">
+      <section class="glass advisor-card" id="advisorSection" aria-labelledby="advisorTitle" data-panel="advisor">
         <div class="advisor-head">
           <h2 id="advisorTitle" class="advisor-title">مشاور مدل روی رویداد</h2>
           <span class="advisor-badge" id="advisorBadge">نامشخص</span>
         </div>
         <div class="advisor-body" id="advisorBody"><p class="advisor-note">در حال بارگذاری مشاور مدل…</p></div>
       </section>
+
+      <div data-panel="openpos">
+        <div class="section-title"><span>پوزیشن باز</span><button type="button" data-go="positions">همه ←</button></div>
+        <div id="mOpenPos" class="glass position-card"><p class="muted">در حال خواندن پوزیشن‌ها…</p></div>
+      </div>
     </section>
 
     <section id="viewPositions" class="view" aria-label="پوزیشن‌ها">

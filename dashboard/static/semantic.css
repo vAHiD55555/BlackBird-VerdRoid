@@ -1,0 +1,87 @@
+/* BlackBird — fixed semantic colour + dynamic glyph language (shared).
+   Colour is never the only carrier: every badge also shows a short symbol
+   and a short Persian label.  Map is fixed in blackbird/live/semantic.py and
+   dashboard/static/semantic.js; no raw colours ever come from the API. */
+:root{
+  --sem-good:#34d399; --sem-bad:#fb7185; --sem-warn:#fbbf24;
+  --sem-active:#22d3ee; --sem-veto:#f97316; --sem-error:#ef4444;
+  --sem-quiet:#93a5c0; --sem-unknown:#64748b;
+}
+.bb-sem-badge{
+  display:inline-flex;align-items:center;gap:5px;vertical-align:middle;
+  font-family:inherit;font-size:10px;font-weight:800;line-height:1;
+  border-radius:999px;padding:4px 8px;white-space:nowrap;border:1px solid currentColor;
+  background:rgba(255,255,255,.04);
+}
+.bb-sem-symbol{font-size:10px;font-weight:900;line-height:1}
+.bb-sem-label{font-size:10px;line-height:1}
+.sem-good{color:var(--sem-good);background:rgba(52,211,153,.10)}
+.sem-bad{color:var(--sem-bad);background:rgba(251,113,133,.10)}
+.sem-warn{color:var(--sem-warn);background:rgba(251,191,36,.10)}
+.sem-active{color:var(--sem-active);background:rgba(34,211,238,.10)}
+.sem-veto{color:var(--sem-veto);background:rgba(249,115,22,.12)}
+.sem-error{color:var(--sem-error);background:rgba(239,68,68,.12)}
+.sem-quiet{color:var(--sem-quiet);background:rgba(147,165,192,.10)}
+.sem-unknown{color:var(--sem-unknown);background:rgba(100,116,139,.12)}
+.bb-glyph{
+  display:inline-block;position:relative;width:11px;height:11px;flex:0 0 11px;
+  color:inherit;vertical-align:middle;
+}
+/* نبض مدل — model pulse */
+.glyph-pulse::before{
+  content:"";position:absolute;left:1px;top:1px;width:8px;height:8px;border-radius:50%;
+  background:currentColor;animation:bbPulse 1.7s ease-out infinite;
+}
+@keyframes bbPulse{
+  0%{box-shadow:0 0 0 0 currentColor;opacity:1}
+  70%{box-shadow:0 0 0 6px transparent;opacity:.75}
+  100%{box-shadow:0 0 0 0 transparent;opacity:1}
+}
+/* فلش روند — trend arrow */
+.glyph-trend-up::before,.glyph-trend-down::before{
+  content:"";position:absolute;left:2px;width:0;height:0;
+  border-left:3.5px solid transparent;border-right:3.5px solid transparent;
+}
+.glyph-trend-up::before{border-bottom:8px solid currentColor;top:1px;animation:bbRise 1.4s ease-in-out infinite}
+.glyph-trend-down::before{border-top:8px solid currentColor;bottom:1px;animation:bbFall 1.4s ease-in-out infinite}
+@keyframes bbRise{0%,100%{transform:translateY(1px)}50%{transform:translateY(-1px)}}
+@keyframes bbFall{0%,100%{transform:translateY(-1px)}50%{transform:translateY(1px)}}
+/* عقربهٔ ریسک — risk needle */
+.glyph-risk-needle{
+  width:13px;height:13px;flex:0 0 13px;border-radius:50%;border:1px solid currentColor;
+}
+.glyph-risk-needle::before{
+  content:"";position:absolute;left:50%;bottom:50%;width:2px;height:5px;border-radius:1px;
+  background:currentColor;transform-origin:50% 100%;
+  transform:translateX(-50%) rotate(-35deg);
+  animation:bbNeedle 2.4s ease-in-out infinite;
+}
+.glyph-risk-needle.risk-low::before{transform:translateX(-50%) rotate(-35deg);animation:none}
+.glyph-risk-needle.risk-mid::before{transform:translateX(-50%) rotate(25deg);animation:none}
+.glyph-risk-needle.risk-high::before{transform:translateX(-50%) rotate(80deg);animation:none}
+@keyframes bbNeedle{
+  0%,100%{transform:translateX(-50%) rotate(-35deg)}
+  50%{transform:translateX(-50%) rotate(25deg)}
+}
+/* چشمک وتو — veto blink */
+.glyph-veto-blink::before,.glyph-veto-blink::after{
+  content:"";position:absolute;left:5px;top:1px;width:2px;height:10px;border-radius:1px;
+  background:currentColor;animation:bbBlink 1.15s steps(2,end) infinite;
+}
+.glyph-veto-blink::before{transform:rotate(45deg)}
+.glyph-veto-blink::after{transform:rotate(-45deg)}
+@keyframes bbBlink{0%,60%{opacity:1}61%,100%{opacity:.25}}
+/* نقطهٔ ثابت — quiet/unknown */
+.glyph-dot::before{
+  content:"";position:absolute;left:3px;top:3px;width:5px;height:5px;border-radius:50%;
+  background:currentColor;opacity:.8;
+}
+.bb-sem-panel{
+  border:1px solid currentColor;border-radius:16px;padding:12px 13px;
+  display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.03);
+}
+.bb-sem-panel .bb-sem-badge{font-size:12px;padding:6px 10px}
+.bb-sem-panel .bb-sem-label{font-size:12px}
+@media (prefers-reduced-motion:reduce){
+  .bb-glyph::before,.bb-glyph::after{animation:none!important}
+}
