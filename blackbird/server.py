@@ -206,23 +206,31 @@ def _analysis(engine=None) -> dict:
     """تحلیل صادقانه: هیچ عدد بازاری جعل نمی‌شود."""
     _provider = getattr(STATE.get("hub"), "provider", None)
     live_provider = isinstance(_provider, VercelFeedProvider)
-    detail = ("هیچ عدد بازاری جعل نشده است. این داشبورد با SyntheticProvider "
-              "کار می‌کند؛ مسیر اجرای زنده (Bybit/Binance) در run_live است.")
+    detail = "منشأ و زنده‌بودن داده هنوز از وضعیت موتور تأیید نشده است؛ تا دریافت وضعیت معتبر، آن را live یا synthetic فرض نکنید."
     supplementary = [
-        "داده: SyntheticProvider (Paper)",
-        "برای داده واقعی، مسیر run_live با فید bybit/binance",
-        "در حالت live، کلید API الزامی است",
+        "منشأ داده: نامشخص",
+        "وضعیت live/stale: تأییدنشده",
+        "حساب و اجرای سفارش در این داشبورد Paper-only است",
     ]
     if engine and engine.get("available"):
         data_source = "engine:" + str(engine.get("feed") or "unknown")
         summary = "دادهٔ بازار از موتور مهندسی (فید: %s) است." % (engine.get("feed") or "نامشخص")
         if engine.get("_live_public"):
             summary = "دادهٔ بازار زندهٔ عمومی بدون کلید است (فید: %s)؛ حساب فقط Paper است." % (engine.get("feed") or "نامشخص")
-            detail = ("قیمت از منبع عمومی واقعی خوانده شده (بدون کلید API)؛ "
+            detail = ("وضعیت موتور، فید عمومی واقعی را تأیید کرده است؛ "
                       "هیچ عددی جعل نشده و اجرای معامله فقط Paper است.")
             supplementary = [
                 "داده: فید عمومی زنده (بدون کلید API)",
                 "حساب و چرخه‌ها فقط Paper هستند؛ معاملهٔ زنده انجام نمی‌شود",
+            ]
+        else:
+            _reported_feed = str(engine.get("feed") or "نامشخص")
+            detail = ("موتور منبع «%s» را گزارش کرده، اما پرچم تأیید live در snapshot موجود نیست؛ "
+                      "بنابراین زنده‌بودن یا کهنگی داده از این snapshot قابل اثبات نیست." % _reported_feed)
+            supplementary = [
+                "منشأ گزارش‌شده توسط موتور: " + _reported_feed,
+                "وضعیت live/stale: تأییدنشده",
+                "حساب و اجرای سفارش در این داشبورد Paper-only است",
             ]
     elif engine and engine.get("_live_attempted"):
         data_source = "no-data"

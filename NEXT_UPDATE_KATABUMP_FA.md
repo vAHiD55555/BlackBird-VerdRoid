@@ -1,6 +1,7 @@
 # آپدیت ادامه کار — Katabump / BlackBird
 
-**Branch:** `gpt-6/katabump-audit-stabilization`  
+**Branch جاری:** `gpt-6/core-reliability`  
+**Branch پایه:** `gpt-6/katabump-audit-stabilization`  
 **Base:** `GPT-Advanced` @ `b1f5d17f105adab9ad07daadc9b275d6714e8359`
 
 ## وضعیت
@@ -62,3 +63,13 @@
 - بسته ZIP دارای فایل `.env` نمونه با مقادیر placeholder است؛ هنگام استقرار نباید روی `.env` واقعی Katabump نوشته شود. بکاپ `.env` و `var/` لازم است.
 - بخش گزارش جامع در داشبورد اصلی و نمای موبایل (/mobile) در دسترس است.
 - CI نهایی روی commit `71f243399961def45244fe6c1240d13b0a693c5e`: compile موفق و 261 تست موفق؛ بسته staging نیز با موفقیت ساخته و integrity-check شد.
+
+
+## پیشرفت مرحله بهبود هسته — 2026-12-20
+- شاخه کاری مستقل `gpt-6/core-reliability` از شاخه گزارش/استقرار ساخته شد؛ production و master دست‌نخورده‌اند.
+- اصلاح تناقض provenance داشبورد: اگر موتور نام فید را گزارش کند اما وضعیت `_live_public` تأیید نشده باشد، داشبورد دیگر داده را Synthetic یا Live اعلام نمی‌کند؛ وضعیت live/stale را «تأییدنشده» می‌نویسد.
+- تست رگرسیون برای این حالت افزوده شد؛ CI این شاخه باید پس از push سبز شود.
+- آخرین baseline پیش از این تغییرات: CI موفق، compile موفق و 261 تست در 6.884 ثانیه.
+- خبرخوان فارسی به‌عنوان نقص شناخته‌شده ثبت شد و عمداً برای مرحله مستقل بعدی کنار گذاشته شد. ترجمه نباید مانع نمایش متن اصلی خبر شود.
+- اولویت‌های بعدی: feed freshness/last tick، گیت edge خالص پس از هزینه، تطبیق ledger و equity، تحلیل تکرار SELL/time-exit، تفکیک runner/engine/journal heartbeat، و رفع timeout تست HTTP در محیط محلی.
+- Paper-only حفظ می‌شود؛ هیچ مجوز یا مسیر Live Trading اضافه نشده است.
