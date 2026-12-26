@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -47,17 +48,31 @@ class PaperBroker:
             return
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
-            self.cash = float(d.get("cash", self.cash))
-            self.qty = float(d.get("qty", 0.0))
-            self.entry = float(d.get("entry", 0.0))
-            self.opened = float(d.get("opened", 0.0))
-            self.fees = float(d.get("fees", 0.0))
-            self.realized_pnl = float(d.get("realized_pnl", self.realized_pnl))
-            self.trades = int(d.get("trades", self.trades))
-            self.wins = int(d.get("wins", self.wins))
-            self.initial_balance = float(d.get("initial_balance", self.initial_balance))
-        except (json.JSONDecodeError, OSError, ValueError):
-            pass   # فایل خراب → شروع تازه با موجودی اولیه
+            if not isinstance(d, dict):
+                raise ValueError("state root must be an object")
+            required = {"cash", "qty", "entry", "opened", "fees", "trades", "wins", "initial_balance"}
+            if not required.issubset(d):
+                raise ValueError("required broker state fields are missing")
+            values = {
+                "cash": float(d["cash"]), "qty": float(d["qty"]),
+                "entry": float(d["entry"]), "opened": float(d["opened"]),
+                "fees": float(d["fees"]),
+                "realized_pnl": float(d.get("realized_pnl", self.realized_pnl)),
+                "initial_balance": float(d["initial_balance"]),
+            }
+            if not all(math.isfinite(v) for v in values.values()):
+                raise ValueError("non-finite broker state")
+            trades, wins = int(d["trades"]), int(d["wins"])
+            if (values["cash"] < 0 or values["fees"] < 0 or values["initial_balance"] <= 0
+                    or trades < 0 or wins < 0 or wins > trades
+                    or (abs(values["qty"]) > 1e-12 and values["entry"] <= 0)):
+                raise ValueError("broker state invariant failed")
+            self.cash, self.qty, self.entry = values["cash"], values["qty"], values["entry"]
+            self.opened, self.fees = values["opened"], values["fees"]
+            self.realized_pnl, self.initial_balance = values["realized_pnl"], values["initial_balance"]
+            self.trades, self.wins = trades, wins
+        except (json.JSONDecodeError, OSError, ValueError, TypeError) as exc:
+            raise LiveError("Paper broker state is corrupt; refusing to reset the account.") from exc
 
     def _save(self) -> None:
         if not self.path:
@@ -110,12 +125,13 @@ class PaperBroker:
         self._save()
         return order
 
-    def close(self, qty: float, mark: float, reason: str) -> float:
-        """بستن پوزیشن باز و برگرداندن سود/زیان واقعی‌شده."""
+    def close(self, qty: float, mark: float, reason: str, *, maker: bool = False) -> float:
+        """بستن پوزیشن؛ فقط خروج هدفِ limit با maker=True کارمزد Maker دارد."""
         if self.qty == 0:
             return 0.0
         q = min(abs(qty), abs(self.qty))
-        fee = q * mark * (self.maker_fee)
+        fee_rate = self.maker_fee if maker else self.taker_fee
+        fee = q * mark * fee_rate
         if self.qty > 0:   # بلند → فروش برای بستن
             pnl = (mark - self.entry) * q - fee
             self.cash += q * mark - fee
@@ -129,11 +145,12 @@ class PaperBroker:
         return pnl
 
     # ---------- P&L و آمار ----------
-    def record_trade(self, pnl: float) -> None:
-        self.realized_pnl += float(pnl)
+    def record_trade(self, pnl: float | None) -> None:
         self.trades += 1
-        if pnl > 0:
-            self.wins += 1
+        if pnl is not None:
+            self.realized_pnl += float(pnl)
+            if pnl > 0:
+                self.wins += 1
         self._save()
 
     @property
