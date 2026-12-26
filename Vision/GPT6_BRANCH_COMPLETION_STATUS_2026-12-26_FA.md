@@ -16,7 +16,7 @@
 |---|---|---|
 | `gpt-6/katabump-audit-stabilization` | `422d695a2921dd552b3137f2b6ef063a9a12530e` | CI موفق: کامپایل، ۲۶۲ تست و ساخت بستهٔ staging. PR #6 اصلاحات core-reliability در این شاخه ادغام شده؛ روی master ادغام نشده و استقرار نشده است. |
 | `gpt-6/core-reliability` | `1fb78c2b110ecb913cea281e2e52652a71820a64` | PR #6 در شاخهٔ Katabump ادغام شده؛ شاخهٔ مستقل اکنون خط کاری قدیمی‌تر است. |
-| `gpt-6/blackbird-continuation` | `aa53ea74eee808a8570b57c03b95ce6712a36363` | PR #5 باز و Draft. CI جدید اضافه شد؛ کامپایل و ۲۲۷ تست موفق در ۶٫۷۸۶ ثانیه (Actions run #51919543519). |
+| `gpt-6/blackbird-continuation` | `95b668fc906571cab944bec72390e0b8f52d0ae3` | PR #5 باز و Draft. CI جدید اضافه شد و سپس گارد اجرای مستقیم اصلاح شد: الزام پیشنهاد تازهٔ Constitution + تأیید Beta + وتوی Gamma، تطبیق fingerprint و اندازه، تطبیق بروکر/Tracker، Inspector مستقل و حسابداری fee/funding. کامپایل و ۲۵۱ تست موفق در ۸٫۹۷۰ ثانیه (Actions run #51920089704). PR #5 همچنان Draft است. |
 | `gpt-6/forex-paper-readiness` | `ee2e2870cd01485bff5e3defec42fb9d43d08fbe` | PR #7 باز و Draft. کامپایل و ۲۲۵ تست موفق؛ خط فارکس پیش‌فرض خاموش و فقط Paper است. |
 | `gpt-6/edge-efficiency-paper-current` | `3507c1569db8f260b8b0bc371f59cb2cb627f6b3` | CI بستهٔ staging موفق؛ کامپایل و ۲۷۴ تست موفق. PR ندارد؛ نتیجهٔ Paper و walk-forward هنوز لازم است. |
 | `gpt-6/edge-efficiency-paper` | `9198ba6fc43630b0fc0bc21228cf7df79ec0b26d` | شاخهٔ قدیمی‌تر و با شاخهٔ current واگرا؛ برای ادامه، current خط مرجع مناسب‌تری است. هیچ ادغامی انجام نشود. |
