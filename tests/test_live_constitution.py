@@ -122,6 +122,54 @@ class LiveConstitutionTests(unittest.TestCase):
         self.assertEqual(alpha.snapshot()["rules_engine"], "constitution")
         self.assertEqual(alpha.snapshot()["rules_error"], "")
 
+    def test_execute_reloads_external_position_and_does_not_double_open(self):
+        from blackbird.live.brokers.paper import PaperBroker
+        from blackbird.live.state import Store
+        from blackbird.live.tracker import Tracker
+        from blackbird.models import Order
+        alpha = self._alpha()
+        prepared = alpha.prepare()
+        self.assertIsNotNone(prepared)
+        pid = prepared["id"]
+        proposal = prepared["proposal"]
+        external_broker = PaperBroker(
+            alpha.cfg.balance, path=alpha.cfg.var_dir / "broker_paper.json")
+        external_store = Store(alpha.cfg)
+        order = Order(symbol=proposal.symbol, side=proposal.side,
+                      quantity=0.01, price=proposal.entry, maker=True)
+        fees_before = external_broker.fees
+        external_broker.submit(order)
+        entry_fee = external_broker.fees - fees_before
+        external_tracker = Tracker(alpha.cfg, external_store, external_broker)
+        external_tracker.register(proposal, order, "external-order",
+                                  entry_fee=entry_fee, proposal_id=pid)
+        external_store.note_trade_opened(time.time())
+        external_store.save()
+        alpha.spool.put("decisions", {
+            "id": pid, "approved": True, "risk_multiplier": 1.0,
+        })
+        alpha.spool.put("verdicts", {
+            "id": pid, "allow": True, "checks": {"paper": {"ok": True}},
+        })
+
+        result = alpha.execute(pid)
+        self.assertIsNone(result)
+        self.assertAlmostEqual(alpha.broker.qty, 0.01, places=8)
+        self.assertEqual(alpha.store._open["proposal_id"], pid)
+
+    def test_proposal_binds_constitution_and_risk_overlay(self):
+        from blackbird.cores.core_alpha import constitution_fingerprint
+        alpha = self._alpha()
+        alpha.bank.select = lambda regime: None
+        prep = alpha.prepare()
+        self.assertIsNotNone(prep)
+        payload = alpha.spool.get("proposals", prep["id"])
+        self.assertEqual(payload["constitution_version"], prep["rules"].constitution_version)
+        self.assertEqual(payload["constitution_fingerprint"], constitution_fingerprint(prep["rules"]))
+        self.assertAlmostEqual(payload["risk_overlay"], prep["risk_overlay"])
+        self.assertGreater(payload["risk_overlay"], 0.0)
+        self.assertLessEqual(payload["risk_overlay"], 1.0)
+
     def test_changing_constitution_parameter_changes_live_decision(self):
         target = self._temp_constitution()
         self._patch_constitution_path(target)
