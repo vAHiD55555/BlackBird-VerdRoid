@@ -194,3 +194,11 @@ BlackBird paper balance:
 - The line stays off by default (`BLACKBIRD_FOREX_ENABLED=0`). To turn it on
   for paper only: `BLACKBIRD_FOREX_ENABLED=1` and
   `BLACKBIRD_FOREX_BALANCE=100`.
+
+
+## وضعیت تأییدشدهٔ نهایی — ۲۰۲۶-۱۲-۲۶
+- آخرین SHA شاخه: `ee2e2870cd01485bff5e3defec42fb9d43d08fbe`.
+- GitHub Actions run #51024548069: کامپایل موفق، ۲۲۵ تست موفق؛ بررسی syntax جاوااسکریپت نیز موفق.
+- PR #7 همچنان باز و Draft است و به شاخهٔ `integration/live-paper-dashboard` وابسته است.
+- این نتیجه فقط تست‌های آفلاین را تأیید می‌کند. دسترسی واقعی Biquote از میزبان، منبع دوم، کمیسیون/لغزش/swap، pip value و walk-forward هنوز تأیید نشده‌اند.
+- بنابراین خط فارکس همچنان پیش‌فرض خاموش (`BLACKBIRD_FOREX_ENABLED=0`) و فقط Paper می‌ماند؛ آمادهٔ استقرار یا پذیرش نهایی نیست.
