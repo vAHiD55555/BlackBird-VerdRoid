@@ -94,9 +94,11 @@ def _load_intents(cfg: LiveConfig) -> dict:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError, ValueError):
-        return {}
+        if not isinstance(data, dict) or not data:
+            raise ValueError("idempotency state root must be a non-empty object")
+        return data
+    except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+        raise RuntimeError("trader idempotency state is corrupt") from exc
 
 
 def _save_intents(cfg: LiveConfig, data: dict) -> None:
@@ -353,6 +355,111 @@ def _validate_paper_only(cfg: LiveConfig, body: dict) -> Optional[dict]:
     return None
 
 
+def _validate_core_approval(cfg: LiveConfig, body: dict, spool: Spool, *,
+                            broker, mark: float, size: float,
+                            now: float) -> dict:
+    """Require a fresh Constitution proposal plus Beta approval and Gamma veto clearance."""
+    proposal_id = str(body.get("proposal_id") or "").strip()
+    if not proposal_id or len(proposal_id) > 200:
+        return _reject("CORE_APPROVAL_REQUIRED", "A Core proposal_id is required; direct strategy intents are not executable.")
+    proposal_data = spool.get("proposals", proposal_id)
+    decision = spool.get("decisions", proposal_id)
+    verdict = spool.get("verdicts", proposal_id)
+    if spool.get("orders", proposal_id) is not None:
+        return _reject("PROPOSAL_ALREADY_EXECUTED", "This Core proposal already has an execution record.")
+    if not all(isinstance(x, dict) for x in (proposal_data, decision, verdict)):
+        return _reject("CORE_APPROVAL_REQUIRED", "The matching Core proposal, Beta decision, and Gamma verdict must all exist.")
+
+    def fresh(record: dict, max_age: float) -> bool:
+        ts = _num(record.get("ts"))
+        return ts is not None and ts <= now + 5.0 and now - ts <= max_age
+
+    if not fresh(proposal_data, 180.0):
+        return _reject("CORE_PROPOSAL_STALE", "The Core proposal is missing a valid timestamp or has expired.")
+    if not fresh(decision, 2.0):
+        return _reject("CORE_DECISION_STALE", "The Beta decision exceeded Core's 2-second execution window.")
+    if not fresh(verdict, 180.0):
+        return _reject("CORE_VERDICT_STALE", "The Gamma verdict is missing a valid timestamp or has expired.")
+    if str(proposal_data.get("scout") or "") != "constitution":
+        return _reject("CONSTITUTION_REQUIRED", "Only proposals produced by ConstitutionEngine may be executed.")
+    if decision.get("approved") is not True:
+        return _reject("CORE_REJECTED", "Beta did not approve this proposal.")
+    if verdict.get("allow") is not True:
+        return _reject("CORE_VETO", "Gamma vetoed this proposal.")
+    checks = verdict.get("checks")
+    if not isinstance(checks, dict) or not checks:
+        return _reject("CORE_VETO", "Gamma verdict has no auditable safety checks.")
+    if any(not isinstance(item, dict) or item.get("ok") is not True for item in checks.values()):
+        return _reject("CORE_VETO", "At least one Gamma safety check is not explicitly green.")
+
+    symbol = normalize_symbol(proposal_data.get("symbol"))
+    side_raw = str(proposal_data.get("side") or "").strip().lower()
+    side = Side.BUY if side_raw in ("buy", "long") else (Side.SELL if side_raw in ("sell", "short") else None)
+    entry, stop, target = (_num(proposal_data.get(k)) for k in ("entry", "stop", "target"))
+    if (not symbol or side is None or entry is None or entry <= 0 or stop is None or stop <= 0
+            or target is None or target <= 0):
+        return _reject("CORE_PROPOSAL_INVALID", "Core proposal has invalid symbol, side, entry, stop, or target.")
+
+    requested_symbol = normalize_symbol(body.get("symbol"))
+    requested_side = str(body.get("side") or "").strip().lower()
+    requested_strategy = str(body.get("strategy_id") or "").strip()
+    proposal_strategy = str(proposal_data.get("strategy") or "").strip()
+    if requested_symbol != symbol or requested_side != side.value.lower():
+        return _reject("PROPOSAL_MISMATCH", "Intent symbol/side does not match the approved Core proposal.")
+    if requested_strategy != proposal_strategy:
+        return _reject("PROPOSAL_MISMATCH", "Intent strategy does not match the approved Core proposal.")
+
+    def same_price(request_value, trusted_value) -> bool:
+        if request_value is None:
+            return True
+        value = _num(request_value)
+        return value is not None and abs(value - trusted_value) <= max(1e-8, abs(trusted_value) * 1e-8)
+
+    if not same_price(body.get("entry"), entry):
+        return _reject("PROPOSAL_MISMATCH", "Intent entry differs from the approved Core proposal.")
+    if not same_price(body.get("stop"), stop) or not same_price(body.get("target"), target):
+        return _reject("PROPOSAL_MISMATCH", "Intent stop/target differs from the approved Core proposal.")
+    if abs(mark - entry) / entry > max(0.0, float(cfg.slip_buffer)) + 1e-12:
+        return _reject("CORE_PROPOSAL_STALE", "Market price moved beyond the configured execution buffer.")
+
+    risk_multiplier = _num(decision.get("risk_multiplier"))
+    if risk_multiplier is None or not 0.0 <= risk_multiplier <= 1.0:
+        return _reject("CORE_DECISION_INVALID", "Beta risk_multiplier must be finite and within [0, 1].")
+    try:
+        from ..cores.core_alpha import (load_constitution_engine,
+                                         constitution_fingerprint)
+        base_rules = load_constitution_engine()
+        overrides = {}
+        if proposal_strategy:
+            strategy = StrategyBank(cfg).get(proposal_strategy)
+            if strategy is None:
+                return _reject("STRATEGY_UNKNOWN", "The strategy attached to the Core proposal is no longer registered.")
+            overrides = {k: v for k, v in (strategy.params or {}).items() if k in base_rules.params}
+        rules = load_constitution_engine(overrides=overrides)
+        if (_num(proposal_data.get("constitution_version")) != rules.constitution_version
+                or proposal_data.get("constitution_fingerprint") != constitution_fingerprint(rules)):
+            return _reject("CONSTITUTION_CHANGED",
+                           "The active Constitution or effective strategy parameters changed after proposal creation.")
+        risk_overlay = _num(proposal_data.get("risk_overlay"))
+        if risk_overlay is None or not 0.0 < risk_overlay <= 1.0:
+            return _reject("CORE_PROPOSAL_INVALID", "Core proposal has no valid risk overlay.")
+        risk_multiplier = min(risk_multiplier, risk_overlay)
+        prop = Proposal(scout="constitution", side=side, symbol=symbol,
+                        entry=float(entry), stop=float(stop), target=float(target),
+                        rationale=str(proposal_data.get("rationale") or "Core-approved proposal"),
+                        confidence=float(_num(proposal_data.get("confidence")) or 0.5))
+        equity = float(broker.equity(mark))
+        max_size = float(rules.size(prop, equity, risk_multiplier))
+    except Exception as exc:
+        return _reject("CONSTITUTION_INVALID", f"Constitution or strategy validation failed closed: {type(exc).__name__}.")
+    if max_size <= 0 or size > max_size + max(1e-9, max_size * 1e-9):
+        return _reject("CONSTITUTION_SIZE_EXCEEDED",
+                       f"Requested size exceeds Constitution-approved maximum ({max_size:.8f}).")
+    return {"proposal_id": proposal_id, "proposal": prop, "rules": rules,
+            "risk_multiplier": risk_multiplier, "strategy_id": proposal_strategy,
+            "max_size": max_size}
+
+
 def submit_intent(cfg: LiveConfig, body: Any, *, actor: str = "",
                   server_halted: bool = False, now: Optional[float] = None) -> dict:
     """Validate and execute one paper trade intent. Fail closed on every check."""
@@ -366,7 +473,11 @@ def submit_intent(cfg: LiveConfig, body: Any, *, actor: str = "",
     key = key.strip()
 
     with _intent_lock(Path(cfg.var_dir)):
-        intents = _load_intents(cfg)
+        try:
+            intents = _load_intents(cfg)
+        except RuntimeError:
+            return _reject("IDEMPOTENCY_STATE_CORRUPT",
+                           "Trader idempotency ledger is corrupt; no order was submitted.")
         if key in intents:
             prior = intents[key]
             if isinstance(prior, dict):
@@ -378,13 +489,26 @@ def submit_intent(cfg: LiveConfig, body: Any, *, actor: str = "",
         intents[key] = {"ok": False, "accepted": False, "code": "DUPLICATE",
                         "reason": "This idempotency_key was already processed.",
                         "message": "This idempotency_key was already processed."}
-        _save_intents(cfg, intents)
+        try:
+            _save_intents(cfg, intents)
+        except OSError:
+            return _reject("IDEMPOTENCY_STATE_WRITE_FAILED",
+                           "Could not persist the idempotency guard; no order was submitted.")
 
         response = _process_intent(cfg, body, key=key, actor=actor,
                                    server_halted=server_halted, now=now)
-        intents = _load_intents(cfg)
-        intents[key] = dict(response)
-        _save_intents(cfg, intents)
+        try:
+            intents = _load_intents(cfg)
+            intents[key] = dict(response)
+            _save_intents(cfg, intents)
+        except Exception:
+            try:
+                from .spool import Spool
+                Spool(cfg).set_halt("trader idempotency persistence failed after intent processing")
+            except Exception:
+                pass
+            response = dict(response)
+            response["idempotency_persisted"] = False
         return response
 
 
@@ -434,18 +558,24 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
     target = _num(body.get("target")) if body.get("target") is not None else None
     if body.get("target") is not None and (target is None or target <= 0):
         return _reject("INVALID_INTENT", "target must be a positive number when provided.")
+    if action == "open" and (stop is None or stop <= 0):
+        return _reject("INVALID_INTENT", "stop is required and must be positive for open.")
 
     broker = _paper_broker(cfg)
     store = Store(cfg)
     store.roll_day()
     ctx = engine_context(cfg)
     spool = Spool(cfg)
+    if not Tracker(cfg, store, broker).reconcile():
+        return _reject("STATE_RECONCILIATION_REQUIRED",
+                       "Broker and tracker state disagree; execution is halted for manual reconciliation.")
     snapshot_mode = str(ctx.get("mode") or "").strip().lower()
     if snapshot_mode and snapshot_mode != "paper":
         return _reject("LIVE_FORBIDDEN", f"Engine mode is {snapshot_mode}, not paper.")
 
-    if server_halted or store.state.halted or ctx["kill_switch"] or spool.halt_reason():
-        return _reject("KILL_SWITCH", "Core kill switch or halt is active; intent refused.")
+    if action == "open" and (server_halted or store.state.halted
+                             or ctx["kill_switch"] or spool.halt_reason()):
+        return _reject("KILL_SWITCH", "Core kill switch or halt is active; new entry refused.")
 
     meta = store._open if isinstance(store._open, dict) else {}
     if action == "close":
@@ -459,13 +589,27 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
     resolved = resolve_mark(cfg, mark_symbol, ctx)
     mark = resolved["price"] if resolved["fresh"] else None
 
-    if mark is not None:
+    if mark is not None and action == "open":
+        from .inspector import IndependentInspector
+        audit = IndependentInspector(cfg).inspect(mark)
+        if not audit.get("ok"):
+            reason = "Independent Inspector blocked entry"
+            store.halt(reason)
+            spool.set_halt(reason)
+            return _reject("INSPECTOR_VETO",
+                           "; ".join(audit.get("reasons", [])[:3]) or reason)
+        try:
+            from ..cores.core_alpha import load_constitution_engine
+            guard_rules = load_constitution_engine()
+        except Exception as exc:
+            return _reject("CONSTITUTION_INVALID",
+                           f"Constitution validation failed closed: {type(exc).__name__}.")
         guard_account = Account(
             equity=float(store.state.equity),
             start_of_day_equity=float(store.state.start_of_day_equity),
             peak_equity=float(store.state.peak_equity),
-            daily_loss_limit=float(cfg.daily_loss_limit),
-            total_loss_limit=float(cfg.total_loss_limit),
+            daily_loss_limit=float(guard_rules.params["daily_loss_limit"]),
+            total_loss_limit=float(guard_rules.params["total_loss_limit"]),
             halted=bool(store.state.halted),
         )
         ks = KillSwitch(guard_account)
@@ -481,11 +625,18 @@ def _process_intent(cfg: LiveConfig, body: dict, *, key: str, actor: str,
         return _reject("STALE_DATA", f"Market data for {mark_symbol} is missing or stale; intent refused.")
 
     if action == "open":
+        authorization = _validate_core_approval(cfg, body, spool, broker=broker,
+                                                mark=mark, size=size, now=now)
+        if authorization.get("accepted") is False:
+            return authorization
+        core_prop = authorization["proposal"]
         return _open_position(cfg, body, broker=broker, store=store, spool=spool,
                               ctx=ctx, mark=mark, key=key, actor=actor,
-                              symbol=symbol, side=side, size=size, stop=stop,
-                              target=target, entry_req=entry_req, technique_id=technique_id,
-                              strategy_id=strategy_id, reason=reason, now=now)
+                              symbol=core_prop.symbol, side=core_prop.side.value.lower(),
+                              size=size, stop=core_prop.stop, target=core_prop.target,
+                              entry_req=core_prop.entry, technique_id=technique_id,
+                              strategy_id=authorization["strategy_id"], reason=reason,
+                              now=now, authorization=authorization)
     return _close_position(cfg, body, broker=broker, store=store, spool=spool,
                            ctx=ctx, mark=mark, key=key, actor=actor,
                            symbol=symbol, side=side, size=size,
@@ -497,7 +648,9 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
                    mark: float, key: str, actor: str, symbol: str, side: str,
                    size: float, stop: Optional[float], target: Optional[float],
                    entry_req: Optional[float], technique_id: str, strategy_id: str,
-                   reason: str, now: float) -> dict:
+                   reason: str, now: float, authorization: dict) -> dict:
+    core_prop = authorization["proposal"]
+    params = authorization["rules"].params
     if abs(broker.qty) > 1e-12:
         return _reject("POSITION_EXISTS", "A paper position is already open; close it first.")
     if stop is None or stop <= 0:
@@ -519,43 +672,48 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
     equity = float(broker.equity(mark))
     st = store.state
     rl = RiskLimits()
-    if st.trades_today >= int(cfg.max_trades_day):
-        return _reject("RISK_LIMIT", f"Daily trade cap reached ({cfg.max_trades_day}).")
-    if st.last_trade_ts and (now - float(st.last_trade_ts)) < float(cfg.cooldown_sec):
-        return _reject("RISK_LIMIT", f"Cooldown active ({cfg.cooldown_sec}s after last trade).")
+    if st.trades_today >= int(params["max_trades_day"]):
+        return _reject("RISK_LIMIT", f"Daily trade cap reached ({params['max_trades_day']}).")
+    if st.last_trade_ts and (now - float(st.last_trade_ts)) < float(params["cooldown_sec"]):
+        return _reject("RISK_LIMIT", f"Cooldown active ({params['cooldown_sec']}s after last trade).")
     notional = size * exec_price
     if notional < float(rl.min_notional_usd):
         return _reject("RISK_LIMIT", f"Notional {notional:.2f} is below minimum {rl.min_notional_usd:.2f}.")
-    max_symbol_notional = equity * float(cfg.max_position_fraction)
+    max_symbol_notional = equity * float(params["max_position_fraction"])
     if notional > max_symbol_notional:
         return _reject("RISK_LIMIT", f"Notional {notional:.2f} exceeds max position {max_symbol_notional:.2f}.")
     max_exposure_notional = equity * float(rl.max_symbol_exposure_pct)
     if notional > max_exposure_notional:
         return _reject("RISK_LIMIT", f"Notional {notional:.2f} exceeds symbol exposure cap {max_exposure_notional:.2f}.")
     risk = size * abs(exec_price - stop)
-    risk_cap = equity * float(cfg.risk_per_trade)
+    risk_cap = equity * float(params["risk_per_trade"])
     if risk > risk_cap:
         return _reject("RISK_LIMIT", f"Trade risk {risk:.2f} exceeds per-trade cap {risk_cap:.2f}.")
 
     order_side = Side.BUY if side == "buy" else Side.SELL
     order = Order(symbol=symbol, side=order_side, quantity=size,
                   price=exec_price, maker=True)
+    fees_before = getattr(broker, "fees", None)
     try:
         order = broker.submit(order)
     except (LiveError, ValueError) as exc:
         return _reject("RISK_LIMIT", f"Paper broker rejected the order: {exc}")
 
     order_id = f"trd-{int(now * 1000)}-{uuid.uuid4().hex[:8]}"
-    prop = Proposal(scout="trader_api", side=order_side, symbol=symbol,
-                    entry=exec_price, stop=stop,
-                    target=float(target) if target is not None else 0.0,
-                    rationale=reason or "trader intent", confidence=0.5)
-    Tracker(cfg, store, broker).register(prop, order, order_id, strategy_id or None)
+    prop = core_prop
+    fees_after = getattr(broker, "fees", None)
+    entry_fee = (float(fees_after) - float(fees_before)
+                 if fees_before is not None and fees_after is not None else None)
+    Tracker(cfg, store, broker).register(
+        prop, order, order_id, strategy_id or None, entry_fee=entry_fee,
+        proposal_id=str(authorization.get("proposal_id") or ""))
     store.note_trade_opened(now)
     store.mark(broker.equity(mark))
     store.save()
     try:
         spool.put("orders", {
+            "id": str(authorization.get("proposal_id") or order_id),
+            "proposal_id": str(authorization.get("proposal_id") or ""),
             "symbol": order.symbol, "side": order.side.value,
             "qty": order.quantity, "price": order.price,
             "filled": order.filled, "broker": broker.name,
@@ -569,14 +727,17 @@ def _open_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         "symbol": symbol, "side": side, "stop": stop,
         "target": target, "technique_id": technique_id,
         "reason": reason, "idempotency_key": key,
-        "actor": actor, "source": "trader_api",
+        "actor": actor, "source": "trader_api_core_approved",
+        "proposal_id": authorization["proposal_id"],
+        "constitution_version": authorization["rules"].constitution_version,
+        "risk_multiplier": authorization["risk_multiplier"],
     })
     return {
         "ok": True, "accepted": True, "order_id": order_id,
         "message": "Paper open accepted.",
         "action": "open", "symbol": symbol, "side": side,
         "size": size, "entry": exec_price, "stop": stop, "target": target,
-        "technique_id": technique_id,
+        "technique_id": technique_id, "proposal_id": authorization["proposal_id"],
     }
 
 
@@ -607,39 +768,65 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
     target_val = float(meta.get("target") or 0.0)
     risk_unit = float(meta.get("risk") or abs(open_entry - stop_val) * open_qty or 1e-9)
 
+    from .accounting import funding_cost_for_close
+    fees_before = getattr(broker, "fees", None)
+    swaps_before = getattr(broker, "swaps", None)
     try:
-        pnl = float(broker.close(open_qty, mark, reason or "trader_close"))
+        pnl_after_exit_costs = float(broker.close(open_qty, mark, reason or "trader_close"))
     except (LiveError, ValueError) as exc:
         return _reject("RISK_LIMIT", f"Paper broker close failed: {exc}")
-    broker.record_trade(pnl)
+    fees_after = getattr(broker, "fees", None)
+    swaps_after = getattr(broker, "swaps", None)
+    exit_fee = (float(fees_after) - float(fees_before)
+                if fees_before is not None and fees_after is not None else None)
+    entry_fee = _num(meta.get("entry_fee"))
+    funding = funding_cost_for_close(broker, open_opened, now, swaps_before, swaps_after)
+    fees_complete = entry_fee is not None and exit_fee is not None
+    accounting_complete = fees_complete and funding is not None
+    pnl = pnl_after_exit_costs - entry_fee if accounting_complete else None
+    fee_total = entry_fee + exit_fee if fees_complete else None
+    if hasattr(broker, "record_trade"):
+        broker.record_trade(pnl)
     trade = ClosedTrade(
         id=str(meta.get("id") or f"close-{int(now * 1000)}"),
         symbol=pos_symbol, side=open_side, qty=open_qty,
         entry=open_entry, exit=float(mark), stop=stop_val, target=target_val,
         opened=float(open_opened), closed=now,
-        r_multiple=round(pnl / max(1e-9, risk_unit), 4),
-        pnl=round(pnl, 6), fee=0.0,
+        r_multiple=round(pnl / max(1e-9, risk_unit), 4) if pnl is not None else None,
+        pnl=round(pnl, 6) if pnl is not None else None,
+        fee=round(fee_total, 8) if fee_total is not None else None,
         reason=reason or "trader_close",
+        funding=round(funding, 8) if funding is not None else None,
+        accounting_complete=accounting_complete,
     )
     store.add_closed(trade)
     store.set_open(None)
     store.mark(broker.equity(mark))
     store.save()
     order_id = f"trd-close-{int(now * 1000)}-{uuid.uuid4().hex[:8]}"
-    try:
-        spool.put("outcomes", {
-            "scout": "trader_api", "correct": pnl > 0, "pnl": pnl,
-            "r": trade.r_multiple, "reason": trade.reason,
-            "strategy": meta.get("strategy") or (strategy_id or None),
-        })
-    except Exception:
-        pass
+    if accounting_complete:
+        try:
+            spool.put("outcomes", {
+                "scout": "trader_api", "correct": pnl > 0, "pnl": pnl,
+                "r": trade.r_multiple, "reason": trade.reason,
+                "strategy": meta.get("strategy") or (strategy_id or None),
+            })
+        except Exception:
+            pass
+    else:
+        reason_text = ("funding settlement crossed but rate is unavailable"
+                       if funding is None else
+                       "trade accounting incomplete: entry or exit fee unavailable")
+        store.halt(reason_text)
+        spool.set_halt(reason_text)
     journal = DiskJournal(cfg, "alpha")
     journal.append("closed", {
         "id": trade.id, "reason": trade.reason, "pnl": pnl,
         "r": trade.r_multiple, "strategy": meta.get("strategy") or (strategy_id or None),
         "symbol": pos_symbol, "side": open_side, "qty": open_qty,
         "entry": open_entry, "exit": float(mark),
+        "fee": trade.fee, "funding": trade.funding,
+        "accounting_complete": trade.accounting_complete,
         "technique_id": technique_id, "idempotency_key": key,
         "actor": actor, "source": "trader_api",
     })
@@ -648,5 +835,7 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         "message": "Paper close accepted.",
         "action": "close", "symbol": pos_symbol, "side": side,
         "size": open_qty, "exit": float(mark), "pnl": pnl,
+        "fee": trade.fee, "funding": trade.funding,
+        "accounting_complete": trade.accounting_complete,
         "technique_id": technique_id,
     }
