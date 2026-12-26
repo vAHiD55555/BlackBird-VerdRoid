@@ -40,8 +40,9 @@ from .lifecycle import BlackBird
 from .live.bank import StrategyBank
 from .live.config import LiveConfig
 from .live.strategy import Strategy
+from .live import trader_api
 from .market import MarketHub, SyntheticProvider
-from .vercel_feed import VercelFeedProvider, is_vercel_environment
+from .vercel_feed import VercelFeedProvider
 from .live.engine_state import read_engine_state as _read_engine_state
 from .models import Account
 
@@ -93,17 +94,18 @@ CFG = LiveConfig.from_env()
 def _initial_market_provider():
     """انتخاب منبع داده در بارگذاری ماژول.
 
-    روی Vercel (بدون موتور دائمی) فید عمومی زندهٔ بدون کلید استفاده می‌شود؛
-    در غیر این صورت رفتار قبلی حفظ می‌شود (Synthetic برای دموی محلی روی داشبورد،
-    و مسیر موتور برای دادهٔ واقعی). ``synthetic`` صریح همیشه سنتتیک می‌ماند.
+    در حالت عملیاتی، فید عمومی زنده و بدون کلید استفاده می‌شود؛
+    Synthetic فقط با تنظیم صریح BLACKBIRD_FEED=synthetic فعال است.
+    اگر همهٔ منابع واقعی شکست بخورند، provider خطا می‌دهد و داشبورد no-data
+    نشان می‌دهد؛ هیچ قیمت ساختگی وارد چرخهٔ Paper نمی‌شود.
     """
     feed_mode = str(getattr(CFG, "feed", "auto") or "auto").strip().lower()
-    if feed_mode != "synthetic" and is_vercel_environment():
-        return VercelFeedProvider(
-            mode=feed_mode,
-            interval=str(getattr(CFG, "interval", "5") or "5"),
-        )
-    return SyntheticProvider(seed=11)
+    if feed_mode == "synthetic":
+        return SyntheticProvider(seed=11)
+    return VercelFeedProvider(
+        mode=feed_mode,
+        interval=str(getattr(CFG, "interval", "5") or "5"),
+    )
 
 
 STATE = {
@@ -296,6 +298,37 @@ def _risk_view(bird: BlackBird) -> dict:
     }
 
 
+def _paper_engine_account_overlay(account: dict) -> dict:
+    """Overlay persisted paper engine account fields onto dashboard accounts.
+
+    Trader API trades update var/broker_paper.json and var/live_state.json.
+    When the dashboard is not in engine-status mode, these files still keep
+    /api/overview account state honest and immediate.
+    """
+    try:
+        broker_path = Path(CFG.var_dir) / "broker_paper.json"
+        if broker_path.exists():
+            b = json.loads(broker_path.read_text(encoding="utf-8"))
+            if isinstance(b, dict):
+                for key in ("cash", "qty", "entry", "realized_pnl", "trades",
+                            "wins", "fees", "initial_balance"):
+                    if key in b:
+                        account[key] = b[key]
+        state_path = Path(CFG.var_dir) / "live_state.json"
+        if state_path.exists():
+            st = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(st, dict):
+                mapping = (("equity", "equity"), ("peak", "peak_equity"),
+                           ("start_of_day", "start_of_day_equity"),
+                           ("halted", "halted"), ("day_key", "day"))
+                for dest, src in mapping:
+                    if st.get(src) is not None:
+                        account[dest] = st[src]
+    except (OSError, ValueError, json.JSONDecodeError):
+        pass
+    return account
+
+
 def _safe(fn, errors: list, label: str):
     try:
         return fn()
@@ -348,6 +381,7 @@ def build_overview(user=None) -> dict:
                 "day_key": bird.account.day_key,
                 "source": "synthetic-paper",
             }
+            _paper_engine_account_overlay(account)
             risk = _risk_view(bird)
             market = {
                 "symbol": data.symbol,
@@ -380,6 +414,7 @@ def build_overview(user=None) -> dict:
                 "day_key": bird.account.day_key,
                 "source": "live-public-paper",
             }
+            _paper_engine_account_overlay(account)
             risk = _risk_view(bird)
             market = {
                 "symbol": live_data.symbol,
@@ -1017,6 +1052,9 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/api/overview", "/api/snapshot"):
             self._json(build_overview(session))
             return
+        if path == "/api/positions":
+            self._json(trader_api.positions_payload(CFG))
+            return
         if path == "/api/strategies":
             with LOCK:
                 self._json(BANK.snapshot())
@@ -1372,6 +1410,17 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
         except ValueError as exc:
             self._json({"ok": False, "error": str(exc)}, 400)
+            return
+
+        if path == "/api/trader/intent":
+            # role user or admin is allowed; anonymous was already rejected.
+            with LOCK:
+                halted = bool(getattr(STATE["bird"].account, "halted", False))
+                result = trader_api.submit_intent(
+                    CFG, body, actor=str(getattr(session, "email", "") or ""),
+                    server_halted=halted,
+                )
+            self._json(result, 200)
             return
 
         if path == "/api/cycle":
@@ -1756,9 +1805,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def _github_redirect_uri(self) -> str:
         configured = (os.environ.get("GITHUB_REDIRECT_URI", "") or "").strip()
+        host = (self.headers.get("X-Forwarded-Host", "") or "").split(",")[0].strip()
+        if not host:
+            host = (self.headers.get("Host", "") or "").split(",")[0].strip()
+        # Keep the callback on the host the user is actually on, so the gate
+        # and session cookies (host-only) stay valid. The configured URI is
+        # only a fallback for local requests without a public Host header.
+        if host and not host.startswith(("localhost", "127.0.0.1")):
+            scheme = "https" if self._is_https() else "http"
+            return f"{scheme}://{host}/api/auth/github/callback"
         if configured:
             return configured
-        host = (self.headers.get("Host", "") or "localhost").split(",")[0].strip() or "localhost"
+        host = host or "localhost"
         scheme = "https" if self._is_https() else "http"
         return f"{scheme}://{host}/api/auth/github/callback"
 

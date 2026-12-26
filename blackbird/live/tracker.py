@@ -39,8 +39,45 @@ class Tracker:
         self.trail_atr = trail_atr
 
     # ---------- باز کردن ----------
+    def reconcile(self) -> bool:
+        """Verify broker and tracker files describe the same single open position."""
+        qty = float(getattr(self.broker, "qty", 0.0) or 0.0)
+        pos = self.store._open if isinstance(self.store._open, dict) else None
+        problem = None
+        if abs(qty) <= 1e-12 and pos is not None:
+            problem = "tracker has an open position but broker is flat"
+        elif abs(qty) > 1e-12 and pos is None:
+            problem = "broker has an open position but tracker metadata is missing"
+        elif abs(qty) > 1e-12 and pos is not None:
+            try:
+                expected_side = "BUY" if qty > 0 else "SELL"
+                pos_side = str(pos.get("side") or "").upper()
+                pos_qty = float(pos.get("qty"))
+                pos_entry = float(pos.get("entry"))
+                broker_entry = float(getattr(self.broker, "entry", 0.0))
+                tolerance = max(1e-8, abs(broker_entry) * 1e-8)
+                if (pos_side != expected_side
+                        or abs(pos_qty - abs(qty)) > max(1e-9, abs(qty) * 1e-8)
+                        or abs(pos_entry - broker_entry) > tolerance
+                        or not str(pos.get("symbol") or "").strip()):
+                    problem = "broker position and tracker metadata do not match"
+            except (TypeError, ValueError):
+                problem = "broker position metadata is invalid"
+        if problem is None:
+            return True
+        reason = "state reconciliation failed: " + problem
+        self.store.halt(reason)
+        try:
+            from .spool import Spool
+            Spool(self.cfg).set_halt(reason)
+        except Exception:
+            pass
+        return False
+
     def register(self, proposal, order, trade_id: str,
-                 strategy_id: Optional[str] = None) -> None:
+                 strategy_id: Optional[str] = None,
+                 entry_fee: Optional[float] = None,
+                 proposal_id: Optional[str] = None) -> None:
         self.store.set_open({
             "id": trade_id,
             "symbol": proposal.symbol,
@@ -54,6 +91,8 @@ class Tracker:
             "strategy": strategy_id,
             "risk": abs(proposal.entry - proposal.stop) * order.quantity,
             "risk_unit": abs(proposal.entry - proposal.stop),
+            "entry_fee": float(entry_fee) if entry_fee is not None else None,
+            "proposal_id": str(proposal_id or trade_id),
             "best": order.price,
         })
 
@@ -114,14 +153,16 @@ class Tracker:
                 if candle.high >= pos["stop"]:
                     exit_price, reason = pos["stop"], "stop"
 
-        # ۳. حد سود → لیمیت (maker)
+        # ۳. حد سود → لیمیت (maker) — هدف اختیاری است (۰ یا None یعنی بدون هدف)
         if exit_price is None and candle is not None:
-            if is_buy:
-                if candle.high >= pos["target"]:
-                    exit_price, reason = pos["target"], "target"
-            else:
-                if candle.low <= pos["target"]:
-                    exit_price, reason = pos["target"], "target"
+            target = pos.get("target")
+            if target:
+                if is_buy:
+                    if candle.high >= target:
+                        exit_price, reason = target, "target"
+                else:
+                    if candle.low <= target:
+                        exit_price, reason = target, "target"
 
         # ۴. توقف زمانی → بازار
         if exit_price is None and pos["bars"] >= self.max_hold_bars:
@@ -139,18 +180,49 @@ class Tracker:
             return None
 
         qty = float(pos["qty"])
-        pnl = self.broker.close(qty, exit_price, reason)
-        if pnl == 0.0:
-            pnl = (exit_price - pos["entry"]) * qty * (1 if is_buy else -1)
+        from .accounting import funding_cost_for_close
+        fees_before = getattr(self.broker, "fees", None)
+        swaps_before = getattr(self.broker, "swaps", None)
+        pnl_after_exit_costs = self.broker.close(
+            qty, exit_price, reason, maker=(reason == "target"))
+        closed_at = time.time()
+        fees_after = getattr(self.broker, "fees", None)
+        swaps_after = getattr(self.broker, "swaps", None)
+        exit_fee = (float(fees_after) - float(fees_before)
+                    if fees_before is not None and fees_after is not None else None)
+        entry_fee = pos.get("entry_fee")
+        funding = funding_cost_for_close(self.broker, pos.get("opened"), closed_at,
+                                         swaps_before, swaps_after)
+        fees_complete = entry_fee is not None and exit_fee is not None
+        accounting_complete = fees_complete and funding is not None
+        pnl = (float(pnl_after_exit_costs) - float(entry_fee)
+               if accounting_complete else None)
+        fee_total = (float(entry_fee) + float(exit_fee)
+                     if fees_complete else None)
         risk = max(1e-9, float(pos.get("risk", 0.0)))
+        if hasattr(self.broker, "record_trade"):
+            self.broker.record_trade(pnl)
         trade = ClosedTrade(
             id=str(pos["id"]), symbol=str(pos["symbol"]), side=str(pos["side"]),
             qty=qty, entry=float(pos["entry"]), exit=float(exit_price),
-            stop=float(pos["stop"]), target=float(pos["target"]),
-            opened=float(pos["opened"]), closed=time.time(),
-            r_multiple=round(pnl / risk, 4), pnl=round(pnl, 6),
-            fee=0.0, reason=reason,
+            stop=float(pos["stop"]), target=float(pos.get("target") or 0.0),
+            opened=float(pos["opened"]), closed=closed_at,
+            r_multiple=round(pnl / risk, 4) if pnl is not None else None,
+            pnl=round(pnl, 6) if pnl is not None else None,
+            fee=round(fee_total, 8) if fee_total is not None else None,
+            reason=reason, funding=round(funding, 8) if funding is not None else None,
+            accounting_complete=accounting_complete,
         )
         self.store.add_closed(trade)
         self.store.set_open(None)
+        if not accounting_complete:
+            reason_text = ("funding settlement crossed but rate is unavailable"
+                           if funding is None else
+                           "trade accounting incomplete: entry or exit fee unavailable")
+            self.store.halt(reason_text)
+            try:
+                from .spool import Spool
+                Spool(self.cfg).set_halt(reason_text)
+            except Exception:
+                pass
         return trade

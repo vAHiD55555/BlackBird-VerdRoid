@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<title>کارنامه و عملکرد — بلک‌برد</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/performance.css?v=__ASSET_VERSION__">
+<link rel="stylesheet" href="/static/onduty.css?v=__ASSET_VERSION__">
+</head>
+<body>
+<div class="perf-shell">
+  <header class="perf-head">
+    <a class="back-btn" href="/mobile" aria-label="بازگشت به داشبورد موبایل">‹ داشبورد</a>
+    <div class="title-wrap">
+      <h1>کارنامه و عملکرد</h1>
+      <p class="subtitle">معاملات بسته‌شده، روند سرمایه و مقایسهٔ ساعات مدل با سیستم</p>
+    </div>
+    <button id="refreshBtn" class="refresh-btn" type="button">تازه‌سازی</button>
+  </header>
+
+  <div class="status-row">
+    <span id="updatedAt" class="pill">آخرین به‌روزرسانی: نامشخص</span>
+    <span id="modePill" class="pill">حالت: نامشخص</span>
+    <span class="pill paper">Paper فقط</span>
+  </div>
+
+  <div id="errorBox" class="error-box hidden" role="alert"></div>
+
+  <main>
+    <section aria-labelledby="summaryTitle">
+      <h2 id="summaryTitle" class="sec-title">خلاصهٔ عملکرد</h2>
+      <div class="cards">
+        <div class="card"><span class="k">سرمایهٔ فعلی</span><b id="sEquity" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">سود/زیان تحقق‌یافته</span><b id="sRealized" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">سود/زیان شناور</span><b id="sFloating" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">تعداد معاملات بسته‌شده</span><b id="sClosed" class="v">نامشخص</b></div>
+        <div class="card"><span class="k">برد / باخت</span><b id="sWinsLosses" class="v">نامشخص</b></div>
+        <div class="card"><span class="k">نرخ برد</span><b id="sWinRate" class="v">نامشخص</b></div>
+        <div class="card"><span class="k">کارمزد پرداختی</span><b id="sFees" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">سقف سرمایه</span><b id="sPeak" class="v ltr">نامشخص</b></div>
+        <div class="card"><span class="k">افت فعلی از سقف</span><b id="sDrawdown" class="v">نامشخص</b></div>
+        <div class="card"><span class="k">بیشترین افت از سقف</span><b id="sMaxDD" class="v">نامشخص</b></div>
+        <div class="card"><span class="k">معاملات امروز / سقف روزانه</span><b id="sTradesToday" class="v">نامشخص</b></div>
+        <div class="card"><span class="k">پوزیشن باز</span><b id="sOpen" class="v">نامشخص</b></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="chartTitle">
+      <h2 id="chartTitle" class="sec-title">نمودار سرمایه و افت سرمایه</h2>
+      <div class="panel">
+        <div class="chart-legend">
+          <span><i class="swatch eq"></i>سرمایه</span>
+          <span><i class="swatch pk"></i>خط سقف</span>
+          <span><i class="swatch dd"></i>افت از سقف</span>
+        </div>
+        <canvas id="equityCanvas" width="800" height="300" role="img" aria-label="نمودار سرمایه در طول زمان همراه خط سقف و افت سرمایه"></canvas>
+        <p id="chartEmpty" class="empty hidden">دادهٔ کافی برای نمودار سرمایه موجود نیست.</p>
+      </div>
+    </section>
+
+    <section class="onduty-card" id="ondutySection" aria-labelledby="ondutyTitle" data-onduty-manual="1">
+      <div class="onduty-head">
+        <h2 id="ondutyTitle" class="onduty-title">مدل کشیک</h2>
+        <span class="onduty-badge" id="ondutyBadge">نامشخص</span>
+      </div>
+      <div class="onduty-body" id="ondutyBody"><p class="onduty-note">در حال خواندن وضعیت کشیک مدل…</p></div>
+    </section>
+
+    <section aria-labelledby="aiTitle">
+      <h2 id="aiTitle" class="sec-title">مقایسهٔ ساعات کار با مدل و سیستم بدون مدل</h2>
+      <div class="panel ai-panel">
+        <div class="runtime-grid">
+          <div><span class="k">کل ساعات اجرای سیستم</span><b id="totalRunning" class="v ltr">نامشخص</b></div>
+          <div><span class="k">ساعات پاسخ‌دهی مدل</span><b id="modelHours" class="v ltr">نامشخص</b></div>
+          <div><span class="k">ساعات فعال معاملاتی</span><b id="activeTradingHours" class="v ltr">نامشخص</b></div>
+        </div>
+        <div class="compare-grid">
+          <div class="side-card ai">
+            <h3>کار با مدل هوش مصنوعی</h3>
+            <div class="row"><span>ساعات فعال</span><b id="aiHours" class="ltr">نامشخص</b></div>
+            <div class="row"><span>تعداد معامله</span><b id="aiTrades" class="">نامشخص</b></div>
+            <div class="row"><span>سود تحقق‌یافته</span><b id="aiPnl" class="ltr">نامشخص</b></div>
+            <div class="row"><span>سود به ازای هر ساعت فعال</span><b id="aiRate" class="ltr">نامشخص</b></div>
+          </div>
+          <div class="side-card sys">
+            <h3>سیستم بدون مدل (قاعده‌محور)</h3>
+            <div class="row"><span>ساعات فعال</span><b id="sysHours" class="ltr">نامشخص</b></div>
+            <div class="row"><span>تعداد معامله</span><b id="sysTrades" class="">نامشخص</b></div>
+            <div class="row"><span>سود تحقق‌یافته</span><b id="sysPnl" class="ltr">نامشخص</b></div>
+            <div class="row"><span>سود به ازای هر ساعت فعال</span><b id="sysRate" class="ltr">نامشخص</b></div>
+          </div>
+        </div>
+        <p id="verdictLine" class="verdict">نامشخص</p>
+        <p id="sampleNote" class="note hidden"></p>
+        <p id="aiSourceNote" class="note">منبع: معاملات و پوزیشن‌های موتور + رکوردهای حضور مدل در روتر.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="symbolsTitle">
+      <h2 id="symbolsTitle" class="sec-title">آمار به تفکیک نماد</h2>
+      <div class="panel table-panel">
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr><th>نماد</th><th>معاملات</th><th>برد</th><th>باخت</th><th>نرخ برد</th><th>سود تحقق‌یافته</th><th>وضعیت</th></tr>
+            </thead>
+            <tbody id="symbolBody"></tbody>
+          </table>
+        </div>
+        <p id="symbolEmpty" class="empty hidden">داده‌ای برای نمادها موجود نیست.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="tradesTitle">
+      <h2 id="tradesTitle" class="sec-title">فهرست معاملات بسته‌شده</h2>
+      <div class="panel table-panel">
+        <div class="table-scroll">
+          <table class="data-table trades-table">
+            <thead>
+              <tr>
+                <th>زمان</th><th>نماد</th><th>جهت</th><th>ورود</th><th>خروج</th>
+                <th>حجم</th><th>حد ضرر</th><th>هدف</th><th>نتیجه (دلار و درصد)</th><th>دلیل خروج</th>
+              </tr>
+            </thead>
+            <tbody id="tradesBody"></tbody>
+          </table>
+        </div>
+        <p id="tradesEmpty" class="empty hidden">هنوز معاملهٔ بسته‌شده‌ای ثبت نشده است.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="perf-foot">
+    <p>همهٔ اعداد از پرونده‌های واقعی موتور و روتر خوانده می‌شوند. هر مقدار ناموجود «نامشخص» نمایش داده می‌شود.</p>
+    <p><a href="/dashboard">داشبورد کامل</a> · <a href="/mobile">داشبورد موبایل</a></p>
+  </footer>
+</div>
+<script src="/static/model_onduty.js?v=__ASSET_VERSION__" defer></script>
+<script src="/static/performance.js?v=__ASSET_VERSION__" defer></script>
+</body>
+</html>

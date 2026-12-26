@@ -1,195 +1,158 @@
 <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#05070d"><title>BlackBird · Trading OS</title><link rel="icon" href="/static/logo.svg" type="image/svg+xml">
-<style>
-:root{--bg:#05070d;--txt:#eef4ff;--dim:#93a5c0;--cyan:#22d3ee;--green:#34d399;--red:#fb7185;--amber:#fbbf24;--violet:#a78bfa;--gold:#f59e0b;--line:rgba(255,255,255,.10);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,sans-serif;color:var(--txt);background:var(--bg)}
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#030b17 url("/static/blackbird_stone_bg.jpg") center center/cover fixed no-repeat;color:var(--txt);overflow:hidden}body{min-height:100dvh;min-height:100vh;position:relative}button,input{font:inherit}button{color:inherit;border:0;cursor:pointer;min-height:42px}button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}.latin{direction:ltr;unicode-bidi:embed;font-variant-numeric:tabular-nums;display:inline-block}#field{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}.phone{position:relative;z-index:1;flex:1;min-height:0;width:100%;max-width:430px;margin:0 auto;display:flex;flex-direction:column;height:100dvh;overflow:hidden;padding:env(safe-area-inset-top) 14px 0;background:linear-gradient(180deg,rgba(2,8,18,.28),rgba(2,8,18,.48))}.phone:before,.phone:after{content:"";position:fixed;width:270px;height:270px;filter:blur(95px);border-radius:50%;pointer-events:none;z-index:-1}.phone:before{right:-130px;top:-130px;background:rgba(34,211,238,.055)}.phone:after{left:-150px;bottom:-130px;background:rgba(167,139,250,.045)}.view{display:none;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:14px 0 18px}.view::-webkit-scrollbar{display:none}.view.active{display:block}.glass{background:linear-gradient(145deg,rgba(27,39,58,.88),rgba(10,16,29,.91));border:1px solid rgba(255,255,255,.105);border-radius:24px;box-shadow:0 18px 42px rgba(0,0,0,.42),0 4px 12px rgba(0,0,0,.3),inset 0 1px rgba(255,255,255,.07);backdrop-filter:blur(18px)}.header{display:flex;align-items:center;gap:10px;margin-bottom:14px}.brand{display:flex;align-items:center;gap:9px;min-width:0}.brand img{width:44px;height:44px;border-radius:0;object-fit:contain;filter:drop-shadow(0 0 7px rgba(245,158,11,.24))}.brandname{font-size:15px;font-weight:850;letter-spacing:1.5px}.brandname span{color:var(--cyan)}.sub{font-size:10px;color:var(--dim);margin-top:3px}.spacer{flex:1}.pill{border:1px solid var(--line);border-radius:99px;padding:6px 10px;font-size:11px;color:var(--dim);background:rgba(255,255,255,.04)}.live-dot,.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 10px currentColor;animation:blink 1.5s infinite}@keyframes blink{50%{transform:scale(.72);opacity:.3}}.kill{background:linear-gradient(135deg,#7f1d35,#be123c);border-radius:12px;padding:8px 11px;font-size:11px;box-shadow:0 8px 18px #fb718533}.hero{padding:14px;margin-bottom:12px}.hero-grid{display:grid;grid-template-columns:144px minmax(0,1fr);gap:14px;direction:ltr;align-items:center}.hero-data{direction:rtl;min-width:0}.eyebrow{font-size:11px;color:var(--dim)}.balance{font-size:clamp(29px,8vw,39px);font-weight:800;letter-spacing:-1.6px;margin:5px 0}.growth{color:var(--green);font-size:11px;background:#34d39916;padding:5px 8px;border-radius:99px}.chart{width:100%;height:56px;display:block;margin:7px 0 5px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;border-top:1px solid var(--line);padding-top:10px;margin-top:8px}.metric b{font-size:13px;display:block}.metric small{font-size:9px;color:var(--dim)}.section-title{font-size:14px;font-weight:750;margin:16px 3px 9px;display:flex;align-items:center;justify-content:space-between}.section-title button{background:none;color:var(--cyan);font-size:11px}.agent{padding:14px;margin-bottom:12px}.agent-top{display:flex;gap:12px;align-items:center}.ring{width:66px;height:66px;flex:none}.agent-name{font-weight:750;font-size:14px}.agent-desc{font-size:10px;color:var(--dim);margin-top:5px}.status{font-size:10px;color:var(--green);margin-top:6px}.steps{display:flex;justify-content:space-between;gap:3px;margin-top:15px;padding-top:12px;border-top:1px solid var(--line)}.step{text-align:center;font-size:9px;color:var(--dim);flex:1}.step.done{color:var(--green)}.step.current{color:var(--cyan)}.mini-position{padding:12px 14px;display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}.symbol{font-weight:750;font-size:12px}.muted{color:var(--dim);font-size:10px}.positive{color:var(--green)}.negative{color:var(--red)}.risk-row{display:grid;grid-template-columns:1fr 1fr;gap:9px}.risk{padding:13px}.risk strong{font-size:19px;display:block;margin:7px 0}.bar{height:6px;border-radius:99px;background:#050912;box-shadow:inset 0 2px 6px #000;overflow:hidden}.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--cyan),var(--green))}.nav{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:8px 0 calc(8px + env(safe-area-inset-bottom));padding:7px;background:rgba(9,15,27,.88);border:1px solid rgba(255,255,255,.12);border-radius:24px;box-shadow:0 15px 38px #0009;backdrop-filter:blur(22px)}.nav button{position:relative;background:transparent;border-radius:17px;color:var(--dim);font-size:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px 2px}.nav button.active{background:linear-gradient(135deg,#22d3ee,#34d399);color:#04121a;box-shadow:0 5px 18px #22d3ee44;font-weight:800}.nav svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6}.notice{position:absolute;top:6px;right:calc(50% - 19px);width:8px;height:8px;border-radius:50%;border:2px solid #101827;animation:blink 1.5s infinite}.login{display:flex;flex-direction:column;align-items:stretch;text-align:left;direction:ltr;width:100%;max-width:390px;margin:auto;padding:28px 24px 20px;opacity:0;transform:translateY(14px);transition:opacity .65s ease,transform .65s cubic-bezier(.2,.7,.2,1)}.login-view.auth-reveal .login{opacity:1;transform:translateY(0)}.auth-kicker{font-size:10px;font-weight:800;letter-spacing:.2em;color:var(--cyan);margin-bottom:13px}.auth-brand{font-size:17px;font-weight:900;letter-spacing:.16em;color:#f2c879}.auth-brand span{color:var(--cyan)}.login h1{font-size:30px;letter-spacing:-.04em;margin:28px 0 7px;text-align:left}.login .auth-subtitle{font-size:14px;line-height:1.6;color:#aab8ca;margin:0 0 28px;text-align:left}.login-form{width:100%;max-width:none;text-align:left}.github-signin{width:100%;display:flex;align-items:center;justify-content:center;gap:12px;min-height:54px;border-radius:12px;background:#f5f7fa;color:#111827;font-size:14px;font-weight:750;box-shadow:0 8px 24px #0003}.github-signin svg{width:21px;height:21px}.auth-divider{display:flex;align-items:center;gap:12px;margin:24px 0 12px;color:#7f91a9;font-size:9px;letter-spacing:.16em}.auth-divider:before,.auth-divider:after{content:"";height:1px;flex:1;background:rgba(255,255,255,.13)}.login .auth-foot,.login .auth-status{font-size:11px;line-height:1.7;color:#9aaac0;margin:0 0 12px;text-align:left}.login .auth-status{padding:10px 12px;border:1px solid rgba(255,255,255,.1);border-radius:10px;background:rgba(4,10,20,.36);font-size:10px}.auth-bottom{margin-top:30px;text-align:center;color:#8292a8;font-size:9px;letter-spacing:.13em}.auth-bottom span{color:var(--cyan)}.login-logo{width:116px;height:116px;object-fit:contain;border-radius:0;filter:drop-shadow(0 10px 24px #f59e0b33);margin:14px 0 18px}.login h1{font-size:24px;margin:0 0 8px}.login p{color:var(--dim);font-size:11px;line-height:1.9;margin:0 0 18px}.login-form{width:100%;max-width:350px;text-align:right}.login-form label{font-size:11px;color:var(--dim);display:block;margin:12px 0 6px}.login-form input,.edit-input{width:100%;background:#070d18;border:1px solid var(--line);border-radius:13px;color:var(--txt);padding:12px;min-height:46px}.primary{width:100%;margin-top:14px;border-radius:14px;background:linear-gradient(110deg,var(--cyan),var(--green));color:#03121a;font-weight:800}.oauth{display:grid;grid-template-columns:1fr 1fr;gap:9px;width:100%;margin-top:10px}.oauth button{border-radius:13px;font-size:12px;font-weight:700}.google{background:#fff;color:#202124}.cloud{background:linear-gradient(110deg,#f38020,#e04b1a);color:white}.role-note{margin-top:18px!important;font-size:10px!important}.toast{position:fixed;z-index:20;bottom:100px;left:50%;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:#172235;border:1px solid var(--line);border-radius:14px;padding:11px 15px;font-size:11px;box-shadow:0 10px 30px #0008;transition:.22s}.toast.show{opacity:1;transform:translate(-50%,0)}.page-card{padding:15px;margin-bottom:11px}.tech-code{color:var(--cyan);font-size:11px;letter-spacing:1px}.tech-title{font-size:18px;font-weight:800;margin:8px 0}.tech-copy{font-size:11px;line-height:1.9;color:var(--dim)}.readiness{display:flex;justify-content:space-between;font-size:11px;margin:14px 0 7px}.position-card{padding:14px;margin-bottom:9px}.position-head{display:flex;justify-content:space-between;align-items:center}.position-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}.data-pair small{display:block;color:var(--dim);font-size:9px;margin-bottom:4px}.data-pair b{font-size:12px}.total{padding:17px;text-align:center;margin-top:12px}.total strong{font-size:27px;color:var(--green)}.gauge-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.gauge-card{padding:13px}.gauge{height:9px;background:#03060b;border-radius:99px;box-shadow:inset 0 3px 8px #000;margin:12px 0 7px;overflow:hidden}.gauge i{height:100%;display:block;background:linear-gradient(90deg,var(--cyan),var(--green));border-radius:99px}.gauge-card b{font-size:17px}.legend{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:10px;color:var(--dim)}.legend span{display:flex;align-items:center;gap:8px}.legend i{width:8px;height:8px;border-radius:50%;display:inline-block}.timeline{border-right:1px solid #294055;margin:8px 6px 0 0;padding-right:15px}.event{position:relative;padding:0 0 17px}.event:before{content:"";position:absolute;right:-20px;top:4px;width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px currentColor}.event b{font-size:11px}.event p{font-size:10px;color:var(--dim);margin:5px 0 0}.version{color:var(--dim);font-size:10px;text-align:center;padding:14px}.version button{background:none;color:var(--gold);font-size:11px}.admin{border-color:#f59e0b66;box-shadow:0 18px 42px #0008,0 0 25px #f59e0b12}.admin h2,.admin .section-title{color:var(--gold)}.admin .bar i{background:linear-gradient(90deg,#fbbf24,#f59e0b)}.kv{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:10px}.kv span:first-child{color:var(--dim)}.toggle{background:#273449;border-radius:99px;width:42px;height:24px;min-height:24px;padding:3px;text-align:left}.toggle i{display:block;width:18px;height:18px;border-radius:50%;background:#93a5c0;transition:.2s}.toggle.on{background:#8b5a09}.toggle.on i{transform:translateX(-18px);background:#fbbf24}.admin-field{margin:9px 0}.admin-field label{font-size:10px;color:var(--dim);display:block;margin-bottom:5px}.admin-save{background:linear-gradient(100deg,#fbbf24,#d97706);color:#1b1000;border-radius:12px;padding:9px 14px;font-size:11px;font-weight:800}.admin-exit{width:100%;background:linear-gradient(110deg,#9f1239,#fb7185);border-radius:13px;margin-top:10px}.admin-hint{position:absolute;z-index:4;bottom:92px;left:50%;transform:translateX(-50%);background:#39270a;color:#fbbf24;border:1px solid #f59e0b66;padding:6px 12px;border-radius:99px;font-size:10px;display:none}.admin-hint.show{display:block}.splash{position:fixed;inset:0;z-index:30;background:#000;display:grid;place-items:center;transition:opacity .35s}.splash img{width:min(62vw,240px);height:min(62vw,240px);object-fit:cover;border-radius:22px;animation:logoIn .65s ease-out both}@keyframes logoIn{from{opacity:0;transform:scale(.82)}to{opacity:1;transform:scale(1)}}.hidden{display:none!important}.login-view{padding-top:0}.login-view.active{display:flex;justify-content:center}.admin-only{display:none}
-@media(max-height:699px){.news-frame{height:126px}.chart{height:80px}.balance{font-size:33px}.hero,.agent,.page-card{padding:14px}.view{padding-top:8px}.section-title{margin-top:11px}.login{padding:22px 18px 14px}.login h1{font-size:27px;margin-top:22px}.login .auth-subtitle{margin-bottom:20px}.auth-bottom{margin-top:18px}}
-@media(max-width:350px){.phone{padding-left:10px;padding-right:10px}.hero-grid{grid-template-columns:126px minmax(0,1fr);gap:9px}.news-frame{width:126px}.balance{font-size:29px}.metric b{font-size:11px}}
-@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}#field{display:none}.splash{display:none}}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<meta name="google-client-id" content="__GOOGLE_CLIENT_ID__">
+<title>بلک‌برد — داشبورد موبایل زنده</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/crossnav.css?v=__ASSET_VERSION__">
+<link rel="stylesheet" href="/static/mobile_live.css?v=__ASSET_VERSION__">
+<link rel="stylesheet" href="/static/onduty.css?v=__ASSET_VERSION__">
+</head>
+<body>
+<div class="phone">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">B</span>
+      <div>
+        <div class="brand-name">بلک‌برد</div>
+        <div class="brand-sub">داشبورد زنده · فقط Paper</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="ecg" id="ecgPill" title="وضعیت اتصال">─</span>
+      <span class="role-pill" id="roleLabel">—</span>
+      <button type="button" id="logoutBtn" class="ghost-btn" hidden>خروج</button>
+    </div>
+  </header>
 
-/* Cinematic griffin intro + transparent mark */
-.brand img,.login-logo{object-fit:contain;background:transparent;border-radius:0;box-shadow:none}
-.login-logo{width:76px;height:76px;margin:4px 0 12px;filter:drop-shadow(0 0 16px rgba(245,158,11,.24))}
-#brandDock{position:fixed;z-index:24;top:calc(env(safe-area-inset-top) + 10px);right:14px;width:54px;height:54px;display:none;pointer-events:none}
-#brandDock img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 0 8px rgba(245,158,11,.28))}
-#brandDock.arrived img{animation:brandFlash .9s ease-out both}
-@keyframes brandFlash{0%{filter:drop-shadow(0 0 0 rgba(255,255,255,0));transform:scale(.94)}22%{filter:drop-shadow(0 0 8px #fff) drop-shadow(0 0 22px #fff) drop-shadow(0 0 42px rgba(255,255,255,.9));transform:scale(1.16)}48%{filter:drop-shadow(0 0 3px #fff) drop-shadow(0 0 12px rgba(255,255,255,.75));transform:scale(1)}100%{filter:drop-shadow(0 0 7px rgba(255,255,255,.24));transform:scale(1)}}
-.splash{position:fixed;inset:0;z-index:40;display:block;overflow:hidden;background:transparent;opacity:1;transition:opacity .45s ease}
-.splash-backdrop{position:absolute;inset:-22px;background:linear-gradient(rgba(2,8,18,.24),rgba(2,8,18,.36)),url("/static/blackbird_stone_bg.jpg") center/cover no-repeat;filter:blur(16px);transform:scale(1.04);animation:backdropResolve 1s ease-out forwards}
-@keyframes backdropResolve{from{filter:blur(16px);transform:scale(1.07);opacity:.62}to{filter:blur(0);transform:scale(1);opacity:1}}
-.splash-mark{position:absolute;left:50%;top:50%;width:min(76vw,62vh);height:min(76vw,62vh);object-fit:contain;transform:translate(-50%,-50%);opacity:0;filter:blur(16px) drop-shadow(0 14px 32px rgba(0,0,0,.35));animation:none;opacity:1;filter:drop-shadow(0 14px 32px rgba(0,0,0,.35));will-change:transform,left,top,width,height}
+  <nav class="bb-crossnav" aria-label="پنل‌های بلک‌برد">
+    <span class="bb-crossnav-title">پنل‌ها</span>
+    <a href="/dashboard">داشبورد</a>
+    <a href="/openmind">ذهن باز</a>
+    <a href="/mobile" class="is-current" aria-current="page">موبایل</a>
+    <a href="/performance" onclick="location.assign('/performance')">عملکرد</a>
+    <a href="/accounting">حسابداری</a>
+  </nav>
 
-.splash-copy{position:absolute;left:0;right:0;top:calc(50% + min(34vw,28vh));text-align:center;direction:ltr;opacity:0;animation:copyResolve .8s ease-out .15s forwards;pointer-events:none;text-shadow:0 3px 18px #000}
-@keyframes copyResolve{to{opacity:1}}
-.splash-word{font:clamp(34px,8vw,64px)/1 Georgia,serif;letter-spacing:.13em;color:#e8bd70}.splash-word span{color:#49d4d2}.splash-from{font:clamp(16px,3.8vw,25px)/1.5 Georgia,serif;letter-spacing:.14em;color:#e4c28d;margin-top:8px}.splash-tagline{font:italic clamp(12px,3vw,19px)/1.5 Georgia,serif;letter-spacing:.04em;color:#e5d6bd;margin-top:7px}
-.splash.hidden{display:none!important}
-.login-view.active{padding-top:76px}
-@media(prefers-reduced-motion:reduce){.splash-backdrop{animation:none!important;filter:none;transform:none}.login{transition:none}}
+  <section id="viewLogin" class="view active">
+    <div class="login-card">
+      <h1>ورود به بلک‌برد</h1>
+      <p class="muted">برای دیدن داده‌های زنده حساب Paper وارد شوید. هیچ عدد نمونه‌ای در این صفحه وجود ندارد.</p>
+      <div id="gsiWrap" class="gsi-wrap"></div>
+      <button type="button" id="githubBtn" class="primary-btn">ورود با GitHub</button>
+      <button type="button" id="cfBtn" class="ghost-btn wide">ورود با Cloudflare Access</button>
+      <form id="simpleForm" class="login-form">
+        <label>نام کاربری<input id="username" autocomplete="username" required></label>
+        <label>رمز<input id="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit" class="primary-btn">ورود ساده</button>
+      </form>
+      <form id="tokenForm" class="login-form">
+        <label>توکن ادمین<input id="adminToken" type="password" autocomplete="off"></label>
+        <button type="submit" class="ghost-btn wide">ورود با توکن</button>
+      </form>
+      <p id="authStatus" class="status-line" role="status"></p>
+    </div>
+  </section>
 
+  <main id="appMain" hidden>
+    <section id="viewHome" class="view active" aria-label="خانه">
+      <article class="glass hero">
+        <div class="eyebrow">موجودی کل حساب</div>
+        <div class="equity" id="mEquity">نامشخص</div>
+        <div class="hero-row">
+          <span class="delta" id="mDailyPnl">سود روز: نامشخص</span>
+          <span class="muted small" id="mUpdated">آخرین به‌روزرسانی: نامشخص</span>
+        </div>
+      </article>
 
-/* Client-server heartbeat monitor */
-.ecg-monitor{width:clamp(72px,23vw,118px);height:34px;display:flex;align-items:center;gap:5px;flex:none;direction:ltr;opacity:.95}
-.ecg-monitor svg{width:100%;height:28px;overflow:visible}
-.ecg-track{fill:none;stroke:rgba(147,165,192,.28);stroke-width:1.2}
-.ecg-pulse{fill:none;stroke:var(--amber);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:180;stroke-dashoffset:180;filter:drop-shadow(0 0 3px currentColor)}
-.ecg-monitor.connected .ecg-pulse{stroke:var(--green)}
-.ecg-monitor.degraded .ecg-pulse{stroke:var(--amber)}
-.ecg-monitor.disconnected .ecg-pulse{stroke:var(--red);stroke-dashoffset:0;opacity:.55;animation:none}.ecg-monitor.probing .ecg-pulse{animation:ecgSweep .85s ease-out 1}.ecg-monitor.poor .ecg-pulse{stroke:var(--red)}
-@keyframes ecgSweep{to{stroke-dashoffset:0}}
-.ecg-meta{font-size:8px;white-space:nowrap;color:var(--dim);text-align:center;line-height:1.2}
-.ecg-meta b{display:block;font-size:9px;color:var(--txt);font-weight:700}
-.news-frame{width:144px;height:176px;position:relative;overflow:hidden;border-radius:20px;border:1px solid rgba(255,255,255,.13);background:linear-gradient(145deg,rgba(18,34,52,.96),rgba(4,11,22,.96));box-shadow:inset 0 0 24px rgba(34,211,238,.07)}
-.news-frame:before{content:"";position:absolute;inset:0;pointer-events:none;border:1px solid rgba(34,211,238,.09);border-radius:20px}
-.news-head{height:31px;padding:0 9px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);font-size:9px;color:var(--cyan)}
-.news-head span:last-child{font-size:8px;color:var(--dim)}
-.news-frame iframe{width:100%;height:calc(100% - 31px);border:0;display:block;background:transparent;color:var(--txt)}
-.nav{grid-template-columns:repeat(5,minmax(0,1fr))}
-.nav button{font-size:9px;min-width:0}
-.help-card h3{font-size:13px;margin:0 0 7px}.help-card p{font-size:10px;color:var(--dim);line-height:1.9;margin:0}.help-card{padding:14px;margin-bottom:10px}
-@media(max-width:350px){.brand img{width:36px;height:36px}.brandname{font-size:13px}.kill{padding:7px 8px;font-size:10px}.pill{padding:5px 7px}.news-frame{width:126px}.hero-grid{grid-template-columns:126px minmax(0,1fr)}.ecg-monitor{width:68px}.ecg-meta{font-size:7px}}
+      <div class="metric-grid">
+        <article class="glass metric"><span class="label">افت از سقف</span><b id="mDrawdown">نامشخص</b></article>
+        <article class="glass metric"><span class="label">وضعیت موتور</span><b id="mEngineStatus">نامشخص</b></article>
+        <article class="glass metric"><span class="label">آخرین چرخه</span><b id="mLastCycle">نامشخص</b></article>
+        <article class="glass metric"><span class="label">ریسک هر معامله</span><b id="mRiskPerTrade">نامشخص</b></article>
+        <article class="glass metric"><span class="label">تکنیک فعال</span><b id="mActiveTech">نامشخص</b></article>
+        <article class="glass metric"><span class="label">پوزیشن باز</span><b id="mOpenCount">نامشخص</b></article>
+      </div>
 
-</style></head>
-<body><canvas id="field" aria-hidden="true"></canvas><main class="phone" id="app">
-<section class="view login-view" id="loginView"><div class="login"><div class="auth-kicker">NANDARK ACCESS</div><div class="auth-brand">BLACK<span>BIRD</span></div><h1>Welcome back.</h1><p class="auth-subtitle">Sign in to your BlackBird workspace.</p><div class="login-form"><form id="bbSimpleForm" autocomplete="on"><label for="bbUsername">ایمیل / نام کاربری</label><input id="bbUsername" name="username" type="text" autocomplete="username" placeholder="you@org.ir" required><label for="bbPassword">رمز عبور</label><input id="bbPassword" name="password" type="password" autocomplete="current-password" required><button class="primary" id="bbSimpleBtn" type="submit">ورود معمولی</button></form><div id="googleBtnWrap" style="margin-top:10px" hidden></div><button class="cloud" id="cfBtn" type="button" style="width:100%;margin-top:10px;min-height:44px;border-radius:13px;font-weight:700" hidden>ادامه با Cloudflare Access</button><form id="bbTokenForm" autocomplete="off" hidden><label for="bbAdminToken">توکن مدیر</label><input id="bbAdminToken" name="admin_token" type="password" autocomplete="off"><button class="primary" id="bbTokenBtn" type="submit">ورود با توکن مدیر</button></form><button class="github-signin" id="githubBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.55.1.76-.24.76-.53v-2.08c-3.1.67-3.75-1.31-3.75-1.31-.5-1.28-1.23-1.62-1.23-1.62-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15.99 1.7 2.6 1.21 3.23.93.1-.72.39-1.21.7-1.49-2.47-.28-5.07-1.24-5.07-5.51 0-1.22.44-2.21 1.15-2.99-.12-.28-.5-1.42.11-2.95 0 0 .94-.3 3.05 1.14a10.6 10.6 0 0 1 5.55 0c2.11-1.44 3.05-1.14 3.05-1.14.61 1.53.23 2.67.11 2.95.72.78 1.15 1.77 1.15 2.99 0 4.28-2.6 5.22-5.08 5.5.4.35.75 1.02.75 2.06V22c0 .29.2.63.77.52A11.1 11.1 0 0 0 12 .9Z"/></svg><span>Continue with GitHub</span></button><div class="auth-divider"><span>SECURE AUTHENTICATION</span></div><p class="auth-foot">Sign in with your organization account — username & password, Google, GitHub, or Cloudflare Access. BlackBird never asks for your password on OAuth pages.</p><p class="auth-status" id="authStatus" role="status">GitHub sign-in will be enabled when the server OAuth endpoint is configured.</p></div><div class="auth-bottom">BLACKBIRD <span>·</span> from NanDark</div></div></section>
-<section class="view" id="homeView"><header class="header"><div class="brand"><img id="realLogo" src="/static/blackbird_mark.png" alt="BlackBird"><div><div class="brandname">BLACK<span>BIRD</span></div><div class="sub">Trading OS · <span id="roleLabel">viewer</span></div></div></div><div class="ecg-monitor disconnected" id="ecgMonitor" role="status" aria-label="وضعیت ارتباط کلاینت و سرور"><svg viewBox="0 0 180 32" aria-hidden="true"><path class="ecg-track" d="M0 16H180"/><path class="ecg-pulse" d="M0 16H28L36 16L42 11L48 22L57 3L66 28L74 16H94L101 16L108 12L114 20L122 16H180"/></svg><div class="ecg-meta"><b id="ecgState">بدون اتصال</b><span id="ecgLatency">— ms</span></div></div><div class="spacer"></div><span class="pill"><i class="live-dot"></i> پیپر</span><button class="kill" id="killBtn" aria-label="Kill Switch">KILL</button></header>
-<div class="glass hero"><div class="hero-grid"><div class="news-frame"><div class="news-head"><b>اخبار بازار</b><span id="newsState">در انتظار سرور</span></div><iframe id="newsFrame" title="اخبار بازار BlackBird" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="<!doctype html><html lang=fa dir=rtl><meta charset=utf-8><style>body{margin:0;padding:9px;color:#eaf2ff;background:transparent;font:11px Tahoma,sans-serif}.empty{color:#93a5c0;line-height:2}.item{padding:7px 0;border-bottom:1px solid #ffffff18}.item b{display:block;font-size:10px;line-height:1.7}.item small{color:#22d3ee;font-size:8px}.item p{color:#93a5c0;font-size:9px;line-height:1.7;margin:4px 0 0}</style><div id=feed class=empty>اخبار پس از اتصال به سرور نمایش داده می‌شوند.</div><script>addEventListener('message',e=>{if(e.data?.type!=='blackbird-news')return;const root=document.getElementById('feed');root.className='';root.replaceChildren();const items=e.data.items||[];if(!items.length){root.textContent='فعلاً خبری از سرور دریافت نشد.';return}for(const item of items.slice(0,8)){const box=document.createElement('div');box.className='item';const title=document.createElement('b');title.textContent=item.title||'خبر بدون عنوان';box.append(title);if(item.source){const src=document.createElement('small');src.textContent=item.source;box.append(src)}if(item.summary){const p=document.createElement('p');p.textContent=item.summary;box.append(p)}root.append(box)}});</script></html>"></iframe></div><div class="hero-data"><div class="eyebrow">موجودی کل</div><div class="balance latin">$12,480 <span class="growth latin">▲ +4.8%</span></div><div class="muted">منحنی موجودی پس از هزینه‌ها · این ماه</div><canvas class="chart" id="equityChart" width="500" height="112"></canvas><div class="metrics"><div class="metric"><b class="positive latin">+$186</b><small>سود امروز</small></div><div class="metric"><b class="latin">1.62</b><small>شارپ</small></div><div class="metric"><b class="latin">−6.1%</b><small>حداکثر افت</small></div></div></div></div></div>
-<div class="section-title">ایجنت فعال <span class="muted latin">T01</span></div><div class="glass agent"><div class="agent-top"><svg class="ring" viewBox="0 0 72 72" aria-label="امتیاز ۸۷ از ۱۰۰"><circle cx="36" cy="36" r="29" fill="none" stroke="#1c2a3d" stroke-width="6"/><circle cx="36" cy="36" r="29" fill="none" stroke="#22d3ee" stroke-width="6" stroke-linecap="round" stroke-dasharray="158.5 182.2" transform="rotate(-90 36 36)"/><text x="36" y="41" fill="#eef4ff" text-anchor="middle" font-size="17" font-weight="700">87</text></svg><div><div class="agent-name">ترند چندافق CTA</div><div class="status">مجاز میکرولایو</div><div class="agent-desc">رژیم بازار: روند صعودی ↑</div></div></div><div class="steps"><div class="step done">✓<br>تئوری</div><div class="step done">✓<br>بک‌تست</div><div class="step done">✓<br>پیپر</div><div class="step current">●<br>میکرولایو</div><div class="step">○<br>لایو</div></div></div>
-<div class="section-title">پوزیشن‌ها <button data-go="positions">همه ←</button></div><div class="glass mini-position"><div><div class="symbol latin">BTC/USDT · لانگ</div><div class="muted">بیت‌کوین</div></div><b class="positive latin">+$142.5</b></div><div class="glass mini-position"><div><div class="symbol latin">EUR/USD · لانگ</div><div class="muted">یورو / دلار</div></div><b class="positive latin">+$38.0</b></div>
-<div class="section-title">ریسک در یک نگاه <button data-go="reports">گزارش ←</button></div><div class="risk-row"><div class="glass risk"><div class="muted">ریسک هر معامله</div><strong class="latin">0.50%</strong><div class="bar"><i style="width:50%"></i></div><div class="muted latin">از 1.00%</div></div><div class="glass risk"><div class="muted">افت از سقف</div><strong class="latin">−6.1%</strong><div class="bar"><i style="width:76%"></i></div><div class="muted latin">از −8%</div></div></div>
-</section>
-<section class="view" id="techView"><div class="section-title">تکنیک‌ها</div><div class="glass page-card"><div class="tech-code latin">T01 · ACTIVE</div><div class="tech-title">ترند چندافق — CTA</div><div class="tech-copy">سیگنال از ترکیب بازده‌های ۲۰ تا ۲۵۰ روزه؛ سایز با ATR و هدف‌گذاری نوسان (T13)، فقط در رژیم روندی (T14).</div><div class="readiness"><b>آمادگی</b><b class="latin">87 / 100</b></div><div class="bar"><i style="width:87%"></i></div></div><div class="glass page-card"><div class="tech-code latin">T07</div><div class="tech-title">مین‌ریورژن Z-Score</div><div class="muted">پیپر · <span class="latin">74</span> · فقط رژیم رِنج</div></div><div class="glass page-card"><div class="tech-code latin">T04</div><div class="tech-title">کری فارکس</div><div class="muted">در صف · <span class="latin">45</span></div></div><div class="glass page-card"><div class="tech-copy">لایه‌های همیشه‌همراه: <b class="latin">T13</b> هدف‌گذاری نوسان و <b class="latin">T14</b> فیلتر رژیم.</div></div></section>
-<section class="view" id="positionsView"><div class="section-title">پوزیشن‌های باز</div><div id="positionList"></div><div class="glass total"><div class="muted">جمع سود شناور</div><strong class="latin">+$171.8</strong></div></section>
-<section class="view" id="reportsView"><div class="section-title">گزارش ریسک</div><div class="gauge-grid"><div class="glass gauge-card"><div class="muted">ریسک هر معامله</div><b class="latin">0.50 / 1.00%</b><div class="gauge"><i style="width:50%"></i></div></div><div class="glass gauge-card"><div class="muted">زیان امروز</div><b class="latin">0.00 / −2.00%</b><div class="gauge"><i style="width:0%"></i></div></div><div class="glass gauge-card"><div class="muted">افت از سقف</div><b class="latin">−6.1 / −8%</b><div class="gauge"><i style="width:76%"></i></div></div><div class="glass gauge-card"><div class="muted">درگیری سرمایه</div><b class="latin">38%</b><div class="gauge"><i style="width:38%"></i></div></div></div><div class="section-title">راهنمای اعلان‌ها</div><div class="glass page-card legend"><span><i style="background:#fb7185"></i>قرمز · بحرانی</span><span><i style="background:#fbbf24"></i>زرد · هشدار متوسط</span><span><i style="background:#22d3ee"></i>فیروزه‌ای · اطلاعاتی</span><span><i style="background:#34d399"></i>سبز · عادی/سالم</span><span><i style="background:#a78bfa"></i>بنفش · سیستمی/اداری</span></div><div class="section-title">ژورنال ایجنت</div><div class="glass page-card"><div class="timeline"><div class="event"><b>سیگنال T01 صادر شد</b><p>ترند چندافق · سیگنال صعودی ثبت شد.</p></div><div class="event"><b>تأیید رژیم روندی</b><p>فیلتر T14 رژیم بازار را تأیید کرد.</p></div><div class="event"><b>خوردن حد ضرر ETH</b><p>پوزیشن ETH/USDT طبق حد ریسک بسته شد.</p></div><div class="event"><b>بررسی لغزش پیپر</b><p>لغزش اندازه‌گیری‌شده: <span class="latin">1.2 bps</span>.</p></div></div></div><div class="version">BlackBird <button id="buildBtn" aria-label="نسخه و تنظیمات توسعه‌دهنده">v1.0.0 · Build 20261210.1</button></div></section>
-<section class="view" id="helpView"><div class="section-title">راهنمای BlackBird</div><div class="glass help-card"><h3>نمای کلی داشبورد</h3><p>خانه وضعیت حساب، عامل فعال، پوزیشن‌ها و شاخص‌های ریسک را نشان می‌دهد. اعداد فعلی نمونه نمایشی هستند و تا اتصال به API نباید داده زنده تلقی شوند.</p></div><div class="glass help-card"><h3>نوار ضربان ارتباط</h3><p>نوار کنار نام BlackBird وضعیت پاسخ سرور را از مسیر <span class="latin">/healthz</span> می‌سنجد. سبز یعنی پاسخ مناسب، زرد یعنی تأخیر بالا و قرمز یعنی عدم دسترسی. در حالت فایل محلی، اتصال واقعی قابل سنجش نیست.</p></div><div class="glass help-card"><h3>اخبار بازار</h3><p>کادر اخبار از مسیر <span class="latin">/api/news</span> داده می‌گیرد. سرور باید JSON با آرایه <span class="latin">items</span> شامل فیلدهای <span class="latin">title, source, summary</span> برگرداند.</p></div><div class="glass help-card"><h3>تکنیک‌ها و پوزیشن‌ها</h3><p>در تکنیک‌ها وضعیت و آمادگی راهبردها را ببینید. در پوزیشن‌ها جزئیات معاملات باز و در گزارش‌ها سنجه‌های ریسک و ژورنال عامل نمایش داده می‌شوند.</p></div><div class="glass help-card"><h3>امنیت و وضعیت فعلی</h3><p>ورود و دکمه‌های OAuth در این نسخه نمایشی هستند؛ اتصال واقعی و اعتبارسنجی سمت سرور هنوز پیاده‌سازی نشده است. هیچ‌گاه اطلاعات حساب واقعی را در نسخه دمو وارد نکنید.</p></div></section><section class="view" id="adminView"><div class="section-title" style="color:var(--gold)">پنل ویژه ادمین</div><div class="glass page-card admin"><h2 style="font-size:17px">هویت و دسترسی</h2><div class="kv"><span>نام ادمین ثبت‌شده</span><b id="adminName">—</b></div><div class="kv"><span>تاریخ فعال‌سازی</span><b id="adminDate" class="latin">—</b></div><div class="kv"><span>ورودهای موفق</span><b id="loginCount" class="latin">1</b></div><div class="kv"><span>توکن جلسه</span><b class="latin">••••••••••••</b></div></div><div class="glass page-card admin"><h2 style="font-size:16px">متغیرهای محیطی</h2><div id="envRows"></div></div><div class="glass page-card admin"><h2 style="font-size:16px">ویرایش پنل</h2><div class="admin-field"><label>عنوان پنل</label><input class="edit-input" id="editTitle" value="BlackBird Trading OS"></div><div class="admin-field"><label>پیام خوش‌آمد</label><input class="edit-input" id="editWelcome" value="به اتاق کنترل BlackBird خوش آمدید."></div><div class="admin-field"><label>پیام هشدار سیستم</label><input class="edit-input" id="editWarning" value="تمام معاملات در حالت پیپر هستند."></div><button class="admin-save" id="saveAdmin">ذخیره تغییرات</button></div><div class="glass page-card admin"><h2 style="font-size:16px">لاگ ادمین</h2><div class="timeline"><div class="event"><b>ورود ادمین</b><p>نشست مدیریتی ایجاد شد.</p></div><div class="event"><b>بررسی متغیرها</b><p>پارامترهای ریسک بازبینی شدند.</p></div><div class="event"><b>پنل آماده است</b><p>حالت نمایشی فعال است.</p></div></div></div><button class="admin-exit" id="adminExit">خروج از حالت ادمین</button></section>
-<nav class="nav hidden" id="bottomNav" aria-label="ناوبری اصلی"><button data-tab="home" class="active" aria-label="خانه"><i class="notice" style="background:#34d399"></i><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>خانه</button><button data-tab="tech" aria-label="تکنیک‌ها"><i class="notice" style="background:#22d3ee"></i><svg viewBox="0 0 24 24"><path d="m12 2 10 10-10 10L2 12z"/></svg>تکنیک‌ها</button><button data-tab="positions" aria-label="پوزیشن‌ها"><i class="notice" style="background:#fbbf24"></i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3"/></svg>پوزیشن‌ها</button><button data-tab="reports" aria-label="گزارش"><i class="notice" style="background:#fb7185"></i><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>گزارش</button><button data-tab="help" aria-label="راهنما"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 4.4 1.6c-1.2 1.1-2 1.5-2 3.4M12 17.5h.01"/></svg>راهنما</button></nav><div class="admin-hint" id="adminHint">0 / 7</div></main><div class="toast" id="toast" role="status" aria-live="polite"></div>
-<div id="brandDock" aria-label="BlackBird brand"><img src="/static/blackbird_mark.png" alt="BlackBird"></div>
-<div class="splash" id="splash" aria-label="BlackBird intro">
-  <div class="splash-backdrop"></div>
-  <img class="splash-mark" id="splashMark" src="/static/blackbird_mark.png" alt="شیردال BlackBird">
-  <div class="splash-copy" id="splashCopy"><div class="splash-word">BLACK<span>BIRD</span></div><div class="splash-from">from NanDark</div><div class="splash-tagline">The manifestation of a Dream</div></div>
+      <div class="section-title"><span>پوزیشن باز</span><button type="button" data-go="positions">همه ←</button></div>
+      <div id="mOpenPos" class="glass position-card"><p class="muted">در حال خواندن پوزیشن‌ها…</p></div>
+
+      <section class="glass onduty-card" id="ondutySection" aria-labelledby="ondutyTitle">
+        <div class="onduty-head">
+          <h2 id="ondutyTitle" class="onduty-title">مدل کشیک</h2>
+          <span class="onduty-badge" id="ondutyBadge">نامشخص</span>
+        </div>
+        <div class="onduty-body" id="ondutyBody"><p class="onduty-note">در حال خواندن وضعیت کشیک مدل…</p></div>
+      </section>
+    </section>
+
+    <section id="viewPositions" class="view" aria-label="پوزیشن‌ها">
+      <div class="section-head"><h2>پوزیشن‌های باز</h2><span class="pill" id="mPosCount">نامشخص</span></div>
+      <div id="mPositionsList" class="stack"></div>
+      <article class="glass total-card"><span class="label">جمع سود/زیان شناور</span><b id="mTotalUnrealized">نامشخص</b></article>
+    </section>
+
+    <section id="viewTech" class="view" aria-label="تکنیک‌ها">
+      <div class="section-head"><h2>بانک تکنیک</h2><span class="pill" id="mTechCount">نامشخص</span></div>
+      <div id="mTechList" class="stack"></div>
+    </section>
+
+    <section id="viewNews" class="view" aria-label="اخبار">
+      <div class="section-head"><h2>اخبار بازار</h2><span class="pill" id="mNewsCount">نامشخص</span></div>
+      <div id="mNewsList" class="stack"></div>
+    </section>
+
+    <section id="viewReports" class="view" aria-label="گزارش و راهنما">
+      <div class="section-head"><h2>گزارش ریسک</h2><a class="pill link-pill" href="/accounting">حسابداری کامل</a></div>
+      <div class="metric-grid">
+        <article class="glass metric"><span class="label">ریسک هر معامله</span><b id="rRiskPerTrade">نامشخص</b></article>
+        <article class="glass metric"><span class="label">مصرف ضرر روزانه</span><b id="rDailyLoss">نامشخص</b></article>
+        <article class="glass metric"><span class="label">افت از سقف</span><b id="rDrawdown">نامشخص</b></article>
+        <article class="glass metric"><span class="label">معاملات امروز / سقف</span><b id="rTradesToday">نامشخص</b></article>
+      </div>
+
+      <div class="section-title"><span>تطبیق دو منبع حسابداری</span><button type="button" id="rRefresh">تازه‌سازی</button></div>
+      <article class="glass account-card">
+        <div class="recon-row"><span>سرمایه — منبع A (حساب Core)</span><b id="rEquityA">نامشخص</b></div>
+        <div class="recon-row"><span>سرمایه — منبع B (دفتر کل)</span><b id="rEquityB">نامشخص</b></div>
+        <div class="recon-row"><span>اختلاف سرمایه</span><b id="rEquityDiff">نامشخص</b></div>
+        <div class="recon-row"><span>وضعیت سرمایه</span><b id="rEquityTag" class="tag">نامشخص</b></div>
+        <hr>
+        <div class="recon-row"><span>سود/زیان — منبع A</span><b id="rPnlA">نامشخص</b></div>
+        <div class="recon-row"><span>سود/زیان — منبع B</span><b id="rPnlB">نامشخص</b></div>
+        <div class="recon-row"><span>اختلاف سود/زیان</span><b id="rPnlDiff">نامشخص</b></div>
+        <div class="recon-row"><span>وضعیت سود/زیان</span><b id="rPnlTag" class="tag">نامشخص</b></div>
+        <p class="muted small" id="rExplanation"></p>
+      </article>
+
+      <div class="section-title"><span>ژورنال رویدادها</span></div>
+      <div id="mJournal" class="glass stack"></div>
+
+      <div class="section-title"><span>راهنمای داشبورد</span></div>
+      <div class="glass guide-card">
+        <h3>خانه</h3><p>موجودی، سود روز، افت از سقف، پوزیشن باز، وضعیت و آخرین چرخه موتور، ریسک هر معامله و تکنیک فعال از APIهای زنده خوانده می‌شوند.</p>
+        <h3>پوزیشن‌ها و تکنیک‌ها</h3><p>فهرست پوزیشن‌های باز از <span class="latin">/api/positions</span> و بانک تکنیک از <span class="latin">/api/techniques</span> می‌آید. هر مقدار ناموجود «نامشخص» نمایش داده می‌شود.</p>
+        <h3>اخبار</h3><p>اخبار از <span class="latin">/api/news</span> خوانده می‌شود؛ عنوان، منبع و خلاصه هر خبر نمایش داده می‌شود.</p>
+        <h3>حسابداری</h3><p>دفتر کل حرکات نقدی و تطبیق مستقل سرمایه و سود از <span class="latin">/api/accounting</span> و <span class="latin">/api/accounting/reconcile</span> می‌آید. اختلاف هرگز پنهان نمی‌شود.</p>
+      </div>
+    </section>
+  </main>
+
+  <nav id="bottomNav" class="bottom-nav" aria-label="ناوبری موبایل" hidden>
+    <button type="button" data-tab="home" class="active"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>خانه</button>
+    <button type="button" data-tab="positions"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>پوزیشن‌ها</button>
+    <button type="button" data-tab="tech"><svg viewBox="0 0 24 24"><path d="m12 2 10 10-10 10L2 12z"/></svg>تکنیک‌ها</button>
+    <button type="button" data-tab="news"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5"/></svg>اخبار</button>
+    <button type="button" data-tab="reports"><svg viewBox="0 0 24 24"><path d="M4 20V10m6 10V4m6 16v-7m6 7H2"/></svg>گزارش</button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </div>
-<script>
-(function () {
-  "use strict";
-  function $(s) { return document.querySelector(s); }
-  function setStatus(t) { var e = $("#authStatus"); if (e && t) e.textContent = t; }
-  function postJson(path, payload) {
-    return fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, credentials: "same-origin", body: JSON.stringify(payload || {}) })
-      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (data) { if (!res.ok || data.ok === false) { var err = new Error(data.error || "ورود ناموفق بود"); err.status = res.status; throw err; } return data; }); });
-  }
-  window.__bbAuthPost = postJson;
-  function loadGoogle(clientId) {
-    if (!clientId) return;
-    var s = document.createElement("script");
-    s.src = "https://accounts.google.com/gsi/client"; s.async = true;
-    s.onload = function () {
-      if (!(window.google && google.accounts && google.accounts.id)) return;
-      google.accounts.id.initialize({ client_id: clientId, use_fedcm_for_prompt: true, callback: function (resp) {
-        if (!resp || !resp.credential) { setStatus("توکن ورود گوگل دریافت نشد"); return; }
-        postJson("/api/auth/google", { credential: resp.credential }).then(function () { location.reload(); }).catch(function (e) { setStatus(e.message); });
-      }});
-      var w = $("#googleBtnWrap"); if (w) google.accounts.id.renderButton(w, { theme: "outline", size: "large", width: 320, text: "signin_with" });
-    };
-    document.head.appendChild(s);
-  }
-  function applyInfo(info) {
-    info = info || {};
-    var sf = $("#bbSimpleForm"), tf = $("#bbTokenForm"), gh = $("#githubBtn"), cf = $("#cfBtn"), gw = $("#googleBtnWrap");
-    if (sf) sf.hidden = !info.simple_auth_enabled;
-    if (tf) tf.hidden = !info.admin_token_enabled;
-    if (gh) gh.hidden = !info.github_enabled;
-    if (cf) cf.hidden = !info.cloudflare_access_enabled;
-    if (gw) gw.hidden = !(info.google_enabled && info.client_id);
-    var any = info.simple_auth_enabled || info.admin_token_enabled || info.github_enabled || info.google_enabled || info.cloudflare_access_enabled;
-    if (!any) setStatus("هیچ روش ورودی روی سرور پیکربندی نشده است؛ با مدیر سیستم تماس بگیرید.");
-    else if (!info.authenticated) setStatus("با نام کاربری، گوگل، گیت‌هاب یا Cloudflare Access وارد شوید.");
-    try {
-      var q = new URLSearchParams(location.search);
-      var ghErr = q.get("gh_error");
-      if (ghErr === "not_member") setStatus("این حساب GitHub عضو سازمان نیست؛ فقط دمو در دسترس است.");
-      else if (ghErr === "state") setStatus("نشست ورود GitHub منقضی بود؛ دوباره تلاش کنید.");
-      else if (ghErr) setStatus("ورود با GitHub ناموفق بود؛ دوباره تلاش کنید.");
-      if (q.get("cf_error")) setStatus("ورود Cloudflare Access تأیید نشد؛ صفحه را از دامنهٔ محافظت‌شده با Access باز کنید.");
-    } catch (e) {}
-  }
-  window.__bbBoot = fetch("/api/session", { headers: { "Accept": "application/json" }, cache: "no-store", credentials: "same-origin" })
-    .then(function (r) { return r.json(); })
-    .then(function (info) {
-      applyInfo(info || {});
-      if (info && info.authenticated && info.user) return { role: info.user.role, label: info.user.name || info.user.email };
-      if (info && info.google_enabled && info.client_id) loadGoogle(info.client_id);
-      return null;
-    })
-    .catch(function () { return null; });
-  var sf2 = $("#bbSimpleForm");
-  if (sf2) sf2.addEventListener("submit", function (ev) { ev.preventDefault(); setStatus("در حال ورود…"); postJson("/api/auth/login", { username: ($("#bbUsername") || {}).value || "", password: ($("#bbPassword") || {}).value || "" }).then(function () { location.reload(); }).catch(function (e) { setStatus(e.message); }); });
-  var tf2 = $("#bbTokenForm");
-  if (tf2) tf2.addEventListener("submit", function (ev) { ev.preventDefault(); setStatus("در حال ورود…"); postJson("/api/auth/token", { token: ($("#bbAdminToken") || {}).value || "" }).then(function () { location.reload(); }).catch(function (e) { setStatus(e.message); }); });
-  var cf2 = $("#cfBtn");
-  if (cf2) cf2.addEventListener("click", function () { setStatus("هدایت به Cloudflare Access…"); location.assign("/api/auth/cf"); });
-})();
-</script>
-<script>
-// GitHub OAuth is server-mediated; never collect GitHub credentials in this page.
-const AUTH_CONFIG={github:{startUrl:'/api/auth/github'}};
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];let role=null,user=null,active='home',adminClicks=[],adminActive=false,loginCount=+(localStorage.getItem('bb_logins')||0);const views={login:'loginView',home:'homeView',tech:'techView',positions:'positionsView',reports:'reportsView',help:'helpView',admin:'adminView'};
-function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>e.classList.remove('show'),2100)}
-function showView(name){active=name;Object.values(views).forEach(id=>$('#'+id).classList.remove('active'));$('#'+views[name]).classList.add('active');$('#bottomNav').classList.toggle('hidden',!role||name==='login'||name==='admin');if(name!=='admin'){$$('#bottomNav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));const n=$(`#bottomNav [data-tab="${name}"] .notice`);if(n)n.remove()}if(name==='admin'){$('#bottomNav').classList.add('hidden')} }
-function enter(r,u){role=r;user=u;localStorage.setItem('bb_role',r);localStorage.setItem('bb_user',u);loginCount++;localStorage.setItem('bb_logins',loginCount);$('#roleLabel').textContent=r;$('#bottomNav').classList.remove('hidden');showView('home')}
-$('#githubBtn').onclick=()=>{const status=$('#authStatus');if(location.protocol==='file:'){status.textContent='برای ورود امن، داشبورد را از دامنه سرور باز کنید؛ اجرای فایل محلی OAuth ندارد.';return}status.textContent='Redirecting to GitHub…';location.assign(AUTH_CONFIG.github.startUrl)};$('#killBtn').onclick=()=>toast('Kill-Switch نمایشی فعال شد');
-$$('[data-tab]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.tab)));$$('[data-go]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.go)));
-const positions=[['BTC/USDT','لانگ','67,240','0.15','65,810','+$142.5',1],['EUR/USD','لانگ','1.0842','0.40 lot','1.0790','+$38.0',1],['ETH/USDT','شورت','3,512','2.00','3,640','−$21.4',0],['XAU/USD','لانگ','2,381.5','0.08','2,362.0','+$12.7',1]];$('#positionList').innerHTML=positions.map(p=>`<div class="glass position-card"><div class="position-head"><div><div class="symbol latin">${p[0]}</div><div class="muted">${p[1]}</div></div><b class="${p[6]?'positive':'negative'} latin">${p[5]}</b></div><div class="position-grid"><div class="data-pair"><small>قیمت ورود</small><b class="latin">${p[2]}</b></div><div class="data-pair"><small>حجم</small><b class="latin">${p[3]}</b></div><div class="data-pair"><small>حد ضرر</small><b class="latin">${p[4]}</b></div><div class="data-pair"><small>نوع پوزیشن</small><b>${p[1]}</b></div></div></div>`).join('');
-function drawChart(){const c=$('#equityChart'),ctx=c.getContext('2d'),w=c.width,h=c.height;ctx.clearRect(0,0,w,h);ctx.strokeStyle='rgba(147,165,192,.14)';ctx.lineWidth=1;for(let y=18;y<h;y+=28){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}let seed=11;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};let vals=[],v=55;for(let i=0;i<56;i++){v+=((rand()-.43)*8);vals.push(v)}const min=Math.min(...vals)-5,max=Math.max(...vals)+5;const pts=vals.map((v,i)=>[i*w/55,h-8-(v-min)/(max-min)*(h-20)]);const g=ctx.createLinearGradient(0,0,w,0);g.addColorStop(0,'#22d3ee');g.addColorStop(1,'#34d399');ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.strokeStyle=g;ctx.lineWidth=3;ctx.shadowColor='#22d3ee';ctx.shadowBlur=8;ctx.stroke();ctx.shadowBlur=0;ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.closePath();const fill=ctx.createLinearGradient(0,0,0,h);fill.addColorStop(0,'rgba(34,211,238,.22)');fill.addColorStop(1,'rgba(34,211,238,0)');ctx.fillStyle=fill;ctx.fill();const q=pts.at(-1);ctx.beginPath();ctx.arc(q[0],q[1],5,0,Math.PI*2);ctx.fillStyle='#34d399';ctx.shadowColor='#34d399';ctx.shadowBlur=12;ctx.fill();ctx.shadowBlur=0}drawChart();
-const env=[['TRADING_MODE','PAPER'],['RISK_PER_TRADE_PCT','0.50'],['DAILY_LOSS_LIMIT_PCT','2.00'],['MAX_DRAWDOWN_PCT','8.00'],['MIN_MICRO_LIVE_SCORE','85'],['DATA_FEED','CONNECTED']];const switches=[['KILL_SWITCH',true],['ADMIN_PANEL_ENABLED',true],['ALLOW_LIVE_TRADING',false]];$('#envRows').innerHTML=env.map(x=>`<div class="kv"><span class="latin">${x[0]}</span><b class="latin">${x[1]}</b></div>`).join('')+switches.map((x,i)=>`<div class="kv"><span class="latin">${x[0]}</span><button class="toggle ${x[1]?'on':''}" data-toggle="${i}" aria-label="${x[0]}"><i></i></button></div>`).join('');$$('[data-toggle]').forEach(b=>b.onclick=()=>{b.classList.toggle('on');toast('وضعیت '+switches[+b.dataset.toggle][0]+' تغییر کرد')});
-$('#saveAdmin').onclick=()=>{['editTitle','editWelcome','editWarning'].forEach(id=>localStorage.setItem('bb_'+id,$('#'+id).value));toast('تغییرات ذخیره شد')};['editTitle','editWelcome','editWarning'].forEach(id=>{const v=localStorage.getItem('bb_'+id);if(v)$('#'+id).value=v});
-function openAdmin(){if(role!=='admin'){toast('فقط حساب admin می‌تواند پنل ویژه را باز کند');return}adminActive=true;$('#adminName').textContent=user;$('#adminDate').textContent=new Date().toLocaleDateString('en-CA');$('#loginCount').textContent=loginCount;showView('admin')}
-$('#buildBtn').addEventListener('click',()=>{if(role!=='admin'){toast('فقط حساب admin می‌تواند پنل ویژه را باز کند');return}const now=Date.now();adminClicks=adminClicks.filter(t=>now-t<2500);adminClicks.push(now);$('#adminHint').textContent=adminClicks.length+' / 7';$('#adminHint').classList.add('show');clearTimeout(window.hintTimer);window.hintTimer=setTimeout(()=>{$('#adminHint').classList.remove('show');adminClicks=[]},2500);if(adminClicks.length>=7){$('#adminHint').classList.remove('show');adminClicks=[];openAdmin()}});$('#adminExit').onclick=()=>{adminActive=false;showView('home')};
-// Server link quality + news feed. Relative endpoints work when served by BlackBird backend.
-const healthEndpoint='/healthz',newsEndpoint='/api/news';let heartbeatBusy=false,lastHeartbeat=0;
-async function probeServer(){const badge=$('#ecgMonitor'),state=$('#ecgState'),latency=$('#ecgLatency');if(heartbeatBusy)return;if(location.protocol==='file:'){badge.className='ecg-monitor disconnected';state.textContent='بدون سرور';latency.textContent='Local preview';return}
- heartbeatBusy=true;badge.classList.add('probing');const started=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4000);
- try{const response=await fetch(healthEndpoint+'?t='+Date.now(),{cache:'no-store',signal:controller.signal,headers:{'Accept':'application/json'}});if(!response.ok)throw new Error('HTTP '+response.status);const ms=Math.round(performance.now()-started);lastHeartbeat=Date.now();const quality=ms<=250?'connected':ms<=700?'degraded':'poor';badge.className='ecg-monitor '+quality+' probing';state.textContent=quality==='connected'?'اتصال عالی':quality==='degraded'?'تأخیر بالا':'اتصال ضعیف';latency.textContent=ms+' ms';}
- catch(err){badge.className='ecg-monitor disconnected';state.textContent=navigator.onLine?'سرور پاسخ نمی‌دهد':'اینترنت قطع';latency.textContent='Timeout / —';}
- finally{clearTimeout(timer);heartbeatBusy=false;setTimeout(()=>badge.classList.remove('probing'),900)} }
-async function loadNews(){const label=$('#newsState'),frame=$('#newsFrame');if(location.protocol==='file:'){label.textContent='نیازمند سرور';return}
- try{const response=await fetch(newsEndpoint,{cache:'no-store',headers:{'Accept':'application/json'}});if(!response.ok)throw new Error('HTTP '+response.status);const payload=await response.json();const items=Array.isArray(payload)?payload:(Array.isArray(payload.items)?payload.items:[]);frame.contentWindow.postMessage({type:'blackbird-news',items},'*');label.textContent=items.length?'به‌روز':'بدون خبر';}
- catch(err){label.textContent='عدم دسترسی';frame.contentWindow.postMessage({type:'blackbird-news',items:[]},'*');}}
-probeServer();$('#newsFrame').addEventListener('load',loadNews,{once:true});setInterval(probeServer,5000);window.addEventListener('online',probeServer);window.addEventListener('offline',()=>{const b=$('#ecgMonitor');b.className='ecg-monitor disconnected';$('#ecgState').textContent='اینترنت قطع';$('#ecgLatency').textContent='— ms'});setInterval(loadNews,60000);
-
-// Interactive dot field: independent, paused while splash is visible.
-const canvas=$('#field'),cx=canvas.getContext('2d');let W,H,D,points=[],waves=[],pointer={x:-1000,y:-1000};
-function resize(){D=Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;canvas.width=W*D;canvas.height=H*D;canvas.style.width=W+'px';canvas.style.height=H+'px';cx.setTransform(D,0,0,D,0,0);points=[];
-// Blue-noise-like scatter: jittered candidates with a minimum spacing, never a visible grid.
-const cell=22,cols=Math.ceil(W/cell),rows=Math.ceil(H/cell),occupied=new Map(),target=Math.floor(W*H/650);
-for(let n=0,tries=0;n<target&&tries<target*12;tries++){const x=8+Math.random()*(W-16),y=8+Math.random()*(H-16),gx=Math.floor(x/cell),gy=Math.floor(y/cell);let clear=true;
-for(let yy=gy-1;yy<=gy+1;yy++)for(let xx=gx-1;xx<=gx+1;xx++){const bucket=occupied.get(xx+','+yy)||[];for(const p of bucket)if(Math.hypot(p.x-x,p.y-y)<17)clear=false}
-if(clear){const p={x,y,phase:Math.random()*Math.PI*2,size:.55+Math.random()*.75,seed:Math.random()};points.push(p);const k=gx+','+gy;if(!occupied.has(k))occupied.set(k,[]);occupied.get(k).push(p);n++}}
-}
-resize();addEventListener('resize',resize);
-function wave(x,y,strong){const now=performance.now();waves.push({x,y,t:now,power:strong?1:.48,life:strong?2450:1300,speed:strong?250:155,width:strong?34:27,spread:strong?3:2})}
-let lastRipple=0;addEventListener('pointermove',e=>{pointer={x:e.clientX,y:e.clientY};if(e.pointerType==='mouse'&&performance.now()-lastRipple>110){wave(pointer.x,pointer.y,false);lastRipple=performance.now()}});
-addEventListener('pointerdown',e=>{pointer={x:e.clientX,y:e.clientY};wave(e.clientX,e.clientY,true)});
-function fieldFrame(now){if(!$('#splash').classList.contains('hidden')){requestAnimationFrame(fieldFrame);return}cx.clearRect(0,0,W,H);waves=waves.filter(w=>now-w.t<w.life);
-for(const p of points){let energy=0,dx=0,dy=0;for(const w of waves){const age=(now-w.t)/1000,dist=Math.hypot(p.x-w.x,p.y-w.y),base=age*w.speed,fade=Math.max(0,1-age/(w.life/1000));
-for(let r=0;r<w.spread;r++){const radius=base-r*w.width*.82,ring=Math.max(0,1-Math.abs(dist-radius)/w.width);const e=ring*fade*w.power*(1-r*.19);if(e>energy){energy=e;dx=p.x-w.x;dy=p.y-w.y}}}
-const len=Math.hypot(dx,dy)||1,displace=energy*4.8,twinkle=.035+.035*(.5+.5*Math.sin(now*.0012+p.phase));const x=p.x+(dx/len)*displace,y=p.y+(dy/len)*displace;
-const a=Math.min(.76,twinkle+energy*.72);cx.fillStyle=energy>.22?'rgba(75,220,239,'+a+')':'rgba(156,184,211,'+a+')';cx.shadowColor=energy>.2?'#38d9ed':'#8eb6d2';cx.shadowBlur=energy>.2?5*energy:0;cx.beginPath();cx.arc(x,y,p.size+energy*1.05,0,Math.PI*2);cx.fill()}
-cx.shadowBlur=0;requestAnimationFrame(fieldFrame)}requestAnimationFrame(fieldFrame);
-function finishSplash(){const splash=$('#splash');if(splash.classList.contains('hidden'))return;splash.classList.add('hidden');$('#brandDock').style.display='block';$('#brandDock').classList.add('arrived');showView('login');$('#loginView').classList.add('auth-reveal');$('#bottomNav').classList.add('hidden')}
-async function runIntro(){const splash=$('#splash'),mark=$('#splashMark'),copy=$('#splashCopy'),dock=$('#brandDock');showView('login');$('#bottomNav').classList.add('hidden');
-// 0-3s: full-size, perfectly sharp centered emblem; background resolves underneath.
-await new Promise(r=>setTimeout(r,3000));
-// 3-6s: move and scale to the top-right brand dock while authentication fades in.
-const from=mark.getBoundingClientRect();dock.style.display='block';const to=dock.getBoundingClientRect();dock.style.visibility='hidden';
-const dx=to.left-from.left,dy=to.top-from.top,scale=to.width/from.width;
-mark.style.left=from.left+'px';mark.style.top=from.top+'px';mark.style.width=from.width+'px';mark.style.height=from.height+'px';mark.style.transform='none';mark.style.transformOrigin='top left';
-$('#loginView').classList.add('auth-reveal');
-const move=mark.animate([{transform:'translate(0px,0px) scale(1)'},{transform:`translate(${dx}px, ${dy}px) scale(${scale})`}],{duration:3000,easing:'cubic-bezier(.2,.72,.18,1)',fill:'forwards'});
-copy.animate([{opacity:1,filter:'blur(0)'},{opacity:0,filter:'blur(8px)'}],{duration:500,easing:'ease-in',fill:'forwards'});
-await move.finished;
-mark.style.display='none';dock.style.visibility='visible';dock.classList.add('arrived');splash.classList.add('hidden');$('#bottomNav').classList.add('hidden');
-}
-window.__bbBoot.then(function(u){if(u){enter(u.role,u.label);if(typeof loadNews==='function')loadNews();}else{showView('login');runIntro();}}).catch(function(){showView('login');runIntro();});
-</script></body></html>
+<script src="/static/mobile_live.js?v=__ASSET_VERSION__" defer></script>
+<script src="/static/model_onduty.js?v=__ASSET_VERSION__" defer></script>
+</body>
+</html>

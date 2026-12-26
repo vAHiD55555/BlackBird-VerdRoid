@@ -1,0 +1,32 @@
+name: BlackBird Paper-only CI
+
+on:
+  push:
+    branches:
+      - gpt-6/blackbird-continuation
+  pull_request:
+    branches:
+      - master
+      - gpt-6/blackbird-continuation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile source
+        run: python -m compileall -q blackbird api scripts run_dashboard.py run_paper.py
+      - name: Run complete unit test suite
+        run: python -m unittest discover -s tests -v

@@ -1,0 +1,42 @@
+/* Shared cross-panel shortcuts: OpenMind, dashboard, mobile, performance, accounting. */
+.bb-crossnav {
+  direction: rtl;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 12px;
+  background: #0b1220;
+  color: #e5eefc;
+  border-bottom: 1px solid rgba(148, 163, 184, .28);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  scrollbar-width: none;
+  position: sticky;
+  top: 0;
+  z-index: 300;
+}
+.bb-crossnav::-webkit-scrollbar { display: none; }
+.bb-crossnav-title { color: #94a3b8; font-size: 11px; white-space: nowrap; padding-inline-end: 4px; }
+.bb-crossnav a {
+  color: #dbe7ff;
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, .3);
+  background: rgba(30, 41, 59, .55);
+  transition: background .15s ease, border-color .15s ease;
+}
+.bb-crossnav a:hover { background: #334155; border-color: #60a5fa; }
+.bb-crossnav a.is-current {
+  background: #2563eb;
+  border-color: #60a5fa;
+  color: #fff;
+  font-weight: 700;
+}
+@media (max-width: 720px) {
+  .bb-crossnav { padding: 7px 10px; gap: 5px; font-size: 11.5px; }
+  .bb-crossnav a { padding: 5px 9px; }
+}

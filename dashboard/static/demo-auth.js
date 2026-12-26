@@ -164,6 +164,20 @@
     }
   })();
 
+  // ─ نمایش ورود GitHub/ساده بر اساس وضعیت سرور ─
+  (async function loadAuthMethods() {
+    try {
+      const res = await fetch('/api/public/status', { cache: 'no-store', headers: { 'Accept': 'application/json' } });
+      const data = await res.json();
+      const methods = (data && data.auth_methods) || {};
+      if (btnGithub) btnGithub.hidden = !methods.github_enabled;
+      if (btnSimple) btnSimple.hidden = !methods.simple_auth_enabled;
+      if (altLogin && (methods.github_enabled || methods.simple_auth_enabled)) {
+        altLogin.hidden = false;
+      }
+    } catch (e) { /* ignore */ }
+  })();
+
   // ─ بارگذاری GSI ─
   loadGSI();
 

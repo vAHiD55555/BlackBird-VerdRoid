@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#070b14">
+<title>حسابداری — بلک‌برد</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/crossnav.css?v=__ASSET_VERSION__">
+<link rel="stylesheet" href="/static/accounting.css?v=__ASSET_VERSION__">
+</head>
+<body class="acc-body">
+<nav class="bb-crossnav" aria-label="پنل‌های بلک‌برد">
+  <span class="bb-crossnav-title">پنل‌ها</span>
+  <a href="/dashboard">داشبورد</a>
+  <a href="/openmind">ذهن باز</a>
+  <a href="/mobile">موبایل</a>
+  <a href="/performance">عملکرد</a>
+  <a href="/accounting" class="is-current" aria-current="page">حسابداری</a>
+</nav>
+
+<main class="acc-shell">
+  <header class="acc-head">
+    <div>
+      <p class="eyebrow">دفتر کل و تطبیق مستقل</p>
+      <h1>حسابداری</h1>
+      <p class="acc-sub">همهٔ حرکات نقدی حساب Paper، از موجودی اولیه تا سود شناور؛ با دو منبع مستقل و نمایش صریح هر اختلاف.</p>
+    </div>
+    <button id="refreshBtn" class="acc-btn" type="button">تازه‌سازی</button>
+  </header>
+
+  <div class="status-row">
+    <span class="pill" id="accUpdated">آخرین به‌روزرسانی: نامشخص</span>
+    <span class="pill" id="accMode">حالت: نامشخص</span>
+    <span class="pill paper">Paper فقط</span>
+    <span class="pill" id="accLedgerPath">دفتر: نامشخص</span>
+  </div>
+
+  <div id="errorBox" class="error-box" role="alert" hidden></div>
+
+  <section aria-labelledby="reconTitle">
+    <div class="sec-head">
+      <h2 id="reconTitle">تطبیق دو منبع</h2>
+      <span id="overallTag" class="tag missing">نامشخص</span>
+    </div>
+    <div class="recon-grid">
+      <article class="acc-card">
+        <div class="card-head">
+          <div>
+            <h3>سرمایه (Equity)</h3>
+            <p class="card-sub">منبع A: وضعیت حساب Core · منبع B: بازسازی مستقل از دفتر کل</p>
+          </div>
+          <span id="aEqTag" class="tag missing">نامشخص</span>
+        </div>
+        <div class="value-row"><span>منبع A — حساب Core</span><b id="aEqA" class="ltr">نامشخص</b></div>
+        <div class="value-row"><span>منبع B — دفتر کل</span><b id="aEqB" class="ltr">نامشخص</b></div>
+        <div class="value-row diff-row"><span>اختلاف (A − B)</span><b id="aEqDiff" class="ltr">نامشخص</b></div>
+        <p class="formula ltr">B = initial + realized − fees + unrealized (+ net external flows)</p>
+      </article>
+
+      <article class="acc-card">
+        <div class="card-head">
+          <div>
+            <h3>سود و زیان (PnL)</h3>
+            <p class="card-sub">سود کل شامل شناور؛ منبع A از تغییر سرمایه و منبع B از دفتر کل</p>
+          </div>
+          <span id="aPnlTag" class="tag missing">نامشخص</span>
+        </div>
+        <div class="value-row"><span>منبع A — حساب Core</span><b id="aPnlA" class="ltr">نامشخص</b></div>
+        <div class="value-row"><span>منبع B — دفتر کل</span><b id="aPnlB" class="ltr">نامشخص</b></div>
+        <div class="value-row diff-row"><span>اختلاف (A − B)</span><b id="aPnlDiff" class="ltr">نامشخص</b></div>
+        <p class="formula ltr">B = realized − fees + funding + unrealized</p>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="diagTitle">
+    <div class="sec-head">
+      <h2 id="diagTitle">آنچه دفتر کل بازتولید می‌کند</h2>
+      <span class="pill" id="diagFormulaPill">فرمول بروکر Paper</span>
+    </div>
+    <article class="acc-card diag-card">
+      <div class="diag-grid">
+        <div><span>سرمایه بازتولیدشده</span><b id="diagReproducedEq" class="ltr">نامشخص</b></div>
+        <div><span>سود بازتولیدشده</span><b id="diagReproducedPnl" class="ltr">نامشخص</b></div>
+        <div><span>اختلاف با منبع A</span><b id="diagDiff" class="ltr">نامشخص</b></div>
+        <div><span>کارمزد بستن (کسر دوباره)</span><b id="diagClosing" class="ltr">نامشخص</b></div>
+        <div><span>کارمزد دفتر / گزارش بروکر</span><b id="diagFees" class="ltr">نامشخص</b></div>
+        <div><span>اختلاف توضیح‌داده‌نشده</span><b id="diagUnexplained" class="ltr">نامشخص</b></div>
+      </div>
+      <p id="diagExplanation" class="diag-note">در حال خواندن دفتر کل…</p>
+    </article>
+  </section>
+
+  <section aria-labelledby="summaryTitle">
+    <div class="sec-head"><h2 id="summaryTitle">خلاصهٔ دفتر کل</h2></div>
+    <div class="summary-grid">
+      <div class="stat"><span>موجودی اولیه</span><b id="sumInitial" class="ltr">نامشخص</b></div>
+      <div class="stat"><span>سود/زیان محقق‌شده</span><b id="sumRealized" class="ltr">نامشخص</b></div>
+      <div class="stat"><span>کارمزد کل</span><b id="sumFees" class="ltr">نامشخص</b></div>
+      <div class="stat"><span>فاندینگ</span><b id="sumFunding" class="ltr">نامشخص</b></div>
+      <div class="stat"><span>واریز</span><b id="sumDeposits" class="ltr">نامشخص</b></div>
+      <div class="stat"><span>برداشت</span><b id="sumWithdrawals" class="ltr">نامشخص</b></div>
+      <div class="stat"><span>سود/زیان شناور</span><b id="sumUnrealized" class="ltr">نامشخص</b></div>
+      <div class="stat"><span>تعداد ثبت‌ها</span><b id="sumEntries">نامشخص</b></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="ledgerTitle">
+    <div class="sec-head">
+      <h2 id="ledgerTitle">دفتر کل حرکات نقدی</h2>
+      <span class="pill" id="ledgerCount">نامشخص</span>
+    </div>
+    <article class="acc-card table-card">
+      <div class="table-wrap">
+        <table class="ledger-table">
+          <thead>
+            <tr><th>زمان</th><th>نوع</th><th>نماد</th><th>شناسه معامله</th><th>مبلغ</th><th>توضیح</th></tr>
+          </thead>
+          <tbody id="ledgerBody"><tr><td colspan="6" class="empty-cell">در حال خواندن دفتر کل…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="foot-note">دفتر در <span class="ltr">var/ledger.jsonl</span> ذخیره می‌شود و با تاریخچهٔ معاملات هم‌گام می‌ماند. سود شناور هر بار از وضعیت زنده خوانده می‌شود و در فایل ذخیره نمی‌شود.</p>
+    </article>
+  </section>
+</main>
+
+<script src="/static/accounting.js?v=__ASSET_VERSION__" defer></script>
+</body>
+</html>

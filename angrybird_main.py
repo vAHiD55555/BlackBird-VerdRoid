@@ -607,7 +607,7 @@ def _gate_handler(self):
     if ok:
         cookie = self._gate_cookie(GATE.issue())
         if wants_page:
-            self._redirect("/", cookie)
+            self._redirect("/dashboard", cookie)
             return
         self._json({"ok": True, "message": message}, 200, {"Set-Cookie": cookie})
         return
