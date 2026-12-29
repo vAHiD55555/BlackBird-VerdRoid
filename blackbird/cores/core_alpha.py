@@ -469,6 +469,9 @@ class CoreAlpha:
         proposal = None
         _advisor_used = False
         _ancient_used = False
+        _roster_used = False
+        _roster_cycle_id = None
+        _roster_on = False
         # Ancient Node v17 rotation path (paper-only, opt-in).
         if self.ancient_enabled and self._ancient_config is not None:
             try:
@@ -480,7 +483,54 @@ class CoreAlpha:
             except Exception as exc:  # fail-closed
                 self._last_rejection = "ancient_error"
                 self.journal.append("ancient_error", {"error": str(exc)})
-        if not _ancient_used:
+        # Rotating model advisor roster (paper only, opt-in).
+        if not _ancient_used and str(getattr(self.cfg, "mode", "paper")).lower() == "paper":
+            try:
+                from .. import advisor_roster as _ar
+                _roster_on = bool(_ar.roster_enabled())
+            except Exception:
+                _roster_on = False
+        if not _ancient_used and _roster_on:
+            _roster_used = True
+            try:
+                from ..live import event_advisor as _ea
+                from ..live.costs import CostModel
+                from ..live.rulebook import RuleConfig, atr as _rule_atr
+                _roster_cycle_id = self.spool.new_id()
+                rec = _ar.run_roster_decision(
+                    self.cfg.symbol, candles, cycle_id=_roster_cycle_id,
+                    interval=str(self.cfg.interval))
+                final = str(rec.get("final_decision") or "skip").upper()
+                if final in ("BUY", "SELL"):
+                    a = _rule_atr(candles, 14)
+                    if a <= 0:
+                        self._last_rejection = "roster_no_atr"
+                    else:
+                        rule_cfg = RuleConfig()
+                        plan = _ea.locked_plan(final, mark, a, self.cfg,
+                                               rule_cfg, equity)
+                        gate = _ea.cost_gate(plan, CostModel.from_config(self.cfg))
+                        if gate.get("passed"):
+                            side = Side.BUY if final == "BUY" else Side.SELL
+                            proposal = Proposal(
+                                scout="advisor-roster", side=side,
+                                symbol=self.cfg.symbol,
+                                entry=float(plan.entry),
+                                stop=float(plan.stop),
+                                target=float(plan.target),
+                                rationale=(f"roster {rec.get('roster', '')} "
+                                           f"agreed {final}"),
+                                confidence=0.6)
+                            _advisor_used = True
+                            self._last_rejection = ""
+                        else:
+                            self._last_rejection = "roster_cost_gate"
+                else:
+                    self._last_rejection = "roster_" + final.lower()
+            except Exception as exc:  # fail-closed: skip this paper cycle
+                self._last_rejection = "roster_error"
+                self.journal.append("roster_error", {"error": str(exc)})
+        if not _ancient_used and not _roster_on:
             try:
                 from ..live import event_advisor as _ea
                 if not _ea.advisor_enabled():
@@ -517,7 +567,7 @@ class CoreAlpha:
             except Exception as exc:  # fail-closed: fall through to rules
                 self._last_rejection = "advisor_error"
                 self.journal.append("advisor_error", {"error": str(exc)})
-        if proposal is None and not _advisor_used and not _ancient_used:
+        if proposal is None and not _advisor_used and not _ancient_used and not _roster_used:
             self._last_rejection = "rules_no_trade"
             proposal = rules.evaluate(
                 candles, mark, self.cfg.symbol, equity,
@@ -538,13 +588,16 @@ class CoreAlpha:
                 "rejection": self._last_rejection})
             return None
 
-        pid = self.spool.put("proposals", {
+        proposal_payload = {
             "scout": proposal.scout, "side": proposal.side.value,
             "symbol": proposal.symbol, "entry": proposal.entry,
             "stop": proposal.stop, "target": proposal.target,
             "rationale": proposal.rationale,
             "confidence": proposal.confidence, "equity": equity,
-            "feed": self.feed.active, "strategy": strategy.id if strategy else None})
+            "feed": self.feed.active, "strategy": strategy.id if strategy else None}
+        if _roster_cycle_id:
+            proposal_payload["id"] = _roster_cycle_id
+        pid = self.spool.put("proposals", proposal_payload)
         self.journal.append("proposal", {
             "id": pid, "side": proposal.side.value,
             "confidence": proposal.confidence,

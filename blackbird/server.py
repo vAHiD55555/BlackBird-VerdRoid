@@ -2196,6 +2196,18 @@ def build_overview(user=None) -> dict:
             "user_responsible": True,
             "paper_only": True,
         }
+        try:
+            from .advisor_roster import summarize_decisions
+            advisor_rows = summarize_decisions(env=os.environ)
+        except Exception:
+            advisor_rows = []
+        sections["advisor_models"] = {
+            "rows": advisor_rows,
+            "present": bool(advisor_rows),
+            "source": "advisor_decisions.jsonl",
+            "paper_only": True,
+        }
+        data["advisor_models"] = advisor_rows
     except Exception:
         pass
     return data

@@ -392,6 +392,7 @@
     renderKV($("planningOrgBody"), scalars(sections.planning_org, 6));
     renderKV($("taxAuditBody"), scalars(sections.tax_audit_org, 6));
     renderStrategies(data.strategies);
+    renderAdvisorModels((sections.advisor_models || {}).rows || data.advisor_models || []);
 
     // security
     var security = sections.security || {};
@@ -488,6 +489,28 @@
         el("span", { class: "row-value mono caption", text: String(entry.hash || "").slice(0, 10) }),
         icon("i-left", "row-chevron")
       ]));
+    });
+  }
+
+  function renderAdvisorModels(rows) {
+    var body = $("modelsBody");
+    if (!body) return;
+    body.replaceChildren();
+    if (!Array.isArray(rows) || !rows.length) {
+      var empty = el("tr", null, [el("td", { colspan: "7", class: "small", text: "داده‌ای برای نمایش نیست." })]);
+      body.appendChild(empty);
+      return;
+    }
+    rows.forEach(function (row) {
+      var tr = el("tr");
+      tr.appendChild(el("td", { class: "ltr", text: String(row.roster || "—") }));
+      tr.appendChild(el("td", { text: int(row.decisions || 0) }));
+      tr.appendChild(el("td", { text: pct(Number(row.agreement_rate || 0)) }));
+      tr.appendChild(el("td", { text: int(row.wins || 0) }));
+      tr.appendChild(el("td", { text: int(row.losses || 0) }));
+      tr.appendChild(el("td", { class: "ltr", text: Number(row.avg_fee || 0).toFixed(6) }));
+      tr.appendChild(el("td", { class: "ltr", text: Number(row.net_pnl || 0).toFixed(4) }));
+      body.appendChild(tr);
     });
   }
 
