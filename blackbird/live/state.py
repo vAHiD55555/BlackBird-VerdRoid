@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -55,8 +56,13 @@ class LiveState:
         return (base - self.equity) / base
 
     def total_drawdown(self) -> float:
+        """Signed drawdown from peak: equity / peak - 1."""
         peak = max(1e-9, self.peak_equity)
-        return (peak - self.equity) / peak
+        return (self.equity / peak) - 1.0
+
+    def drawdown_loss(self) -> float:
+        """Positive loss fraction below peak (0 when at a new high)."""
+        return max(0.0, -self.total_drawdown())
 
     def expectancy_r(self) -> float:
         if not self.closed:
@@ -79,6 +85,8 @@ class LiveState:
 
 class Store:
     """خواندن/نوشتن اتمیک وضعیت زنده."""
+
+    _CLOSE_LOCK = threading.RLock()
 
     def __init__(self, cfg: LiveConfig) -> None:
         self.cfg = cfg
@@ -114,11 +122,13 @@ class Store:
             op = d.get("open")
             self._open = dict(op) if isinstance(op, dict) else None
             start = self._start_equity()
+            equity = float(d.get("equity", start))
+            stored_peak = float(d.get("peak_equity", start))
             st = LiveState(
-                equity=float(d.get("equity", start)),
+                equity=equity,
                 day=str(d.get("day", self._today())),
                 start_of_day_equity=float(d.get("start_of_day_equity", start)),
-                peak_equity=float(d.get("peak_equity", start)),
+                peak_equity=max(stored_peak, equity),
                 trades_today=int(d.get("trades_today", 0)),
                 last_trade_ts=float(d.get("last_trade_ts", 0.0)),
                 halted=bool(d.get("halted", False)),
@@ -186,12 +196,70 @@ class Store:
         self.state.trades_today += 1
         self.state.last_trade_ts = ts
 
-    def add_closed(self, trade: ClosedTrade) -> None:
-        self.state.closed.append(trade)
-        if len(self.state.closed) > 500:
-            self.state.closed = self.state.closed[-500:]
-        with self.trades_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(asdict(trade), ensure_ascii=False) + "\n")
+    def _closed_ids_on_disk(self) -> set[str]:
+        """All trade ids already present in trades.jsonl (bounded memory per call)."""
+        ids: set[str] = set()
+        try:
+            if not self.trades_path.exists():
+                return ids
+            with self.trades_path.open("r", encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except (ValueError, json.JSONDecodeError):
+                        continue
+                    if isinstance(rec, dict) and rec.get("id") is not None:
+                        ids.add(str(rec.get("id")))
+        except OSError:
+            pass
+        return ids
+
+    def has_closed_id(self, trade_id: str) -> bool:
+        tid = str(trade_id)
+        if any(str(getattr(t, "id", "")) == tid for t in self.state.closed):
+            return True
+        return tid in self._closed_ids_on_disk()
+
+    def add_closed(self, trade: ClosedTrade) -> bool:
+        """Append a closed trade at most once (idempotent by id)."""
+        with self._CLOSE_LOCK:
+            if self.has_closed_id(trade.id):
+                return False
+            self.state.closed.append(trade)
+            if len(self.state.closed) > 500:
+                self.state.closed = self.state.closed[-500:]
+            self.trades_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.trades_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(asdict(trade), ensure_ascii=False) + "\n")
+            return True
+
+    def record_close_once(self, trade: ClosedTrade) -> bool:
+        """Atomically clear the open position and append the closed trade once.
+
+        The state file is written once with open=None and the new closed trade,
+        so a restart can never see the position as still open.
+        """
+        with self._CLOSE_LOCK:
+            op = self._open
+            if isinstance(op, dict) and op.get("id") is not None:
+                if str(op.get("id")) != str(trade.id):
+                    return False
+            if self.has_closed_id(trade.id):
+                self._open = None
+                self.save()
+                return False
+            self._open = None
+            self.state.closed.append(trade)
+            if len(self.state.closed) > 500:
+                self.state.closed = self.state.closed[-500:]
+            self.trades_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.trades_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(asdict(trade), ensure_ascii=False) + "\n")
+            self.save()
+            return True
 
     def halt(self, reason: str) -> None:
         self.state.halted = True

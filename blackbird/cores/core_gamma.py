@@ -85,8 +85,9 @@ class CoreGamma:
             return snap["halt_reason"] or "halted"
         if snap["daily_loss"] >= self.cfg.daily_loss_limit:
             return f"daily_loss={snap['daily_loss']:.2%}"
-        if snap["drawdown"] >= self.cfg.total_loss_limit:
-            return f"drawdown={snap['drawdown']:.2%}"
+        dd_loss = max(0.0, -float(snap.get("drawdown", 0.0)))
+        if dd_loss >= self.cfg.total_loss_limit:
+            return f"drawdown={dd_loss:.2%}"
         return None
 
     # ---------- گام ----------

@@ -189,7 +189,7 @@ class CoreAlpha:
         ks.update_equity(equity)
         if ks.active:
             reason = (f"daily_loss={self.store.state.daily_loss():.2%} "
-                      f"drawdown={self.store.state.total_drawdown():.2%}")
+                      f"drawdown={self.store.state.drawdown_loss():.2%}")
             self.store.halt(reason)
             self.spool.set_halt(reason)
             return reason
@@ -395,6 +395,15 @@ class CoreAlpha:
             return None
         reason = self.spool.halt_reason()
         if reason:
+            # A stale numeric HALT (from old/corrupt state) must not freeze a
+            # healthy account; honour it only when real numbers still breach.
+            numeric_stale = reason.startswith(("daily_loss=", "drawdown="))
+            if numeric_stale and not halted and not self.store.state.halted:
+                self.spool.clear_halt()
+                self.journal.append("halt_cleared", {
+                    "reason": reason, "source": "recomputed_ok"})
+                reason = ""
+        if reason:
             self._last_rejection = "spool_halt"
             self.journal.append("halt", {"reason": reason, "source": "spool"})
             return None
@@ -506,7 +515,12 @@ class CoreAlpha:
                 self.store.state.trades_today, self.store.state.last_trade_ts,
                 time.time())
         if proposal is not None:
-            self._last_rejection = ""
+            # Never accept a proposal whose stop equals entry.
+            if abs(float(proposal.stop) - float(proposal.entry)) <= 1e-12:
+                self._last_rejection = "invalid_stop_equals_entry"
+                proposal = None
+            else:
+                self._last_rejection = ""
         if proposal is None:
             self._last_rejection = (self._last_rejection or "no_proposal")
             self.journal.append("no_trade", {

@@ -400,7 +400,8 @@ class TestTraderApi(unittest.TestCase):
         self.assertAlmostEqual(p["unrealized"], 40.0)
         self.assertAlmostEqual(pos["account"]["entry"], 3000.0)
         self.assertAlmostEqual(pos["account"]["qty"], 0.4)
-        self.assertAlmostEqual(pos["account"]["equity"], 10_039.76, places=4)
+        # Round-trip paper cost 0.22% of entry notional (entry fee 1.32 deducted).
+        self.assertAlmostEqual(pos["account"]["equity"], 10_038.68, places=4)
         self.assertEqual(feed.requested, ["ETHUSDT", "ETHUSDT"])
 
     def test_close_non_btc_position_uses_its_mark(self):
@@ -422,11 +423,11 @@ class TestTraderApi(unittest.TestCase):
             self.assertTrue(closed["accepted"], closed)
             self.assertEqual(closed["symbol"], "ETHUSDT")
             self.assertAlmostEqual(closed["exit"], 3100.0)
-            self.assertAlmostEqual(closed["pnl"], 39.752, places=3)
+            self.assertAlmostEqual(closed["pnl"], 37.316, places=3)
             _, _, pos = self.request("GET", "/api/positions", headers=self.cookie("user"))
         self.assertEqual(pos["positions"], [])
         self.assertAlmostEqual(pos["account"]["qty"], 0.0)
-        self.assertAlmostEqual(pos["account"]["realized_pnl"], 39.752, places=3)
+        self.assertAlmostEqual(pos["account"]["realized_pnl"], 37.316, places=3)
         self.assertEqual(pos["account"]["trades"], 1)
         self.assertEqual(pos["symbol"], "BTCUSDT")
         self.assertAlmostEqual(pos["mark"], 100_000.0)

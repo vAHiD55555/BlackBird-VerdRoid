@@ -611,6 +611,7 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         pnl = float(broker.close(open_qty, mark, reason or "trader_close"))
     except (LiveError, ValueError) as exc:
         return _reject("RISK_LIMIT", f"Paper broker close failed: {exc}")
+    close_fee = float(getattr(broker, "last_trade_fee", 0.0) or 0.0)
     broker.record_trade(pnl)
     trade = ClosedTrade(
         id=str(meta.get("id") or f"close-{int(now * 1000)}"),
@@ -618,11 +619,12 @@ def _close_position(cfg: LiveConfig, body: dict, *, broker, store, spool, ctx,
         entry=open_entry, exit=float(mark), stop=stop_val, target=target_val,
         opened=float(open_opened), closed=now,
         r_multiple=round(pnl / max(1e-9, risk_unit), 4),
-        pnl=round(pnl, 6), fee=0.0,
+        pnl=round(pnl, 6), fee=round(close_fee, 8),
         reason=reason or "trader_close",
     )
-    store.add_closed(trade)
-    store.set_open(None)
+    recorded = store.record_close_once(trade)
+    if not recorded:
+        return _reject("DUPLICATE_CLOSE", "Position was already closed.")
     store.mark(broker.equity(mark))
     store.save()
     order_id = f"trd-close-{int(now * 1000)}-{uuid.uuid4().hex[:8]}"

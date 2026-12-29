@@ -4,9 +4,10 @@
   "symbols": [
     "BTCUSDT",
     "ETHUSDT",
-    "EURUSD",
-    "GBPUSD",
-    "USDJPY"
+    "SOLUSDT",
+    "DOGEUSDT",
+    "LINKUSDT",
+    "SUIUSDT"
   ],
   "balance": 10000,
   "var_dir": "var",

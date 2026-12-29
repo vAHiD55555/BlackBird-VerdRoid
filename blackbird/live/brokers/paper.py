@@ -1,7 +1,8 @@
 """بروکر کاغذی (Paper) — پیش‌فرض پروژه؛ بدون کلید، بدون ریسک واقعی.
 
 از معاملات بلند و کوتاه (long/short) پشتیبانی می‌کند — مثل یک بروکر
-مشتقهٔ واقعی. قوانین سخت: کارمزد، بدون لغزش برای Maker، رد سفارش اگر
+مشتقهٔ واقعی. قوانین سخت: کارمزد دو طرف (حداقل ۰.۲۲٪ رفت‌وبرگشت،
+هم‌راستا با cost_bp=22)، بدون لغزش برای Maker، رد سفارش اگر
 موجودی/وثیقه کافی نیست. حالت در `var/broker_paper.json` ذخیره می‌شود
 تا بعد از ری‌استارت هم زنده بماند.
 """
@@ -17,6 +18,9 @@ from typing import Optional
 from ...models import Order, Side
 from ..http import LiveError
 
+# حداقل هزینهٔ رفت‌وبرگشت: ۰.۲۲٪ نوشنال (۲۲ بیس‌پوینت) — همان cost_bp موتور.
+MIN_ROUND_TRIP_COST = 0.0022
+
 
 class PaperBroker:
     name = "paper"
@@ -24,9 +28,13 @@ class PaperBroker:
 
     def __init__(self, balance: float, maker_fee: float = 0.0002,
                  taker_fee: float = 0.0006, path: Path | None = None,
-                 margin_frac: float = 0.2) -> None:
+                 margin_frac: float = 0.2, slip_buffer: float = 0.0005,
+                 min_round_trip_cost: float = MIN_ROUND_TRIP_COST) -> None:
         self.maker_fee = maker_fee
         self.taker_fee = taker_fee
+        self.slip_buffer = max(0.0, float(slip_buffer))
+        self.min_round_trip_cost = max(float(min_round_trip_cost),
+                                       2.0 * (float(taker_fee) + self.slip_buffer))
         self.margin_frac = margin_frac
         self.path = path
         self.initial_balance = float(balance)
@@ -34,10 +42,13 @@ class PaperBroker:
         self.qty = 0.0          # مثبت = بلند، منفی = کوتاه
         self.entry = 0.0
         self.opened = 0.0
+        self.entry_fee = 0.0    # کارمزد سمت ورود برای پوزیشن باز
         self.fees = 0.0
         self.realized_pnl = 0.0
         self.trades = 0
         self.wins = 0
+        self.last_trade_fee = 0.0
+        self.last_close_fee = 0.0
         self._mark = 0.0
         self._load()
 
@@ -51,6 +62,7 @@ class PaperBroker:
             self.qty = float(d.get("qty", 0.0))
             self.entry = float(d.get("entry", 0.0))
             self.opened = float(d.get("opened", 0.0))
+            self.entry_fee = float(d.get("entry_fee", 0.0))
             self.fees = float(d.get("fees", 0.0))
             self.realized_pnl = float(d.get("realized_pnl", self.realized_pnl))
             self.trades = int(d.get("trades", self.trades))
@@ -66,11 +78,21 @@ class PaperBroker:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({
             "cash": self.cash, "qty": self.qty, "entry": self.entry,
-            "opened": self.opened, "fees": self.fees, "ts": time.time(),
+            "opened": self.opened, "entry_fee": self.entry_fee,
+            "fees": self.fees, "ts": time.time(),
             "realized_pnl": self.realized_pnl, "trades": self.trades,
             "wins": self.wins, "initial_balance": self.initial_balance,
         }), encoding="utf-8")
         os.replace(tmp, self.path)
+
+    def _entry_rate(self, maker: bool) -> float:
+        base = self.maker_fee if maker else self.taker_fee
+        # کارمزد + لغزش سمت ورود؛ هرگز کمتر از نرخ taker نیست.
+        return max(float(base), float(self.taker_fee)) + self.slip_buffer
+
+    def _exit_rate(self) -> float:
+        # خروج (استاپ/هدف/زمان) همیشه بازار است: taker + لغزش.
+        return float(self.taker_fee) + self.slip_buffer
 
     # ---------- واسط ----------
     def available(self) -> float:
@@ -82,15 +104,16 @@ class PaperBroker:
     def position(self) -> Optional[dict]:
         if self.qty == 0:
             return None
-        return {"qty": self.qty, "entry": self.entry, "opened": self.opened}
+        return {"qty": self.qty, "entry": self.entry, "opened": self.opened,
+                "fee": self.entry_fee}
 
     def submit(self, order: Order) -> Order:
-        """باز کردن یک پوزیشن جدید (بلند یا کوتاه)."""
+        """باز کردن پوزیشن جدید؛ کارمزد ورود همان لحظه ثبت و کسر می‌شود."""
         if self.qty != 0:
             raise LiveError("paper: پوزیشن باز تکراری رد شد.")
-        fee_rate = self.maker_fee if order.maker else self.taker_fee
-        notional = order.quantity * order.price
-        fee = notional * fee_rate
+        entry_rate = self._entry_rate(bool(order.maker))
+        notional = abs(order.quantity * order.price)
+        fee = notional * entry_rate
         if order.side == Side.BUY:
             if notional + fee > self.cash:
                 raise LiveError(f"paper: موجودی ناکافی ({self.cash:.2f}).")
@@ -104,27 +127,43 @@ class PaperBroker:
             self.qty = -order.quantity
         self.entry = order.price
         self.opened = time.time()
+        self.entry_fee = fee
         self.fees += fee
+        self.last_trade_fee = fee
+        self.last_close_fee = 0.0
         order.filled = True
-        order.slippage = fee_rate if not order.maker else 0.0
+        order.slippage = entry_rate
         self._save()
         return order
 
     def close(self, qty: float, mark: float, reason: str) -> float:
-        """بستن پوزیشن باز و برگرداندن سود/زیان واقعی‌شده."""
+        """بستن پوزیشن باز؛ برمی‌گرداند سود/زیان خالص پس از کارمزد دو طرف."""
         if self.qty == 0:
             return 0.0
         q = min(abs(qty), abs(self.qty))
-        fee = q * mark * (self.maker_fee)
+        entry_price = float(self.entry)
+        entry_fee = float(self.entry_fee)
+        if abs(q - abs(self.qty)) > 1e-12 and abs(self.qty) > 0:
+            entry_fee = entry_fee * (q / abs(self.qty))
+        exit_notional = q * abs(float(mark))
+        close_fee = exit_notional * self._exit_rate()
+        # تضمین کف هزینهٔ رفت‌وبرگشت روی نوشنال ورود.
+        min_total = q * abs(entry_price) * self.min_round_trip_cost
+        if entry_fee + close_fee < min_total:
+            close_fee = max(0.0, min_total - entry_fee)
         if self.qty > 0:   # بلند → فروش برای بستن
-            pnl = (mark - self.entry) * q - fee
-            self.cash += q * mark - fee
+            gross = (float(mark) - entry_price) * q
+            self.cash += q * float(mark) - close_fee
         else:              # کوتاه → خرید برای بستن
-            pnl = (self.entry - mark) * q - fee
-            self.cash -= q * mark + fee
+            gross = (entry_price - float(mark)) * q
+            self.cash -= q * float(mark) + close_fee
+        pnl = gross - entry_fee - close_fee
         self.qty = 0.0
         self.entry = 0.0
-        self.fees += fee
+        self.entry_fee = 0.0
+        self.fees += close_fee
+        self.last_trade_fee = entry_fee + close_fee
+        self.last_close_fee = close_fee
         self._save()
         return pnl
 

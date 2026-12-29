@@ -335,7 +335,10 @@ class TestLiveAncientWiring(unittest.TestCase):
         # Below 1R no move; at +4 points (>= 1R) stop moves to breakeven.
         self.assertIsNone(tr._update_stop(pos, 102.0, 2.0))
         self.assertAlmostEqual(pos["stop"], 94.0)
-        self.assertAlmostEqual(tr._update_stop(pos, 104.0, 2.0), 100.0)
+        moved = tr._update_stop(pos, 104.0, 2.0)
+        self.assertNotAlmostEqual(moved, 100.0, places=6)
+        self.assertGreater(moved, 100.0)
+        self.assertAlmostEqual(moved, 100.0001)
         # At +9 points (>= 2R) lock 1R profit and trail 1.5 ATR behind best.
         new = tr._update_stop(pos, 109.0, 2.0)
         self.assertAlmostEqual(new, 106.0)

@@ -41,13 +41,17 @@ class Tracker:
     # ---------- باز کردن ----------
     def register(self, proposal, order, trade_id: str,
                  strategy_id: Optional[str] = None) -> None:
+        entry = float(order.price)
+        stop = float(proposal.stop)
+        if abs(stop - entry) <= 1e-12:
+            raise ValueError("paper: stop must not equal entry")
         self.store.set_open({
             "id": trade_id,
             "symbol": proposal.symbol,
             "side": proposal.side.value,
             "qty": order.quantity,
             "entry": order.price,
-            "stop": proposal.stop,
+            "stop": stop,
             "target": proposal.target,
             "opened": time.time(),
             "bars": 0,
@@ -74,7 +78,11 @@ class Tracker:
             return None
 
         old_stop = float(pos["stop"])
-        candidates = [old_stop, entry]          # breakeven حداقل
+        # Breakeven stop is nudged to the profitable side of entry so the state
+        # never stores stop == entry (which caused fake zero-PnL stop exits).
+        eps = max(abs(entry) * 1e-6, 1e-9)
+        be_stop = entry + direction * eps
+        candidates = [old_stop, be_stop]
         locked = gain >= self.lock_at_r * R
         if locked:
             candidates.append(entry + direction * R)   # قفل سود
@@ -84,12 +92,16 @@ class Tracker:
 
         if is_buy:
             new_stop = max(candidates)
-            if new_stop > old_stop + 1e-9:
+            if abs(new_stop - entry) <= 1e-12:
+                new_stop = be_stop
+            if new_stop < price and new_stop > old_stop + 1e-9:
                 pos["stop"] = new_stop
                 return new_stop
         else:
             new_stop = min(candidates)
-            if new_stop < old_stop - 1e-9:
+            if abs(new_stop - entry) <= 1e-12:
+                new_stop = be_stop
+            if new_stop > price and new_stop < old_stop - 1e-9:
                 pos["stop"] = new_stop
                 return new_stop
         return None
@@ -111,6 +123,19 @@ class Tracker:
         pos = self.store._open
         if not pos:
             return None
+        trade_id = str(pos.get("id") or "")
+        # A position can close exactly once: if its id is already recorded,
+        # drop the stale open marker without writing another closed record.
+        if trade_id and self.store.has_closed_id(trade_id):
+            self.store.set_open(None)
+            self.store.save()
+            return None
+        # Guard against corrupt legacy open state that stored stop == entry.
+        if abs(float(pos.get("stop", 0.0)) - float(pos.get("entry", 0.0))) <= 1e-12:
+            entry = float(pos.get("entry", 0.0))
+            direction = 1.0 if pos["side"] == Side.BUY.value else -1.0
+            pos["stop"] = entry + direction * max(abs(entry) * 1e-6, 1e-9)
+            self.store.set_open(pos)
         is_buy = pos["side"] == Side.BUY.value
         exit_price: Optional[float] = None
         reason = ""
@@ -172,18 +197,21 @@ class Tracker:
             return None
 
         qty = float(pos["qty"])
-        pnl = self.broker.close(qty, exit_price, reason)
-        if pnl == 0.0:
-            pnl = (exit_price - pos["entry"]) * qty * (1 if is_buy else -1)
+        pnl = float(self.broker.close(qty, exit_price, reason))
+        trade_fee = float(getattr(self.broker, "last_trade_fee", 0.0) or 0.0)
         risk = max(1e-9, float(pos.get("risk", 0.0)))
+        stop_val = float(pos["stop"])
+        entry_val = float(pos["entry"])
+        if abs(stop_val - entry_val) <= 1e-12:
+            direction = 1.0 if is_buy else -1.0
+            stop_val = entry_val + direction * max(abs(entry_val) * 1e-6, 1e-9)
         trade = ClosedTrade(
             id=str(pos["id"]), symbol=str(pos["symbol"]), side=str(pos["side"]),
-            qty=qty, entry=float(pos["entry"]), exit=float(exit_price),
-            stop=float(pos["stop"]), target=float(pos.get("target") or 0.0),
+            qty=qty, entry=entry_val, exit=float(exit_price),
+            stop=stop_val, target=float(pos.get("target") or 0.0),
             opened=float(pos["opened"]), closed=time.time(),
             r_multiple=round(pnl / risk, 4), pnl=round(pnl, 6),
-            fee=0.0, reason=reason,
+            fee=round(trade_fee, 8), reason=reason,
         )
-        self.store.add_closed(trade)
-        self.store.set_open(None)
-        return trade
+        recorded = self.store.record_close_once(trade)
+        return trade if recorded else None

@@ -102,6 +102,9 @@ def build_snapshot(cfg_obj: LiveConfig, result, feed) -> dict:
         "trades_today": int(getattr(st, "trades_today", 0) or 0),
         "max_trades_day": int(cfg_obj.max_trades_day),
         "drawdown_pct": round(st.total_drawdown() * 100, 2),
+        "peak_equity": round(float(st.peak_equity), 2),
+        "start_of_day_equity": round(float(st.start_of_day_equity), 2),
+        "halted": bool(getattr(st, "halted", False)),
         "max_drawdown_pct": round(cfg_obj.total_loss_limit * 100, 2),
         "kill_switch": bool(getattr(st, "halted", False)),
         "entry_in_last_cycle": bool(result and result.get("executed")),
@@ -120,6 +123,16 @@ def build_snapshot(cfg_obj: LiveConfig, result, feed) -> dict:
     active = getattr(feed, "active", None)
     if active:
         snap["feed"] = str(active)
+    try:
+        status = feed.status_snapshot() if hasattr(feed, "status_snapshot") else None
+        if isinstance(status, dict):
+            snap["feed_live"] = status.get("live")
+            snap["feed_stale"] = status.get("stale")
+            snap["feed_last_tick_at"] = status.get("last_tick_at")
+            snap["feed_last_error"] = status.get("last_error")
+            snap["feed_sources"] = status.get("sources")
+    except Exception:
+        pass
     try:
         snap["price"] = round(float(feed.ticker(cfg_obj.symbol)), 2)
     except Exception:

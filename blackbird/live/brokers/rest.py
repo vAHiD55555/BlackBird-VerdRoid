@@ -238,8 +238,10 @@ def make_broker(cfg: LiveConfig, path=None):
         )
     if choice == "forex_paper":
         raise LiveError("forex_paper فقط برای نمادهای فارکس است؛ برای کریپتو broker=paper")
+    slip = float(getattr(cfg, "slip_buffer", 0.0005) or 0.0)
     if choice == "paper":
-        return PaperBroker(cfg.balance, cfg.maker_fee, cfg.taker_fee, path)
+        return PaperBroker(cfg.balance, cfg.maker_fee, cfg.taker_fee, path,
+                           slip_buffer=slip)
     if choice == "bybit":
         return BybitBroker(cfg)
     if choice == "binance":
@@ -247,4 +249,5 @@ def make_broker(cfg: LiveConfig, path=None):
     # auto: فقط با کلید واقعی → live، در غیر این صورت کاغذی
     if cfg.is_live and cfg.api_key and cfg.api_secret:
         return BybitBroker(cfg)
-    return PaperBroker(cfg.balance, cfg.maker_fee, cfg.taker_fee, path)
+    return PaperBroker(cfg.balance, cfg.maker_fee, cfg.taker_fee, path,
+                       slip_buffer=slip)

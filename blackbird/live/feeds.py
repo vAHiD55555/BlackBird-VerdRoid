@@ -279,6 +279,9 @@ class OkxFeed(_HttpFeed):
 
     name = "okx"
     BASE = "https://www.okx.com"
+    # www.okx.com verified reachable from cloud VMs; api.okx.com is a second
+    # host for regions where the www host is blocked. First working host wins.
+    FALLBACK_HOSTS = ("https://www.okx.com", "https://api.okx.com")
 
     @staticmethod
     def _check(data, name: str):
@@ -287,9 +290,27 @@ class OkxFeed(_HttpFeed):
             raise LiveError(f"{name}: okx code {code} {(data or {}).get('msg', '')}")
         return data
 
+    def _get_hosts(self, path_query: str):
+        errors: List[str] = []
+        hosts = [self.BASE] + [h for h in self.FALLBACK_HOSTS if h != self.BASE]
+        last_exc: Exception | None = None
+        for host in hosts:
+            try:
+                return self._get(host + path_query)
+            except Exception as exc:
+                last_exc = exc
+                errors.append(f"{host}: {exc}")
+                status = getattr(exc, "status", None)
+                # Fall back to the other OKX host only for a block/DNS/404;
+                # rate limits and 5xx are real errors from a reachable host.
+                if status not in (None, 403, 404):
+                    raise
+        raise LiveError("okx: all hosts failed: " + "; ".join(errors),
+                         status=getattr(last_exc, "status", None))
+
     def ticker(self, symbol: str) -> float:
         data = self._check(
-            self._get(f"{self.BASE}/api/v5/market/ticker?instId={okx_symbol(symbol)}"),
+            self._get_hosts(f"/api/v5/market/ticker?instId={okx_symbol(symbol)}"),
             "ticker")
         rows = data.get("data") or []
         if not rows:
@@ -298,9 +319,9 @@ class OkxFeed(_HttpFeed):
 
     def candles(self, symbol: str, interval: str, limit: int) -> List[Candle]:
         data = self._check(
-            self._get(f"{self.BASE}/api/v5/market/candles"
-                      f"?instId={okx_symbol(symbol)}"
-                      f"&bar={_interval_label(interval, 'm')}&limit={limit}"),
+            self._get_hosts(f"/api/v5/market/candles"
+                            f"?instId={okx_symbol(symbol)}"
+                            f"&bar={_interval_label(interval, 'm')}&limit={limit}"),
             "candles")
         rows = data.get("data") or []
         # [ts, o, h, l, c, vol, volCcy, volCcyQuote, confirm] — جدیدترین‌اول
