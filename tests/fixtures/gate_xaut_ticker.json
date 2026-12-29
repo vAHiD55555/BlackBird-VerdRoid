@@ -1,0 +1,15 @@
+[
+ {
+  "currency_pair": "XAUT_USDT",
+  "last": "3566.02",
+  "lowest_ask": "3566.2",
+  "lowest_size": "18.1063",
+  "highest_bid": "3565.9",
+  "highest_size": "17.5699",
+  "change_percentage": "-0.28",
+  "base_volume": "195.1854",
+  "quote_volume": "700047.725753",
+  "high_24h": "3610.88",
+  "low_24h": "3565.56"
+ }
+]

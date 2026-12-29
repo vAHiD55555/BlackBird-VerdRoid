@@ -3,8 +3,8 @@
 هدف: نماد ثابت نباشد. کاربر/داشبورد/کانفیگ می‌تواند نماد را انتخاب یا عوض کند؛
 مسیر فید و بروکر Paper از روی همین طبقه‌بندی انتخاب می‌شود.
 - کریپتو: فید عمومی Bybit/Binance (بدون کلید) و بروکر Paper.
-- فارکس: فید مرجع رایگان Frankfurter (نرخ مرجع روزانه، بدون کلید) و بروکر Paper فارکس.
-  نرخ مرجع روزانه، مظنهٔ لحظه‌ای قابل‌معامله نیست؛ پس فقط برای Paper تحلیلی است.
+- فارکس: فید زندهٔ رایگان Yahoo Finance (بدون کلید) و بروکر Paper فارکس.
+  طلا: COMEX GC=F در Yahoo و پشتیبان Gate spot XAUT_USDT. فقط برای Paper.
 """
 from __future__ import annotations
 
@@ -90,9 +90,9 @@ def instrument_for(symbol) -> Instrument:
         metal = base in ("XAU", "XAG")
         return Instrument(
             symbol=n, market="forex", base=base, quote=quote,
-            feed_hint=(("gold-api/xaus" if metal else "frankfurter")),
+            feed_hint=(("yahoo GC=F / gate-xaut" if metal else "yahoo")),
             broker_hint="forex_paper",
-            data_quality="live_quote" if metal else "reference_real",
+            data_quality="live_quote",
         )
     if n.endswith("USDT") and len(n) > 4:
         base, quote = n[:-4], "USDT"

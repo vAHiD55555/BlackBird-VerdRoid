@@ -41,6 +41,9 @@ from .live.bank import StrategyBank
 from .live.config import LiveConfig
 from .live.strategy import Strategy
 from .live import trader_api
+from .live.http import LiveError
+from .live.news_feed import read_jsonl as _read_news_jsonl
+from .live.process_status import process_statuses as _read_process_statuses
 from .market import MarketHub, SyntheticProvider
 from .vercel_feed import VercelFeedProvider
 from .live.engine_state import read_engine_state as _read_engine_state
@@ -61,7 +64,7 @@ COOKIE_NAME = "bb_session"
 MAX_BODY = 64 * 1024
 # نسخهٔ دارایی‌های استاتیک؛ با هر تغییر CSS/JS یکی بالا برود تا کش مرورگر
 # بلافاصله کنار برود (به‌همراه Cache-Control: no-cache برای بازاعتبارسنجی).
-ASSET_VERSION = "3.4.0"
+ASSET_VERSION = "3.5.0"
 # عکس بازار برای همهٔ صفحه‌ها مشترک است تا برچسب «آخرین به‌روزرسانی»
 # در داشبورد و راهنما یک عدد باشد، نه زمان هر درخواست.
 DATA_TTL_SEC = 10.0
@@ -118,21 +121,117 @@ STATE = {
 }
 
 
-def market_snapshot():
-    """عکس مشترک بازار برای یک «بازهٔ» زمانی (DATA_TTL_SEC).
+def _price_status_path() -> Path:
+    raw = (os.environ.get("BLACKBIRD_FEED_PRICES_STATUS") or "").strip()
+    return Path(raw) if raw else (Path(CFG.var_dir) / "feed_prices_status.json")
 
-    همهٔ صفحه‌ها در یک بازه همان عکس و همان زمان تولید را می‌بینند؛ پس
-    برچسب «آخرین به‌روزرسانی» در داشبورد و راهنما یکی است — نه زمان
-    هر درخواست (که با هر poll چند ثانیه فرق می‌کرد).
+
+def _read_price_status() -> dict:
+    try:
+        raw = _price_status_path().read_text(encoding="utf-8")
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {}
+
+
+def market_snapshot():
+    """Read the latest processed price from the price-feed status file.
+
+    The dashboard is UI/state-read only: it makes zero outbound market or
+    news calls. If no fresh feed state exists, it raises instead of fetching
+    or inventing a price.
     """
     slot = int(time.time() // DATA_TTL_SEC)
     with LOCK:
         if STATE.get("data") is None or STATE.get("data_slot") != slot:
-            data = STATE["hub"].snapshot(getattr(CFG, "symbol", "BTCUSDT") or "BTCUSDT")
+            symbol = getattr(CFG, "symbol", "BTCUSDT") or "BTCUSDT"
+            status = _read_price_status()
+            entry = ((status.get("symbols") or {}).get(symbol)
+                     or (status.get("symbols") or {}).get(symbol.upper()) or {})
+            # Explicit synthetic demo mode stays local (no network) for tests.
+            if (not status and isinstance(getattr(STATE.get("hub"), "provider", None),
+                                          SyntheticProvider)):
+                data = STATE["hub"].snapshot(symbol)
+            else:
+                if not entry or entry.get("last_close") is None:
+                    raise LiveError("feed-prices state missing: " + str(_price_status_path()))
+                if entry.get("stale") or not entry.get("ok", True):
+                    raise LiveError("feed-prices state stale for " + symbol)
+                ind = entry.get("indicators") or {}
+                ts = entry.get("candle_ts") or status.get("last_update_ts") or time.time()
+                from .models import MarketData
+                data = MarketData(
+                    symbol=symbol,
+                    price=float(entry["last_close"]),
+                    vwap=float(ind.get("vwap") or entry["last_close"]),
+                    trend=str(ind.get("trend") or "range"),
+                    timestamp=float(ts),
+                )
             STATE["data"] = data
             STATE["data_at"] = float(data.timestamp or time.time())
             STATE["data_slot"] = slot
         return STATE["data"]
+
+
+def _news_jsonl_path() -> Path:
+    raw = (os.environ.get("BLACKBIRD_NEWS_FEED_JSONL") or "").strip()
+    return Path(raw) if raw else (Path(CFG.var_dir) / "news_feed.jsonl")
+
+
+def _news_items(limit: int = 20) -> list:
+    items = _read_news_jsonl(_news_jsonl_path())
+    out = []
+    for item in items:
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+        out.append({
+            "id": item.get("id"), "title": title,
+            "source": str(item.get("source") or "News feed"),
+            "summary": str(item.get("summary") or ""),
+            "url": item.get("url") or "",
+            "published_at": item.get("published_at") or "",
+            "fetched_at": item.get("fetched_at") or "",
+        })
+    return out[:max(0, int(limit))]
+
+
+def _news_status() -> dict:
+    raw = (os.environ.get("BLACKBIRD_FEED_NEWS_STATUS") or "").strip()
+    path = Path(raw) if raw else (Path(CFG.var_dir) / "feed_news_status.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {}
+
+
+def _news_section() -> dict:
+    items = _news_items(40)
+    st = _news_status()
+    return {
+        "source": "feed-news",
+        "items": items,
+        "count": len(items),
+        "last_update": st.get("last_update"),
+        "stale": st.get("stale"),
+        "status": st,
+        "note": "read from var/news_feed.jsonl; dashboard makes no outbound news calls",
+    }
+
+
+def _processes_section() -> dict:
+    procs = _read_process_statuses(now=time.time())
+    dash = procs.get("dashboard") or {}
+    if not dash.get("status_file_exists"):
+        dash.update({
+            "ok": True, "alive": True, "stale": False,
+            "last_update": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "last_update_ts": time.time(),
+            "source": "dashboard-server",
+        })
+    return procs
 
 # ── ماژول‌های سازمان (singleton) ──
 from .architect import Architect
@@ -360,10 +459,15 @@ def build_overview(user=None) -> dict:
             errors.append({"section": "live_feed", "error": type(exc).__name__})
             engine_for_analysis["_live_attempted"] = True
         else:
+            _price_st = _read_price_status()
+            _sym_st = ((_price_st.get("symbols") or {}).get(
+                getattr(CFG, "symbol", "BTCUSDT") or "BTCUSDT") or {})
             engine_for_analysis.update({
                 "available": True,
                 "_live_public": True,
-                "feed": getattr(_provider, "last_source", None) or "public",
+                "feed": (_sym_st.get("source")
+                         or _price_st.get("source")
+                         or getattr(_provider, "last_source", None) or "public"),
             })
 
     with LOCK:
@@ -405,7 +509,10 @@ def build_overview(user=None) -> dict:
             angry = snap.get("angrybird", {}) if snap else {}
             strategies = BANK.snapshot()
         elif use_live_public and live_data is not None:
-            _feed_name = getattr(_provider, "last_source", None) or engine_for_analysis.get("feed") or "public"
+            _feed_name = engine_for_analysis.get("feed") or getattr(_provider, "last_source", None) or "public"
+            _price_st = _read_price_status()
+            _sym_st = ((_price_st.get("symbols") or {}).get(
+                getattr(CFG, "symbol", "BTCUSDT") or "BTCUSDT") or {})
             account = {
                 "equity": bird.account.equity,
                 "peak": bird.account.peak_equity,
@@ -425,6 +532,9 @@ def build_overview(user=None) -> dict:
                 "stale": (time.time() - live_data.timestamp) * 1000 > bird.risk_limits.stale_price_ms,
                 "source": "live-public",
                 "feed": _feed_name,
+                "feed_last_update_time": _price_st.get("last_update"),
+                "feed_stale": _sym_st.get("stale", _price_st.get("stale")),
+                "feed_source": _sym_st.get("source") or _price_st.get("source"),
             }
             recent = bird.recent_entries(40)
             journal = {
@@ -552,7 +662,8 @@ def build_overview(user=None) -> dict:
         }, errors, "notify"),
         "legal": _safe(lambda: LEGAL.snapshot(), errors, "legal"),
         "architect": _safe(lambda: ARCHITECT.snapshot(), errors, "architect"),
-        "media": _safe(lambda: MEDIA.snapshot(), errors, "media"),
+        "media": _safe(lambda: _news_section(), errors, "media"),
+        "processes": _safe(lambda: _processes_section(), errors, "processes"),
         "monitor": _safe(lambda: LOAD_MONITOR.snapshot(), errors, "monitor"),
         "cost_benefit": _safe(lambda: COST_BENEFIT.snapshot(), errors, "cost_benefit"),
         "ministry": _safe(lambda: MINISTRY.snapshot(), errors, "ministry"),
@@ -906,20 +1017,23 @@ class Handler(BaseHTTPRequestHandler):
                 "feed_last_error": None, "feed_stale": None,
                 "feed_configured": CFG.feed,
             }
-            _live_provider = getattr(STATE["hub"], "provider", None)
-            if isinstance(_live_provider, VercelFeedProvider):
-                _st = _live_provider.status_snapshot(getattr(CFG, "symbol", "BTCUSDT"))
-                body.update({
-                    "feed_provider": "vercel-live-public",
-                    "feed": _st.get("source"),
-                    "feed_live": _st.get("live"),
-                    "feed_last_tick_at": _st.get("last_tick_at"),
-                    "feed_last_error": _st.get("last_error"),
-                    "feed_stale": _st.get("stale"),
-                    "feed_source": _st.get("source"),
-                    "feed_sources": _st.get("sources"),
-                })
-            # وضعیت فید از حالتِ نوشته‌شدهٔ موتور خوانده می‌شود؛ هیچ عددی جعل نمی‌شود.
+            body.update({
+                "service": "dashboard", "process": "dashboard",
+                "last_update": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "last_update_ts": time.time(),
+            })
+            # Status comes from files only; /healthz never fetches market/news.
+            _price_st = _read_price_status()
+            body.update({
+                "feed_provider": "feed-prices-state",
+                "feed": _price_st.get("source") or "feed-prices",
+                "feed_live": _price_st.get("ok"),
+                "feed_last_tick_at": _price_st.get("last_update_ts"),
+                "feed_last_error": _price_st.get("error"),
+                "feed_stale": _price_st.get("stale", True),
+                "feed_source": _price_st.get("source"),
+                "feed_sources": _price_st.get("configured_symbols"),
+            })
             try:
                 es = read_engine_state(cfg=CFG)
             except Exception:
@@ -932,6 +1046,7 @@ class Handler(BaseHTTPRequestHandler):
                     "feed_last_error": es.get("feed_last_error"),
                     "feed_stale": es.get("feed_stale"),
                 })
+            body["processes"] = _safe(lambda: _processes_section(), [], "processes")
             self._json(body)
             return
         if path == "/api/public/status":
@@ -1024,28 +1139,15 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/news":
-            try:
-                _snap = MEDIA.snapshot() if hasattr(MEDIA, "snapshot") else {}
-            except Exception:
-                _snap = {}
-            _names = {}
-            for _s in (_snap.get("sources", []) or []):
-                if isinstance(_s, dict) and _s.get("id"):
-                    _names[str(_s.get("id"))] = str(_s.get("name") or _s.get("id"))
-            _items = []
-            for _it in (_snap.get("recent", []) or []):
-                if not isinstance(_it, dict):
-                    continue
-                _title = str(_it.get("title") or "").strip()
-                if not _title:
-                    continue
-                _sid = str(_it.get("source_id") or _it.get("source") or "")
-                _items.append({
-                    "title": _title,
-                    "source": _names.get(_sid, _sid or "BlackBird Media"),
-                    "summary": str(_it.get("text") or _it.get("summary") or ""),
-                })
-            self._json({"items": _items[-8:]})
+            # Read only the JSONL written by scripts/run_feed_news.py.
+            items = _news_items(40)
+            items.reverse()
+            self._json({"items": items[:8],
+                        "source": "feed-news",
+                        "status": _news_status()})
+            return
+        if path == "/api/processes":
+            self._json(_processes_section())
             return
 
         # API های داده
@@ -1130,11 +1232,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(OPPS.snapshot(["BTCUSDT", "ETHUSDT", "SOLUSDT"]))
             return
         if path == "/api/media/snapshot":
-            self._json(MEDIA.snapshot())
+            self._json(_news_section())
             return
         if path == "/api/media/pulse":
-            item = MEDIA.synthetic_pulse()
-            self._json({"ok": True, "item": item.to_dict() if item else None})
+            items = _news_items(1)
+            self._json({"ok": True, "item": items[0] if items else None,
+                        "source": "feed-news"})
             return
         if path == "/api/monitor/snapshot":
             self._json(LOAD_MONITOR.snapshot())
@@ -1429,9 +1532,13 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/cycle":
-            with LOCK:
-                data = market_snapshot()
-                STATE["last"] = STATE["bird"].run_cycle(data)
+            try:
+                with LOCK:
+                    data = market_snapshot()
+                    STATE["last"] = STATE["bird"].run_cycle(data)
+            except Exception:
+                # No fresh feed state: stay fail-closed, do not fetch or invent.
+                pass
             self._json(build_overview(session))
             return
 
@@ -1451,10 +1558,10 @@ class Handler(BaseHTTPRequestHandler):
                 hub = STATE["hub"]
                 last = None
                 for _ in range(n):
-                    d = hub.snapshot()
+                    d = market_snapshot()
                     last = bird.run_cycle(d)
                     if last.order is not None and last.proposal is not None:
-                        nxt = hub.snapshot()
+                        nxt = market_snapshot()
                         correct = ((nxt.price > d.price) if last.proposal.side == Side.BUY
                                    else (nxt.price < d.price))
                         bird.record_outcome(last.proposal.scout, correct=correct)
@@ -1950,6 +2057,35 @@ def serve(host: str | None = None, port: int | None = None) -> None:
         except Exception:
             pass
 
+    # Dashboard process status file (small, updated by a heartbeat thread).
+    raw_status = (os.environ.get("BLACKBIRD_DASHBOARD_STATUS") or "").strip()
+    dash_status_path = Path(raw_status) if raw_status else (Path(CFG.var_dir) / "dashboard_status.json")
+
+    def _write_dashboard_status() -> None:
+        now = time.time()
+        try:
+            dash_status_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dash_status_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({
+                "service": "dashboard", "process": "dashboard",
+                "ok": True, "stale": False, "paper_only": True,
+                "last_update": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+                "last_update_ts": now, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "pid": os.getpid(), "host": host, "port": int(port),
+                "health_port": int(port),
+                "note": "UI/state-read only; zero outbound market/news calls",
+            }, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, dash_status_path)
+        except OSError:
+            pass
+
+    def _heartbeat_loop() -> None:
+        while True:
+            time.sleep(30)
+            _write_dashboard_status()
+
+    _write_dashboard_status()
+    threading.Thread(target=_heartbeat_loop, daemon=True, name="dashboard-heartbeat").start()
     httpd = ThreadingHTTPServer((host, port), Handler)
     httpd.daemon_threads = True
     print(f"BlackBird dashboard → http://{host}:{port}")

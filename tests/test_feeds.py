@@ -273,7 +273,7 @@ class TestStrictModes(unittest.TestCase):
 
         def fake(url, **kwargs):
             seen.append(url)
-            if "api.bybit.com" in url:
+            if "api.gateio.ws" in url:
                 raise LiveError("HTTP 403 blocked", status=403)
             if "www.okx.com" in url and "ticker" in url:
                 return {"code": "0", "data": [{"last": "48123.4"}]}
@@ -291,8 +291,8 @@ class TestStrictModes(unittest.TestCase):
         self.assertTrue(status["live"])
         self.assertFalse(status["stale"])
         self.assertIsNone(status["last_error"])
-        self.assertEqual(status["sources"], ["bybit", "okx", "bitget", "mexc"])
-        self.assertTrue(any("api.bybit.com" in u for u in seen))
+        self.assertEqual(status["sources"], ["gate", "okx", "bitget", "mexc"])
+        self.assertTrue(any("api.gateio.ws" in u for u in seen))
 
     def test_synthetic_only_when_explicitly_configured(self):
         feed = AutoFeed("synthetic", clock=lambda: NOW)

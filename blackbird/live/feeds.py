@@ -27,9 +27,12 @@ from .instruments import is_forex_symbol, is_metal_symbol, normalize_symbol, spl
 
 
 # ترتیب زنجیرهٔ خودکار کریپتو؛ همهٔ آن‌ها عمومی و بدون کلید هستند.
-DEFAULT_CHAIN = ("bybit", "okx", "bitget", "mexc")
-LIVE_SOURCES = frozenset(DEFAULT_CHAIN) | {"binance"}
-VALID_MODES = frozenset({"auto", "live", "synthetic", "frankfurter"}) | LIVE_SOURCES
+# Crypto auto chain: Gate is first (HTTP 200 from cloud VMs), then OKX www,
+# Bitget and MEXC. Bybit/Binance stay explicit-only because they block VMs.
+DEFAULT_CHAIN = ("gate", "okx", "bitget", "mexc")
+LIVE_SOURCES = frozenset(DEFAULT_CHAIN) | {"binance", "bybit"}
+FX_SOURCES = frozenset({"yahoo", "gate-xaut"})
+VALID_MODES = frozenset({"auto", "live", "synthetic", "frankfurter", "yahoo"}) | LIVE_SOURCES
 
 
 @dataclass
@@ -175,6 +178,72 @@ class _HttpFeed:
         out = _sorted_candles(rows, limit)
         _reject_stale(self.name, out, interval, self._clock(), self.max_age_sec)
         return out
+
+
+# ---------- Gate.io futures USDT (crypto, free, keyless) ----------
+class GateFeed(_HttpFeed):
+    """Gate.io USDT-margined futures candles/ticker (public, no keys)."""
+
+    name = "gate"
+    BASE = "https://api.gateio.ws/api/v4"
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.last_quote: Optional[dict] = None
+
+    @staticmethod
+    def _contract(symbol: str) -> str:
+        base, quote = split_symbol(symbol)
+        # Gate futures settle in USDT; USDT symbols map directly to <BASE>_USDT.
+        return f"{base}_{'USDT' if quote in ('USDT', 'USD') else quote}"
+
+    @staticmethod
+    def _interval(interval: str) -> str:
+        secs = interval_seconds(interval)
+        for limit, label in ((60, "1m"), (300, "5m"), (900, "15m"),
+                             (1800, "30m"), (3600, "1h"), (14400, "4h"),
+                             (28800, "8h"), (86400, "1d"), (604800, "7d"),
+                             (2592000, "30d")):
+            if secs <= limit:
+                return label
+        return "1d"
+
+    def ticker(self, symbol: str) -> float:
+        contract = self._contract(symbol)
+        data = self._get(
+            f"{self.BASE}/futures/usdt/tickers?contract={urllib_quote(contract)}")
+        rows = data if isinstance(data, list) else []
+        if not rows:
+            raise LiveError("gate: empty ticker")
+        row = rows[0]
+        price = float(row.get("last") or row.get("mark_price") or 0.0)
+        if price <= 0:
+            raise LiveError("gate: invalid ticker price")
+        ts = row.get("t") or self._clock()
+        try:
+            ts = _ts_seconds(ts)
+        except (TypeError, ValueError):
+            ts = self._clock()
+        self.last_quote = {
+            "symbol": normalize_symbol(symbol), "price": price,
+            "source": self.name, "quality": "real",
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts)),
+            "age_seconds": round(max(0.0, self._clock() - ts), 3),
+        }
+        return price
+
+    def candles(self, symbol: str, interval: str, limit: int) -> List[Candle]:
+        contract = self._contract(symbol)
+        want = max(1, int(limit or 20))
+        data = self._get(
+            f"{self.BASE}/futures/usdt/candlesticks"
+            f"?contract={urllib_quote(contract)}"
+            f"&interval={self._interval(interval)}&limit={want}")
+        rows = data if isinstance(data, list) else []
+        out = [_candle(r.get("t"), r.get("o"), r.get("h"), r.get("l"),
+                       r.get("c"), r.get("v", 0)) for r in rows
+               if isinstance(r, dict) and r.get("c") is not None]
+        return self._normalise(out, interval, want)
 
 
 # ---------- Bybit v5 (linear) ----------
@@ -635,12 +704,215 @@ class SyntheticFeed:
         return self._candles[-limit:]
 
 
+# ---------- Yahoo Finance chart feed (forex + COMEX gold, free, keyless) ----------
+class YahooFeed(_HttpFeed):
+    """Yahoo Finance chart API: live 60m bars for FX and GC=F gold.
+
+    XAUUSD is mapped to COMEX futures GC=F. XAUUSD=X is delisted and is
+    never used. Quotes are labelled source=yahoo; no keys are required.
+    """
+
+    name = "yahoo"
+    BASE = "https://query1.finance.yahoo.com"
+    quality = "live_quote"
+    SYMBOL_MAP = {
+        "EURUSD": "EURUSD=X", "GBPUSD": "GBPUSD=X", "USDJPY": "USDJPY=X",
+        "AUDUSD": "AUDUSD=X", "USDCAD": "USDCAD=X", "USDCHF": "USDCHF=X",
+        "NZDUSD": "NZDUSD=X", "EURGBP": "EURGBP=X", "EURJPY": "EURJPY=X",
+        "GBPJPY": "GBPJPY=X", "XAUUSD": "GC=F", "XAGUSD": "SI=F",
+    }
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.last_quote: Optional[dict] = None
+
+    @classmethod
+    def yahoo_symbol(cls, symbol: str) -> str:
+        n = normalize_symbol(symbol)
+        if n in cls.SYMBOL_MAP:
+            return cls.SYMBOL_MAP[n]
+        pair = split_forex_symbol(n)
+        if pair is None:
+            raise LiveError(f"yahoo: not a forex/metal symbol: {symbol!r}")
+        base, quote = pair
+        if base == "XAU":
+            return "GC=F"
+        if base == "XAG":
+            return "SI=F"
+        return f"{base}{quote}=X"
+
+    @staticmethod
+    def _yahoo_interval(interval: str) -> str:
+        secs = interval_seconds(interval)
+        for limit, label in ((60, "1m"), (300, "5m"), (900, "15m"),
+                             (1800, "30m"), (3600, "60m"), (86400, "1d")):
+            if secs <= limit:
+                return label
+        return "1d"
+
+    @staticmethod
+    def _yahoo_range(interval: str, limit: int) -> str:
+        label = YahooFeed._yahoo_interval(interval)
+        if label == "60m":
+            return "1mo" if int(limit or 20) > 48 else "2d"
+        if label in ("1m", "5m"):
+            return "5d"
+        if label in ("15m", "30m"):
+            return "1mo"
+        if label == "1d":
+            return "1y" if int(limit or 20) > 60 else "3mo"
+        return "2d"
+
+    def _chart_url(self, symbol: str, interval: str, limit: int) -> str:
+        ysym = self.yahoo_symbol(symbol)
+        return (f"{self.BASE}/v8/finance/chart/{urllib_quote(ysym)}"
+                f"?interval={self._yahoo_interval(interval)}"
+                f"&range={self._yahoo_range(interval, limit)}")
+
+    @staticmethod
+    def _result(data) -> dict:
+        result = (((data or {}).get("chart") or {}).get("result") or [])
+        if not result or not isinstance(result[0], dict):
+            err = ((data or {}).get("chart") or {}).get("error") or {}
+            raise LiveError(f"yahoo: chart error: {err.get('description', 'empty result')}")
+        return result[0]
+
+    def _set_quote(self, symbol: str, price: float, ts: float) -> None:
+        now = self._clock()
+        age = max(0.0, now - ts)
+        self.last_quote = {
+            "symbol": normalize_symbol(symbol), "price": price,
+            "source": self.name, "quality": self.quality,
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts)),
+            "age_seconds": round(age, 3),
+        }
+
+    def ticker(self, symbol: str) -> float:
+        data = self._get(self._chart_url(symbol, "60m", 20))
+        result = self._result(data)
+        meta = result.get("meta") or {}
+        price = meta.get("regularMarketPrice")
+        if price in (None, ""):
+            quotes = ((result.get("indicators") or {}).get("quote") or [{}])[0]
+            closes = [float(x) for x in (quotes.get("close") or []) if x is not None]
+            price = closes[-1] if closes else None
+        if price is None or float(price) <= 0:
+            raise LiveError("yahoo: no live price")
+        ts = meta.get("regularMarketTime") or self._clock()
+        try:
+            ts = float(ts)
+        except (TypeError, ValueError):
+            ts = self._clock()
+        self._set_quote(symbol, float(price), ts)
+        return float(price)
+
+    def candles(self, symbol: str, interval: str, limit: int) -> List[Candle]:
+        want = max(1, int(limit or 20))
+        data = self._get(self._chart_url(symbol, interval, want))
+        result = self._result(data)
+        stamps = result.get("timestamp") or []
+        quotes = ((result.get("indicators") or {}).get("quote") or [{}])[0]
+        opens = quotes.get("open") or []
+        highs = quotes.get("high") or []
+        lows = quotes.get("low") or []
+        closes = quotes.get("close") or []
+        volumes = quotes.get("volume") or []
+        out: List[Candle] = []
+        for i, ts in enumerate(stamps):
+            try:
+                close = closes[i]
+                if close is None or ts is None:
+                    continue
+                open_ = opens[i] if i < len(opens) and opens[i] is not None else close
+                high = highs[i] if i < len(highs) and highs[i] is not None else max(open_, close)
+                low = lows[i] if i < len(lows) and lows[i] is not None else min(open_, close)
+                vol = volumes[i] if i < len(volumes) and volumes[i] is not None else 0.0
+                out.append(_candle(ts, open_, high, low, close, vol))
+            except (IndexError, TypeError, ValueError):
+                continue
+        out = self._normalise(out, interval, want)
+        self._set_quote(symbol, out[-1].close, out[-1].ts)
+        return out
+
+
+class GateGoldFeed(_HttpFeed):
+    """Gate spot XAUT_USDT fallback for gold (tokenized gold, free, keyless)."""
+
+    name = "gate-xaut"
+    BASE = "https://api.gateio.ws/api/v4"
+    quality = "live_quote"
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.last_quote: Optional[dict] = None
+
+    @staticmethod
+    def _check_symbol(symbol: str) -> None:
+        if not is_metal_symbol(symbol):
+            raise LiveError(f"gate-xaut: metal symbol required: {symbol!r}")
+        base, quote = split_forex_symbol(normalize_symbol(symbol))
+        if base != "XAU" or quote != "USD":
+            raise LiveError("gate-xaut: only XAUUSD is supported")
+
+    @staticmethod
+    def _interval(interval: str) -> str:
+        return GateFeed._interval(interval)
+
+    def ticker(self, symbol: str) -> float:
+        self._check_symbol(symbol)
+        data = self._get(f"{self.BASE}/spot/tickers?currency_pair=XAUT_USDT")
+        rows = data if isinstance(data, list) else []
+        if not rows or rows[0].get("last") in (None, ""):
+            raise LiveError("gate-xaut: empty ticker")
+        price = float(rows[0]["last"])
+        if price <= 0:
+            raise LiveError("gate-xaut: invalid price")
+        now = self._clock()
+        self.last_quote = {
+            "symbol": normalize_symbol(symbol), "price": price,
+            "source": self.name, "quality": self.quality,
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+            "age_seconds": 0.0,
+        }
+        return price
+
+    def candles(self, symbol: str, interval: str, limit: int) -> List[Candle]:
+        self._check_symbol(symbol)
+        want = max(1, int(limit or 20))
+        data = self._get(
+            f"{self.BASE}/spot/candlesticks?currency_pair=XAUT_USDT"
+            f"&interval={self._interval(interval)}&limit={want}")
+        rows = data if isinstance(data, list) else []
+        # Gate spot candle: [ts, quote_vol, close, high, low, open, base_vol, closed]
+        out: List[Candle] = []
+        for r in rows:
+            try:
+                if not isinstance(r, (list, tuple)) or len(r) < 6:
+                    continue
+                out.append(_candle(r[0], r[5], r[3], r[4], r[2],
+                                   r[6] if len(r) > 6 else 0))
+            except (TypeError, ValueError):
+                continue
+        norm = self._normalise(out, interval, want)
+        if norm:
+            self.last_quote = {
+                "symbol": normalize_symbol(symbol), "price": norm[-1].close,
+                "source": self.name, "quality": self.quality,
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                          time.gmtime(norm[-1].ts)),
+                "age_seconds": round(max(0.0, self._clock() - norm[-1].ts), 3),
+            }
+        return norm
+
+
 _SOURCE_FACTORIES = {
+    "gate": GateFeed,
     "bybit": BybitFeed,
     "binance": BinanceFeed,
     "okx": OkxFeed,
     "bitget": BitgetFeed,
     "mexc": MexcFeed,
+    "yahoo": YahooFeed,
 }
 
 
@@ -689,6 +961,11 @@ class AutoFeed:
             timeout=(timeout if timeout is not None else _env_float("FEED_TIMEOUT", 6.0)),
             clock=self._clock)
         self._synthetic = SyntheticFeed()
+        yahoo_kwargs = dict(timeout=timeout, retry_attempts=retry_attempts,
+                            retry_delay=retry_delay, max_age_sec=max_age_sec,
+                            clock=self._clock, sleep=sleep)
+        self._yahoo = YahooFeed(**yahoo_kwargs)
+        self._gate_gold = GateGoldFeed(**yahoo_kwargs)
 
         kwargs = dict(timeout=timeout, retry_attempts=retry_attempts,
                       retry_delay=retry_delay, max_age_sec=max_age_sec,
@@ -700,13 +977,16 @@ class AutoFeed:
             self._chain = [_SOURCE_FACTORIES[n](**kwargs) for n in DEFAULT_CHAIN]
         elif self.mode == "frankfurter":
             self._chain = [self._frankfurter]  # type: ignore[list-item]
+        elif self.mode == "yahoo":
+            self._chain = [self._yahoo]  # type: ignore[list-item]
         elif self.mode in _SOURCE_FACTORIES:
             self._chain = [_SOURCE_FACTORIES[self.mode](**kwargs)]
         else:
             self._chain = []
             self._config_error = (
                 f"unsupported feed mode {self.mode!r}; "
-                f"valid: auto|live|synthetic|frankfurter|{', '.join(sorted(_SOURCE_FACTORIES))}")
+                f"valid: auto|live|synthetic|frankfurter|yahoo|"
+                f"{', '.join(sorted(_SOURCE_FACTORIES))}")
 
     # ---------- وضعیت ----------
     @property
@@ -721,7 +1001,7 @@ class AutoFeed:
     def active_quality(self) -> str:
         if self.active == "frankfurter":
             return "reference_real"
-        if self.active in ("gold-api", "xaus"):
+        if self.active in ("gold-api", "xaus", "yahoo", "gate-xaut"):
             return "live_quote"
         if self.active in LIVE_SOURCES:
             return "real"
@@ -748,6 +1028,9 @@ class AutoFeed:
             "live": bool(self.live),
             "quality": self.active_quality,
             "last_tick_at": self._last_tick_at,
+            "last_update_time": (
+                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self._last_tick_at))
+                if self._last_tick_at is not None else None),
             "last_tick_age_sec": age,
             "last_error": self._last_error or self._config_error,
             "last_error_at": self._last_error_at,
@@ -773,14 +1056,16 @@ class AutoFeed:
     def _feeds_for(self, symbol: str) -> List[Feed]:
         if self.mode == "synthetic":
             return [self._synthetic]  # type: ignore[list-item]
-        # فلزات (XAUUSD/XAGUSD): منبع جداگانهٔ طلای آزاد، نه فرانکفورتر.
-        if is_metal_symbol(symbol) and self.mode in ("auto", "live", "frankfurter"):
-            return [self._gold]  # type: ignore[list-item]
-        # فارکس: در حالت‌های auto/live/frankfurter همیشه فرانکفورتر (مرجع روزانه).
-        if is_forex_symbol(symbol) and self.mode in ("auto", "live", "frankfurter"):
-            return [self._frankfurter]  # type: ignore[list-item]
+        # Legacy explicit frankfurter mode is kept for old callers/tests.
         if self.mode == "frankfurter":
+            if is_metal_symbol(symbol):
+                return [self._gold]  # type: ignore[list-item]
             return [self._frankfurter]  # type: ignore[list-item]
+        # Auto/live/yahoo: live FX via Yahoo; gold via GC=F, fallback Gate XAUT.
+        if is_metal_symbol(symbol) and self.mode in ("auto", "live", "yahoo"):
+            return [self._yahoo, self._gate_gold]  # type: ignore[list-item]
+        if is_forex_symbol(symbol) and self.mode in ("auto", "live", "yahoo"):
+            return [self._yahoo]  # type: ignore[list-item]
         return list(self._chain)
 
     # ---------- تیکر ----------

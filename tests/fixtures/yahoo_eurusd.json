@@ -1,0 +1,134 @@
+{
+ "chart": {
+  "result": [
+   {
+    "meta": {
+     "currency": "USD",
+     "symbol": "EURUSD=X",
+     "exchangeName": "CCY",
+     "isCMEFuture": false,
+     "fullExchangeName": "CCY",
+     "instrumentType": "CURRENCY",
+     "firstTradeDate": 1070236800,
+     "regularMarketTime": 1798555301,
+     "hasPrePostMarketData": false,
+     "gmtoffset": 0,
+     "timezone": "GMT",
+     "exchangeTimezoneName": "Europe/London",
+     "regularMarketPrice": 1.068,
+     "regularMarketChangePercent": 0.0534,
+     "fulldayPrice": 1.068,
+     "fulldayChange": 0.0006,
+     "fulldayChangePercent": 0.0534,
+     "fiftyTwoWeekHigh": 1.2024,
+     "fiftyTwoWeekLow": 1.0664,
+     "regularMarketDayHigh": 1.0693,
+     "regularMarketDayLow": 1.0664,
+     "regularMarketVolume": 0,
+     "longName": "EUR/USD",
+     "shortName": "EUR/USD",
+     "chartPreviousClose": 1.0698,
+     "previousClose": 1.0675,
+     "scale": 4,
+     "priceHint": 4,
+     "currentTradingPeriod": {
+      "pre": {
+       "timezone": "GMT",
+       "start": 1798502400,
+       "end": 1798502400,
+       "gmtoffset": 0
+      },
+      "regular": {
+       "timezone": "GMT",
+       "start": 1798502400,
+       "end": 1798588740,
+       "gmtoffset": 0
+      },
+      "post": {
+       "timezone": "GMT",
+       "start": 1798588740,
+       "end": 1798588740,
+       "gmtoffset": 0
+      }
+     },
+     "tradingPeriods": [
+      [
+       {
+        "timezone": "GMT",
+        "start": 1798416000,
+        "end": 1798502340,
+        "gmtoffset": 0
+       }
+      ],
+      [
+       {
+        "timezone": "GMT",
+        "start": 1798502400,
+        "end": 1798588740,
+        "gmtoffset": 0
+       }
+      ]
+     ],
+     "dataGranularity": "1h",
+     "range": "2d",
+     "validRanges": [
+      "1d",
+      "5d",
+      "1mo",
+      "3mo",
+      "6mo",
+      "1y",
+      "2y",
+      "5y",
+      "10y",
+      "ytd",
+      "max"
+     ]
+    },
+    "timestamp": [
+     1798416000,
+     1798419600,
+     1798423200,
+     1798426800
+    ],
+    "indicators": {
+     "quote": [
+      {
+       "close": [
+        1.0711225271224976,
+        1.0694043636322021,
+        1.0687185525894165,
+        1.0684902667999268
+       ],
+       "high": [
+        1.0713521242141724,
+        1.0711225271224976,
+        1.0695186853408813,
+        1.0691757202148438
+       ],
+       "low": [
+        1.0699764490127563,
+        1.0690613985061646,
+        1.0687185525894165,
+        1.068376064300537
+       ],
+       "volume": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "open": [
+        1.0699764490127563,
+        1.0711225271224976,
+        1.069290041923523,
+        1.0688328742980957
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "error": null
+ }
+}

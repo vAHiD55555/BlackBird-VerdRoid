@@ -244,7 +244,7 @@ class ForexEngineConfigTests(unittest.TestCase):
             forex_enabled=True))
         self.assertEqual(cfg.mode, "paper")
         self.assertEqual(cfg.broker, "forex_paper")
-        self.assertEqual(cfg.feed, "frankfurter")
+        self.assertEqual(cfg.feed, "yahoo")
         self.assertEqual(cfg.interval, "60")
         self.assertEqual(cfg.symbols,
                          ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"])

@@ -225,7 +225,7 @@ class TestFeedFallback(unittest.TestCase):
 
         def fake_get_json(url, **kwargs):
             seen.append(url)
-            if "api.bybit.com" in url or "api.bytick.com" in url:
+            if "api.gateio.ws" in url:
                 raise LiveError("HTTP 403 blocked", status=403)
             if "www.okx.com" in url and "ticker" in url:
                 return {"code": "0", "data": [{"last": "100.5"}]}
@@ -240,7 +240,7 @@ class TestFeedFallback(unittest.TestCase):
                 data = feed.market(sym)
                 self.assertEqual(data.price, 100.5)
         self.assertEqual(feed.active, "okx")
-        self.assertTrue(any("api.bybit.com" in u for u in seen))
+        self.assertTrue(any("api.gateio.ws" in u for u in seen))
 
     def test_recorded_real_fixture_has_all_six_symbols(self):
         path = Path(__file__).resolve().parent / "fixtures" / "live_candles.json"

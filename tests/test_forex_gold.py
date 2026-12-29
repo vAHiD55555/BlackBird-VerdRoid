@@ -53,9 +53,11 @@ class GoldInstrumentTests(unittest.TestCase):
         inst = instrument_for("XAUUSD")
         self.assertEqual(inst.market, "forex")
         self.assertEqual(inst.broker_hint, "forex_paper")
-        self.assertIn("gold-api", inst.feed_hint)
+        self.assertIn("gate-xaut", inst.feed_hint)
+        self.assertIn("GC=F", inst.feed_hint)
         self.assertEqual(inst.data_quality, "live_quote")
-        self.assertEqual(instrument_for("EURUSD").data_quality, "reference_real")
+        self.assertEqual(instrument_for("EURUSD").data_quality, "live_quote")
+        self.assertEqual(instrument_for("EURUSD").feed_hint, "yahoo")
 
 
 class GoldFeedTests(unittest.TestCase):

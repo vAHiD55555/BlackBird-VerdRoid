@@ -1,5 +1,22 @@
-"""server launcher: buffy gate in front, blackbird dashboard behind, engine + cloudflared tunnel."""
-import os, subprocess, sys, time, urllib.request
+"""BlackBird dashboard entry point — UI/state-read only.
+
+The dashboard reads state/status files and serves the UI. It makes zero
+outbound market or news calls. Price/news fetching live in separate processes:
+  scripts/run_feed_prices.py
+  scripts/run_feed_news.py
+
+Legacy supervisor helpers remain below for old deployments that opt into
+BLACKBIRD_LEGACY_SUPERVISOR=1, but the default path is the dashboard server
+only. Engine processes are meant to run on BotKeep/server 1, not here.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+import urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -102,33 +119,40 @@ def start_tunnel():
     return subprocess.Popen([exe, "tunnel", "--no-autoupdate", "run", "--token", tok], cwd=ROOT)
 
 
-dashboard = spawn("run_dashboard_orig.py", {"PORT": INTERNAL_PORT})
-gate = start_gate()
-engine = start_engine()
-forex_engine = start_forex_engine()
-tunnel = start_tunnel()
+def run_dashboard_server() -> None:
+    """Default entry point: serve UI/state only. No market/news fetches."""
+    from blackbird.server import serve
+    serve()
 
-if not dashboard and not gate:
+
+def _legacy_supervisor() -> None:
+    """Old all-in-one launcher, only when explicitly requested."""
+    dashboard = spawn("run_dashboard_orig.py", {"PORT": INTERNAL_PORT})
+    gate = start_gate()
+    engine = start_engine()
+    forex_engine = start_forex_engine()
+    tunnel = start_tunnel()
+    if not dashboard and not gate:
+        sys.exit(1)
+    while True:
+        if dashboard is not None and dashboard.poll() is not None:
+            print("[boot] dashboard exited " + str(dashboard.poll()), flush=True)
+            break
+        if gate is not None and gate.poll() is not None:
+            gate = start_gate()
+        if engine is not None and engine.poll() is not None:
+            engine = start_engine()
+        if forex_engine is not None and forex_engine.poll() is not None:
+            forex_engine = start_forex_engine()
+        if tunnel is not None and tunnel.poll() is not None:
+            time.sleep(5)
+            tunnel = start_tunnel()
+        time.sleep(3)
     sys.exit(1)
 
-while True:
-    if dashboard is not None:
-        code = dashboard.poll()
-        if code is not None:
-            print("[boot] dashboard exited " + str(code), flush=True)
-            break
-    if gate is not None and gate.poll() is not None:
-        print("[boot] gate exited; restarting it", flush=True)
-        gate = start_gate()
-    if engine is not None and engine.poll() is not None:
-        print("[boot] engine exited; restarting it", flush=True)
-        engine = start_engine()
-    if forex_engine is not None and forex_engine.poll() is not None:
-        print("[boot] forex engine exited; restarting it", flush=True)
-        forex_engine = start_forex_engine()
-    if tunnel is not None and tunnel.poll() is not None:
-        print("[boot] tunnel exited; restarting it", flush=True)
-        time.sleep(5)
-        tunnel = start_tunnel()
-    time.sleep(3)
-sys.exit(1)
+
+if __name__ == "__main__":
+    if os.environ.get("BLACKBIRD_LEGACY_SUPERVISOR") == "1":
+        _legacy_supervisor()
+    else:
+        run_dashboard_server()

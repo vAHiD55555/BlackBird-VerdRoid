@@ -373,6 +373,18 @@
     renderKV($("ministryBody"), scalars(sections.ministry, 6));
     renderKV($("resourcesBody"), scalars(sections.resources, 6));
     renderKV($("mediaBody"), scalars(sections.media, 6));
+    var procs = sections.processes || {};
+    var procItems = procs.items || [];
+    var procPairs = procItems.map(function (p) {
+      var stateText = p.alive ? "زنده" : (p.status_file_exists ? "کهنه/خطا" : "اجرا نشده");
+      return [String(p.name || "—"), stateText + " · " + String(p.last_update || "—")];
+    });
+    renderKV($("processesBody"), procPairs);
+    var procsPill = $("processesPill");
+    if (procsPill) {
+      procsPill.className = "pill " + (procs.ok ? "pill-ok" : "pill-warn");
+      procsPill.textContent = procs.ok ? "هر سه سالم" : "بررسی وضعیت";
+    }
     var legalPairs = scalars(sections.legal, 3).concat(scalars(sections.architect, 3));
     renderKV($("legalBody"), legalPairs);
     if ($("architectBody")) $("architectBody").replaceChildren();

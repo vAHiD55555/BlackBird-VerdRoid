@@ -401,6 +401,28 @@ def build_forex_overview(cfg: Optional[LiveConfig] = None,
 
     last_quote = _last_fx_quote(var_dir)
     latest_quotes = _latest_fx_quotes(var_dir)
+    # Feed freshness is read from the Forex engine status, then the shared
+    # price-feed status; the quote timestamp is the final fallback.
+    fx_status_path = var_dir / "engine_status_forex.json"
+    engine_status = _read_json(fx_status_path) if fx_status_path.exists() else {}
+    prices_status_path = (var_dir / "feed_prices_status.json")
+    prices_status = _read_json(prices_status_path) if prices_status_path.exists() else {}
+    feed_last_update = (engine_status.get("feed_last_update_time")
+                        or (prices_status.get("last_update") if prices_status else None)
+                        or (last_quote.get("timestamp") if last_quote else None))
+    feed_stale = engine_status.get("feed_stale")
+    if feed_stale is None and prices_status:
+        feed_stale = prices_status.get("stale")
+    if feed_stale is None and feed_last_update:
+        try:
+            from datetime import datetime
+            ts = datetime.fromisoformat(
+                str(feed_last_update).replace("Z", "+00:00")).timestamp()
+            feed_stale = (now - ts) > float(prices_status.get("stale_after_sec") or 600)
+        except ValueError:
+            feed_stale = None
+    feed_source = (engine_status.get("feed_source")
+                   or (last_quote.get("source") if last_quote else None))
 
     if not enabled:
         waiting_reason = "forex_disabled"
@@ -463,6 +485,18 @@ def build_forex_overview(cfg: Optional[LiveConfig] = None,
         "observed_symbols": observed_symbols,
         "last_quote": last_quote,
         "quotes": latest_quotes,
+        "feed_source": feed_source,
+        "feed_last_update_time": feed_last_update,
+        "feed_stale": feed_stale,
+        "feed_last_error": engine_status.get("feed_last_error"),
+        "feed_status": {
+            "flavor": engine_status.get("feed") or (prices_status.get("timeframe") if prices_status else None),
+            "source": feed_source,
+            "last_update_time": feed_last_update,
+            "stale": feed_stale,
+            "last_error": engine_status.get("feed_last_error"),
+            "sources": engine_status.get("feed_sources"),
+        },
         "waiting_reason": waiting_reason,
         "data_available": bool(
             state_present or broker_present or closed or last_quote),

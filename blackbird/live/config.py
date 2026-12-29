@@ -236,7 +236,7 @@ class LiveConfig:
         if self.slip_buffer < 0:
             errors.append("slip_buffer نمی‌تواند منفی باشد")
         if self.feed not in ("auto", "live", "bybit", "okx", "bitget", "mexc",
-                             "binance", "synthetic", "frankfurter"):
+                             "binance", "synthetic", "frankfurter", "yahoo", "gate"):
             errors.append(f"FEED نامعتبر: {self.feed}")
         if self.broker not in ("auto", "paper", "bybit", "binance", "forex_paper"):
             errors.append(f"BROKER نامعتبر: {self.broker}")

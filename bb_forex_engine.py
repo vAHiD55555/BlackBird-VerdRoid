@@ -1,8 +1,9 @@
 """موتور جداگانهٔ فارکس کاغذی — فقط Paper و کاملاً جدا از موتور کریپتو.
 
-این حلقه با نمادهای فارکس (EURUSD, GBPUSD, USDJPY) و فید مرجع رایگان
-Frankfurter کار می‌کند. هر چرخه برای هر نماد یک رکورد ``fx_quote`` در
-ژورنال فارکس (``var/journal/*_forex.jsonl``) می‌نویسد و سپس چرخهٔ کاغذی
+این حلقه با نمادهای فارکس (EURUSD, GBPUSD, USDJPY) و طلای XAUUSD کار می‌کند.
+فید زندهٔ رایگان Yahoo Finance است (GC=F برای طلا) و برای طلا Gate spot
+XAUT_USDT به‌عنوان پشتیبان است. هر چرخه برای هر نماد یک رکورد ``fx_quote``
+در ژورنال فارکس (``var/journal/*_forex.jsonl``) می‌نویسد و سپس چرخهٔ کاغذی
 فارکس را اجرا می‌کند. وضعیت در فایل مستقل ``var/engine_status_forex.json``
 ذخیره می‌شود. هیچ فایل یا حساب کریپتو خوانده/نوشته نمی‌شود.
 """
@@ -29,7 +30,7 @@ from blackbird.cores.supervisor import run_once  # noqa: E402
 
 DEFAULT_FOREX_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY", "XAUUSD")
 FOREX_INTERVAL = "60"
-FOREX_FEED = "frankfurter"
+FOREX_FEED = "yahoo"
 CYCLE_SECONDS = max(15, int(os.environ.get("FOREX_CYCLE_SECONDS", "60") or 60))
 STATUS_PATH = Path(
     os.environ.get("FOREX_STATUS_PATH")
@@ -83,9 +84,9 @@ def build_fx_quote(cfg: Optional[LiveConfig], symbol: str, price: float,
                    age_seconds: float = 0.0) -> dict:
     """Build one honest Forex quote payload for the ``fx_quote`` journal kind.
 
-    Frankfurter is a daily reference rate (reference_real); the gold feed is
-    an indicative live spot quote (live_quote). Bid/ask/spread stay None
-    because these sources do not provide them; no number is invented.
+    Yahoo FX and GC=F gold are live quotes (live_quote); legacy Frankfurter
+    remains reference_real. Bid/ask/spread stay None because these free
+    sources do not provide them; no number is invented.
     """
     now = float(now if now is not None else time.time())
     return {
@@ -117,7 +118,8 @@ def append_fx_quotes(cfg: LiveConfig, feed: Any, journal: DiskJournal,
             if price <= 0:
                 raise ValueError(f"invalid price for {symbol}")
             source = getattr(feed, "active", None) or FOREX_FEED
-            quality = getattr(feed, "active_quality", None) or "reference_real"
+            quality = getattr(feed, "active_quality", None) or (
+                "live_quote" if source in ("yahoo", "gate-xaut") else "reference_real")
             meta = getattr(feed, "last_quote", None)
             ts = None
             age = 0.0
@@ -175,7 +177,7 @@ def _write_status(record: dict) -> None:
 def main() -> None:
     cfg = forex_cfg()
     cfg.ensure_dirs()
-    feed = AutoFeed(FOREX_FEED, cfg.frankfurter_base_url)
+    feed = AutoFeed(FOREX_FEED, cfg.interval)
     journal = DiskJournal(cfg, "alpha")
     symbols = list(cfg.symbols)
     _log(f"BlackBird Forex paper engine start: mode={cfg.mode} symbols={symbols} "
@@ -210,6 +212,19 @@ def main() -> None:
         except Exception:  # noqa: BLE001 - never crash the parent process
             error = traceback.format_exc(limit=4)
             record.update({"enabled": True, "quotes": [], "results": [], "errors": []})
+        try:
+            fs = feed.status_snapshot() if hasattr(feed, "status_snapshot") else {}
+        except Exception:
+            fs = {}
+        record.update({
+            "feed_status": fs,
+            "feed_source": fs.get("source"),
+            "feed_last_update_time": fs.get("last_update_time"),
+            "feed_last_tick_at": fs.get("last_tick_at"),
+            "feed_stale": fs.get("stale"),
+            "feed_last_error": fs.get("last_error"),
+            "feed_sources": fs.get("sources"),
+        })
         record.update({"seconds": round(time.time() - t0, 2), "error": error.strip()})
         _write_status(record)
         _log(f"forex cycle {record['seconds']}s quotes={len(record.get('quotes') or [])} "

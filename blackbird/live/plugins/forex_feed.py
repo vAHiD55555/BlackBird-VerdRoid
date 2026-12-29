@@ -1,4 +1,4 @@
-"""پلاگین جای فید فارکس — اتصال واقعی در feeds.FrankfurterFeed است.
+"""پلاگین جای فید فارکس — اتصال واقعی در feeds.YahooFeed/GateGoldFeed است.
 
 این پلاگین فقط یک اسلات آگاه از فارکس است: ریسک را تغییر نمی‌دهد (۱.۰)
 و هیچ سفارشی ثبت نمی‌کند. ثبت آن فقط وقتی نماد فارکس انتخاب شده باشد
@@ -10,13 +10,13 @@ from . import PluginBase, PluginManifest
 
 
 class ForexFeedPlugin(PluginBase):
-    """اسلات فارکس: بدون اثر روی ریسک؛ فید واقعی مرجع از FrankfurterFeed می‌آید."""
+    """اسلات فارکس: بدون اثر روی ریسک؛ فید واقعی از YahooFeed/GateGoldFeed می‌آید."""
 
     manifest = PluginManifest(
         name="forex-feed",
         version="0.1.0",
         api_version=1,
-        description="Forex reference-feed (Frankfurter) slot. Daily reference rates, Paper only.",
+        description="Forex live-feed (Yahoo, GC=F gold; Gate XAUT fallback) slot. Paper only.",
         permissions=["data"],
         priority=60,
     )
@@ -25,4 +25,4 @@ class ForexFeedPlugin(PluginBase):
         return 1.0
 
     def on_report(self):
-        return "forex-feed: Frankfurter reference slot (daily rates, paper only, no live broker)"
+        return "forex-feed: Yahoo FX/GC=F slot (Gate XAUT fallback, paper only, no live broker)"

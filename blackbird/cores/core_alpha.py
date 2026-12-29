@@ -354,9 +354,18 @@ class CoreAlpha:
     # ---------- گام ۱: مشاهده + پیشنهاد ----------
     def prepare(self) -> Optional[dict]:
         self.store.roll_day()
-        data = self.feed.market(self.cfg.symbol)
-        candles = self.feed.candles(self.cfg.symbol, self.cfg.interval,
-                                    self.cfg.klines)
+        try:
+            data = self.feed.market(self.cfg.symbol)
+            candles = self.feed.candles(self.cfg.symbol, self.cfg.interval,
+                                        self.cfg.klines)
+        except Exception as exc:
+            # Fail-closed for trading decisions: stale/unavailable feed data
+            # never creates a new entry (open-position management is skipped
+            # for this cycle as well).
+            self._last_rejection = "feed_error"
+            self.journal.append("feed_error", {"error": str(exc)})
+            self.store.save()
+            return None
         mark = data.price
         equity = self._equity_at(mark)
         self.store.mark(equity)
